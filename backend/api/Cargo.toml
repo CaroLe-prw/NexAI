@@ -1,0 +1,23 @@
+[package]
+name = "api"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+axum = "0.8.9"
+common = { version = "0.1.0", path = "../common" }
+dotenvy = "0.15.7"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["full"] }
+tower-http = { version = "0.7.1", features = ["trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+argon2 = "0.5.3"
+rand_core = { version = "0.6", features = ["getrandom"] }
+email_address = "0.2"
+sqlx = { version = "0.9.1", features = ["postgres", "runtime-tokio", "uuid"] }
+base64 = "0.22"
+sha2 = "0.11"
+uuid = { version = "1", features = ["serde"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "http2", "system-proxy"] }

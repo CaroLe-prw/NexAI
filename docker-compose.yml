@@ -1,0 +1,43 @@
+# 本地开发用的 PostgreSQL + Redis
+# 启动：docker compose up -d     停止：docker compose down
+# 清空数据：docker compose down -v
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: nexai-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nexai
+      POSTGRES_PASSWORD: nexai_dev
+      POSTGRES_DB: nexai
+      TZ: Asia/Shanghai
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexai -d nexai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: nexai-redis
+    restart: unless-stopped
+    # 开启 AOF 持久化，余额、限流这类数据重启后不会丢
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "nexai_dev"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "nexai_dev", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pg-data:
+  redis-data:

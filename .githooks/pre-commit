@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+staged="$(git diff --cached --name-only --diff-filter=ACMRD)"
+
+if [[ -z "$staged" ]]; then
+  exit 0
+fi
+
+if grep -q '^backend/' <<<"$staged"; then
+  echo "▶ backend: cargo fmt --check"
+  (cd "$root/backend" && cargo fmt --all -- --check) || {
+    echo "✖ Rust 格式不合规，请先执行：cd backend && cargo fmt --all" >&2
+    exit 1
+  }
+
+  echo "▶ backend: cargo clippy (-D warnings)"
+  (cd "$root/backend" && cargo clippy --workspace --all-targets --all-features --locked -- -D warnings) || {
+    echo "✖ clippy 检查未通过，修复全部 warning 后再提交" >&2
+    exit 1
+  }
+fi
+
+if grep -q '^web/' <<<"$staged"; then
+  echo "▶ web: lint"
+  if command -v pnpm >/dev/null 2>&1; then
+    (cd "$root/web" && pnpm run --silent lint)
+  else
+    (cd "$root/web" && npm run --silent lint)
+  fi || {
+    echo "✖ 前端 lint 未通过" >&2
+    exit 1
+  }
+fi

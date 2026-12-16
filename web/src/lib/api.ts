@@ -1,0 +1,81 @@
+import { clearToken, getToken } from "./auth-token"
+
+export type ApiResult<T> = {
+  code: number
+  message: string
+  data: T | null
+}
+
+export const NETWORK_ERROR_CODE = -1
+export const UNAUTHORIZED_CODE = 40100
+
+export class ApiError extends Error {
+  readonly code: number
+
+  constructor(code: number, message: string) {
+    super(message)
+    this.name = "ApiError"
+    this.code = code
+  }
+}
+
+type RequestOptions = {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
+  body?: unknown
+  signal?: AbortSignal
+}
+
+const unauthorizedListeners = new Set<() => void>()
+
+export function onUnauthorized(listener: () => void) {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+function isApiResult(value: unknown): value is ApiResult<unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { code?: unknown }).code === "number"
+  )
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const hasBody = options.body !== undefined
+  const headers: Record<string, string> = {}
+  if (hasBody) headers["Content-Type"] = "application/json"
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method: options.method ?? (hasBody ? "POST" : "GET"),
+      headers,
+      body: hasBody ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error
+    throw new ApiError(NETWORK_ERROR_CODE, "无法连接服务器，请检查网络后重试")
+  }
+
+  const result: unknown = await response.json().catch(() => null)
+  if (!isApiResult(result)) {
+    throw new ApiError(NETWORK_ERROR_CODE, `服务器异常（HTTP ${response.status}），请稍后重试`)
+  }
+  if (result.code === UNAUTHORIZED_CODE && token) {
+    clearToken()
+    unauthorizedListeners.forEach((listener) => listener())
+  }
+  if (result.code !== 0) {
+    throw new ApiError(result.code, result.message || "请求失败，请重试")
+  }
+  return result.data as T
+}
+
+export function errorMessage(error: unknown, fallback = "操作失败，请重试"): string {
+  return error instanceof ApiError ? error.message : fallback
+}

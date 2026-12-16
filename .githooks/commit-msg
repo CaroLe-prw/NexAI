@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+msg_file="$1"
+subject="$(grep -v '^#' "$msg_file" | sed '/^[[:space:]]*$/d' | head -n 1 || true)"
+
+if [[ -z "$subject" ]]; then
+  echo "✖ 提交信息不能为空" >&2
+  exit 1
+fi
+
+if [[ "$subject" =~ ^(Merge|Revert|fixup!|squash!|amend!)[[:space:]] ]]; then
+  exit 0
+fi
+
+types="feat|fix|update|refactor|perf|style|docs|test|chore|build|ci|revert"
+pattern="^(${types})(\([^()[:space:]]+\))?!?: [^[:space:]].*$"
+
+if [[ ! "$subject" =~ $pattern ]]; then
+  cat >&2 <<EOF
+✖ 提交信息格式不合规：
+    $subject
+
+格式：<类型>(可选范围): 描述
+允许的类型：${types//|/ / }
+
+示例：
+    feat: 新增模型厂商搜索
+    fix(api): 修复会话续期失效
+    update(web): 调整下拉框样式
+EOF
+  exit 1
+fi

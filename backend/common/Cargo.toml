@@ -1,0 +1,11 @@
+[package]
+name = "common"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+deadpool-redis = { version = "0.23.1", features = ["rt_tokio_1"] }
+serde = { version = "1.0.230", features = ["derive"] }
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate"] }
+thiserror = "2.0.21"
+tracing = "0.1.44"

@@ -1,0 +1,133 @@
+use axum::{
+    Json,
+    extract::{State, rejection::JsonRejection},
+};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{
+    middleware::CurrentUser,
+    password,
+    session::{self, SESSION_TTL_SECS},
+};
+use crate::{
+    response::{ApiError, ApiResponse, internal},
+    state::AppState,
+};
+
+#[derive(Deserialize)]
+pub struct Credentials {
+    email: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+pub struct UserView {
+    id: Uuid,
+    email: String,
+    display_name: Option<String>,
+    role: String,
+}
+
+#[derive(Serialize)]
+pub struct LoginResult {
+    token: String,
+    expires_in: u64,
+    user: UserView,
+}
+
+#[derive(sqlx::FromRow)]
+struct UserRow {
+    id: Uuid,
+    email: String,
+    password_hash: Option<String>,
+    display_name: Option<String>,
+    role: String,
+    status: String,
+}
+
+impl From<UserRow> for UserView {
+    fn from(row: UserRow) -> Self {
+        Self {
+            id: row.id,
+            email: row.email,
+            display_name: row.display_name,
+            role: row.role,
+        }
+    }
+}
+
+pub async fn login(
+    State(state): State<AppState>,
+    payload: Result<Json<Credentials>, JsonRejection>,
+) -> Result<ApiResponse<LoginResult>, ApiError> {
+    let Json(input) = payload?;
+    let email = input.email.trim().to_ascii_lowercase();
+    if email.is_empty()
+        || email.len() > 254
+        || input.password.is_empty()
+        || input.password.chars().count() > 128
+    {
+        return Err(ApiError::InvalidCredentials);
+    }
+
+    let row: Option<UserRow> = sqlx::query_as(
+        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE lower(email) = $1",
+    )
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("load user for login"))?;
+
+    let stored_hash = row.as_ref().and_then(|row| row.password_hash.clone());
+    let matched = password::verify(input.password, stored_hash).await?;
+    let user = row
+        .filter(|_| matched)
+        .ok_or(ApiError::InvalidCredentials)?;
+    if user.status != "active" {
+        return Err(ApiError::AccountDisabled);
+    }
+
+    let token = session::create(&state.redis, user.id, &user.role).await?;
+    if let Err(error) = sqlx::query("UPDATE users SET last_login_at = now() WHERE id = $1")
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+    {
+        tracing::warn!(%error, user_id = %user.id, "failed to update last_login_at");
+    }
+
+    Ok(ApiResponse::ok(LoginResult {
+        token,
+        expires_in: SESSION_TTL_SECS,
+        user: user.into(),
+    }))
+}
+
+pub async fn logout(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<ApiResponse<()>, ApiError> {
+    session::revoke(&state.redis, &current.token, current.user_id).await?;
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn me(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<ApiResponse<UserView>, ApiError> {
+    let row: Option<UserRow> = sqlx::query_as(
+        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE id = $1",
+    )
+    .bind(current.user_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("load current user"))?;
+    match row {
+        Some(user) if user.status == "active" => Ok(ApiResponse::ok(user.into())),
+        _ => {
+            session::revoke(&state.redis, &current.token, current.user_id).await?;
+            Err(ApiError::Unauthorized)
+        }
+    }
+}

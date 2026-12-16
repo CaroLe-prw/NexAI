@@ -1,0 +1,28 @@
+# NexAI 项目规则
+
+## Rust 模块组织
+- 不使用 `mod.rs`，子模块用 `foo.rs` + `foo/` 目录的写法（如 `auth.rs` + `auth/login.rs`）。
+
+## 接口返回格式
+- 后端 api 所有接口统一返回 `{ "code": number, "message": string, "data": T | null }`，`code === 0` 为成功，其他均为错误。
+- 后端用 `backend/api/src/response.rs` 的 `ApiResponse<T>` / `ApiError`，新错误在 `ApiError` 枚举里加变体并分配数字 code；HTTP 状态码保持语义（400/404/409/429/500）。
+- 前端统一用 `web/src/lib/api.ts` 的 `request<T>()`，只根据 `code` 判断成败。
+
+## 登录鉴权（控制台 / 后台 api）
+- 登录会话存 Redis：`session:{sha256(token)}` 保存会话、`user_sessions:{user_id}` 集合，7 天滑动续期；Redis 中不存 token 明文。
+- 新接口默认放进 `backend/api/src/main.rs` 的 `protected` 路由组（经过 `require_auth`），handler 用 `CurrentUser` 提取器拿当前用户；只有确实无需登录的接口才放 `public`。
+- 前端 token 存 localStorage（`web/src/lib/auth-token.ts`），`request()` 自动带 `Authorization: Bearer`，收到 `40100` 自动清 token 并弹出登录。
+- gateway 走 API Key 鉴权，不使用这套会话。
+
+## 前端提示
+- 操作的成功 / 失败提示用右上角通知 `useToast()`（`web/src/providers/toast-context.ts`）：`toast.success(内容, 标题)` / `toast.error(内容, 标题)` / `toast(内容)`。
+- 不要用居中弹框（AlertDialog）做操作结果提示，居中弹框只用于需要用户确认的场景。
+
+## 数据与假数据
+- 非用户明确要求，不要在迁移里写入预置 / 演示数据（seed）；需要初始数据时给出 SQL 让用户自行执行。
+- 已接入后端的页面只展示接口返回的真实数据，不要再混用 `admin-mock-context.ts` 里的假数据或给表单预置默认选项。
+
+## Git 提交规范
+- 提交信息格式：`<类型>(可选范围): 描述`，类型限 `feat|fix|update|refactor|perf|style|docs|test|chore|build|ci|revert`，如 `feat(web): 新增厂商搜索`。
+- 克隆后执行一次 `git config core.hooksPath .githooks` 启用本地 hook：`commit-msg` 校验格式；`pre-commit` 在暂存区涉及 `backend/` 时跑 `cargo fmt --check` + `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`，涉及 `web/` 时跑 lint。
+- 提交前必须保证 clippy 零 warning；CI（`.github/workflows/ci.yml`）会再次校验提交信息、fmt、clippy、前端 lint 与 build。

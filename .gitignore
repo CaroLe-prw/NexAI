@@ -1,0 +1,14 @@
+# Rust
+backend/target/
+
+# 前端
+web/node_modules/
+web/dist/
+
+# 环境变量（只提交 .env.example）
+.env
+.env.*
+!.env.example
+
+# 系统
+.DS_Store
