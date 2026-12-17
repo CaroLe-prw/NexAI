@@ -65,6 +65,12 @@ const MULTIPLIER_PRESETS = [0.75, 0.85, 1.0, 1.2, 1.5] as const
 
 let draftSeq = 0
 
+function vendorToProtocol(vendor: string): ChannelProtocol {
+  if (/anthropic|claude/i.test(vendor)) return "anthropic"
+  if (/gemini|google|vertex|\bpalm\b/i.test(vendor)) return "gemini"
+  return "openai"
+}
+
 function nextDraftId() {
   draftSeq += 1
   return `draft-${draftSeq}`
@@ -78,7 +84,7 @@ function buildDraftRowsFromChannel(channel: MerchantChannel): DraftModelRow[] {
     upstream_model: m.upstream_model,
     multiplier_input: bpsToMultiplierInput(m.multiplier_bps),
     rpm_input: m.rpm_limit !== null ? String(m.rpm_limit) : "",
-    status: m.status === "paused" ? "paused" : "active",
+    status: m.status === "paused" && m.test_status !== "pending" ? "paused" : "active",
     source: "listing",
   }))
 }
@@ -149,6 +155,12 @@ function ChannelFormBody({
   const [tierId, setTierId] = useState(() => editingChannel?.tier_id ?? "")
   const [tiers, setTiers] = useState<ChannelTierOption[]>([])
   const [tiersLoaded, setTiersLoaded] = useState(false)
+  const [protocol, setProtocol] = useState<ChannelProtocol>(
+    () => editingChannel?.protocol ?? "openai",
+  )
+  const [baseUrl, setBaseUrl] = useState(
+    () => editingChannel?.base_url ?? PROTOCOL_META.openai.defaultBaseUrl,
+  )
 
   useEffect(() => {
     const controller = new AbortController()
@@ -156,6 +168,20 @@ function ChannelFormBody({
       .then((result) => {
         setTiers(result.items)
         setTiersLoaded(true)
+        if (!editingChannel && result.items.length > 0) {
+          const nextProtocols = Array.from(
+            new Set(result.items.map((t) => vendorToProtocol(t.vendor))),
+          )
+          if (!nextProtocols.includes("openai")) {
+            const next = nextProtocols[0]
+            setProtocol(next)
+            setBaseUrl((prevUrl) =>
+              !prevUrl.trim() || prevUrl.trim() === PROTOCOL_META.openai.defaultBaseUrl
+                ? PROTOCOL_META[next].defaultBaseUrl
+                : prevUrl,
+            )
+          }
+        }
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
@@ -163,17 +189,29 @@ function ChannelFormBody({
         toast.error(errorMessage(error, "渠道类型加载失败"), "加载失败")
       })
     return () => controller.abort()
-  }, [toast])
+  }, [toast, editingChannel])
 
   const selectedTier = tiers.find((t) => t.id === tierId)
   const keepsInactiveTier =
     Boolean(editingChannel?.tier_id) && tierId === editingChannel?.tier_id && !selectedTier
-  const [protocol, setProtocol] = useState<ChannelProtocol>(
-    () => editingChannel?.protocol ?? "openai",
-  )
-  const [baseUrl, setBaseUrl] = useState(
-    () => editingChannel?.base_url ?? PROTOCOL_META.openai.defaultBaseUrl,
-  )
+  const availableProtocols = useMemo<ChannelProtocol[]>(() => {
+    const seen = new Set<ChannelProtocol>()
+    const list: ChannelProtocol[] = []
+    for (const tier of tiers) {
+      const p = vendorToProtocol(tier.vendor)
+      if (!seen.has(p)) {
+        seen.add(p)
+        list.push(p)
+      }
+    }
+    if (editingChannel && !seen.has(editingChannel.protocol)) {
+      list.push(editingChannel.protocol)
+    }
+    return list
+  }, [tiers, editingChannel])
+  const effectiveProtocol: ChannelProtocol | null = availableProtocols.includes(protocol)
+    ? protocol
+    : (availableProtocols[0] ?? null)
   const [apiKey, setApiKey] = useState("")
   const [channelRpmInput, setChannelRpmInput] = useState(() =>
     editingChannel?.rpm_limit !== null && editingChannel?.rpm_limit !== undefined
@@ -219,6 +257,17 @@ function ChannelFormBody({
     }
   }
 
+  function handleTierChange(nextTierId: string | null) {
+    if (!nextTierId) return
+    setTierId(nextTierId)
+    if (!editingChannel) {
+      const tier = tiers.find((t) => t.id === nextTierId)
+      if (tier) {
+        handleProtocolChange(vendorToProtocol(tier.vendor))
+      }
+    }
+  }
+
   async function handleDiscoverModels() {
     if (!baseUrl.trim()) {
       toast.error("请先填写上游接口地址 Base URL", "无法读取模型")
@@ -229,11 +278,16 @@ function ChannelFormBody({
       return
     }
 
+    if (!effectiveProtocol) {
+      toast.error("平台暂未配置可用协议，请联系管理员先配置渠道类型", "无法读取模型")
+      return
+    }
+
     setFetchingModels(true)
     try {
       const [result, freshBaseModels] = await Promise.all([
         discoverChannelModels({
-          protocol,
+          protocol: effectiveProtocol,
           base_url: baseUrl.trim(),
           api_key: apiKey.trim() || undefined,
           channel_id: editingChannel?.id,
@@ -453,9 +507,14 @@ function ChannelFormBody({
       })
     }
 
+    if (!effectiveProtocol) {
+      toast.error("平台暂未配置可用协议，请联系管理员先配置渠道类型", "无法保存")
+      return
+    }
+
     const payload: ChannelInput = {
       tier_id: tierId,
-      protocol,
+      protocol: effectiveProtocol,
       base_url: trimmedUrl,
       api_key: apiKey.trim() || undefined,
       rpm_limit: parsedChannelRpm,
@@ -502,9 +561,7 @@ function ChannelFormBody({
                   <Label>渠道类型 *</Label>
                   <Select
                     value={tierId || null}
-                    onValueChange={(next) => {
-                      if (next) setTierId(next)
-                    }}
+                    onValueChange={handleTierChange}
                   >
                     <SelectTrigger>
                       <SelectValue
@@ -549,14 +606,28 @@ function ChannelFormBody({
 
                 <div className="space-y-1.5 sm:col-span-3">
                   <Label>上游协议 *</Label>
-                  <Select value={protocol} onValueChange={handleProtocolChange}>
+                  <Select
+                    value={effectiveProtocol}
+                    onValueChange={handleProtocolChange}
+                    disabled={tiersLoaded && availableProtocols.length === 0}
+                  >
                     <SelectTrigger>
-                      <SelectValue />
+                      <SelectValue>
+                        {(val: ChannelProtocol | null) =>
+                          val
+                            ? `${PROTOCOL_META[val].label} 协议`
+                            : !tiersLoaded
+                              ? "加载中…"
+                              : "暂无可用协议"
+                        }
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="openai">OpenAI 协议</SelectItem>
-                      <SelectItem value="anthropic">Anthropic 协议</SelectItem>
-                      <SelectItem value="gemini">Gemini 协议</SelectItem>
+                      {availableProtocols.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {PROTOCOL_META[p].label} 协议
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -580,7 +651,7 @@ function ChannelFormBody({
                   <Label htmlFor="channel-url">接口地址 Base URL *</Label>
                   <Input
                     id="channel-url"
-                    placeholder={PROTOCOL_META[protocol].defaultBaseUrl}
+                    placeholder={PROTOCOL_META[effectiveProtocol ?? protocol].defaultBaseUrl}
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -599,7 +670,7 @@ function ChannelFormBody({
                       placeholder={
                         editingChannel
                           ? `当前：${editingChannel.api_key_hint}`
-                          : PROTOCOL_META[protocol].keyPlaceholder
+                          : PROTOCOL_META[effectiveProtocol ?? protocol].keyPlaceholder
                       }
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
@@ -834,7 +905,7 @@ function ChannelFormBody({
                               <td className="px-3 py-2.5">
                                 <div className="flex items-center gap-2">
                                   <ProviderIcon
-                                    provider={refVendor ?? protocol}
+                                    provider={refVendor ?? effectiveProtocol ?? protocol}
                                     className="size-4"
                                   />
                                   <Select

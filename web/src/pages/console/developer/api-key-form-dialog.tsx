@@ -1,0 +1,1410 @@
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CalendarClockIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CoinsIcon,
+  PlusIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  StarIcon,
+  XIcon,
+} from "lucide-react"
+import { useMemo, useState, type FormEvent } from "react"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { formatMultiplierFromBps, microsToUsdInput, usdInputToMicros } from "@/lib/format"
+import { cn } from "@/lib/utils"
+
+import {
+  createDefaultRouting,
+  fromDateInputValueEndOfDay,
+  SMART_PRESETS,
+  toDateInputValue,
+  type ApiKeyDraft,
+  type ApiKeyRecord,
+  type KeyRoutingMode,
+  type MerchantBinding,
+  type MerchantDispatchStrategy,
+  type SelectableModelOption,
+  type SmartRoutingPreset,
+} from "./api-keys-mock"
+import {
+  MARKET_MERCHANTS,
+  merchantMultiplierRange,
+  type MarketMerchant,
+  type TimelineSlotState,
+} from "./market-mock"
+
+type LimitMode = "unlimited" | "limited"
+type ModelScopeMode = "all" | "whitelist"
+type ExpiryPreset = "never" | "7d" | "30d" | "90d" | "custom"
+type MerchantSort = "recommended" | "multiplier" | "success" | "ttft" | "cache"
+
+const LIMIT_PRESETS_USD = ["10", "25", "50", "100", "500"] as const
+const DAY_MS = 24 * 60 * 60 * 1000
+
+const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = {
+  recommended: "综合推荐",
+  multiplier: "最低倍率",
+  success: "最高成功率",
+  ttft: "最低首字",
+  cache: "最高缓存",
+}
+
+const SLOT_COLOR: Record<TimelineSlotState, string> = {
+  ok: "bg-success",
+  warn: "bg-warning",
+  err: "bg-destructive",
+}
+
+function computeExpiryFromPreset(
+  preset: Exclude<ExpiryPreset, "never" | "custom">,
+  baseMs: number,
+): number {
+  const days = preset === "7d" ? 7 : preset === "30d" ? 30 : 90
+  const target = new Date(baseMs + days * DAY_MS)
+  target.setHours(23, 59, 59, 999)
+  return target.getTime()
+}
+
+function parseOptionalNumber(val: string): number | null {
+  const trimmed = val.trim()
+  if (!trimmed) return null
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : null
+}
+
+function formatNumInput(val: number | null): string {
+  return val === null ? "" : String(val)
+}
+
+export function ApiKeyFormDialog({
+  open,
+  onOpenChange,
+  editingKey,
+  initialMode = "merchants",
+  initialMerchantId,
+  models,
+  onSubmit,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  editingKey: ApiKeyRecord | null
+  initialMode?: KeyRoutingMode
+  initialMerchantId?: string | null
+  models: SelectableModelOption[]
+  onSubmit: (draft: ApiKeyDraft) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[92vh] max-w-3xl flex-col gap-0 overflow-hidden p-0">
+        {open && (
+          <ApiKeyFormBody
+            key={`${editingKey?.id ?? "new"}-${initialMode}-${initialMerchantId ?? ""}`}
+            editingKey={editingKey}
+            initialMode={initialMode}
+            initialMerchantId={initialMerchantId}
+            models={models}
+            onClose={() => onOpenChange(false)}
+            onSubmit={onSubmit}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ApiKeyFormBody({
+  editingKey,
+  initialMode,
+  initialMerchantId,
+  models,
+  onClose,
+  onSubmit,
+}: {
+  editingKey: ApiKeyRecord | null
+  initialMode: KeyRoutingMode
+  initialMerchantId?: string | null
+  models: SelectableModelOption[]
+  onClose: () => void
+  onSubmit: (draft: ApiKeyDraft) => void
+}) {
+  const isEditing = editingKey !== null
+  const [openedAtMs] = useState(() => Date.now())
+
+  const baseRouting = useMemo(() => {
+    if (editingKey) return editingKey.routing
+    if (initialMerchantId && MARKET_MERCHANTS.some((m) => m.id === initialMerchantId)) {
+      return createDefaultRouting("merchants", [initialMerchantId])
+    }
+    return createDefaultRouting(initialMode, [])
+  }, [editingKey, initialMode, initialMerchantId])
+
+  const initialMerchantObj = initialMerchantId
+    ? MARKET_MERCHANTS.find((m) => m.id === initialMerchantId)
+    : null
+
+  const [routingMode, setRoutingMode] = useState<KeyRoutingMode>(baseRouting.mode)
+  const [name, setName] = useState(() =>
+    editingKey ? editingKey.name : initialMerchantObj ? `${initialMerchantObj.name} 专用 Key` : "",
+  )
+
+  // 商户广场模式状态
+  const [vendorTab, setVendorTab] = useState<string>("all")
+  const [merchantSearch, setMerchantSearch] = useState("")
+  const [merchantSort, setMerchantSort] = useState<MerchantSort>("recommended")
+  const [onlyFavoriteMerchants, setOnlyFavoriteMerchants] = useState(false)
+  const [favoriteMerchantIds] = useState<string[]>(["m-fast-cloud", "m-harbor-node"])
+  const [boundMerchantsList, setBoundMerchantsList] = useState<MerchantBinding[]>(
+    () => baseRouting.merchants.bindings,
+  )
+  const [dispatchStrategy, setDispatchStrategy] = useState<MerchantDispatchStrategy>(
+    () => baseRouting.merchants.dispatch_strategy,
+  )
+  const [maxAcceptableMult, setMaxAcceptableMult] = useState(() =>
+    formatNumInput(baseRouting.merchants.max_acceptable_multiplier),
+  )
+  const [autoFallback, setAutoFallback] = useState(() => baseRouting.merchants.auto_fallback)
+  const [fallbackMinMult, setFallbackMinMult] = useState(() =>
+    formatNumInput(baseRouting.merchants.fallback_min_multiplier),
+  )
+
+  // 智能路由模式状态
+  const [smartPreset, setSmartPreset] = useState<SmartRoutingPreset>(
+    () => baseRouting.smart.preset,
+  )
+  const [minMult, setMinMult] = useState(() => formatNumInput(baseRouting.smart.min_multiplier))
+  const [maxMult, setMaxMult] = useState(() => formatNumInput(baseRouting.smart.max_multiplier))
+  const [minCachePct, setMinCachePct] = useState(() =>
+    formatNumInput(baseRouting.smart.min_cache_hit_pct),
+  )
+  const [minSuccessPct, setMinSuccessPct] = useState(() =>
+    formatNumInput(baseRouting.smart.min_success_rate_pct),
+  )
+  const [maxTtftSec, setMaxTtftSec] = useState(() => formatNumInput(baseRouting.smart.max_ttft_s))
+  const [sessionCacheMargin, setSessionCacheMargin] = useState(() =>
+    formatNumInput(baseRouting.smart.session_cache_margin_pct),
+  )
+  const [sessionSuccessMargin, setSessionSuccessMargin] = useState(() =>
+    formatNumInput(baseRouting.smart.session_success_margin_pct),
+  )
+
+  // 额度、模型白名单、过期时间（折叠高级设置）
+  const [limitsOpen, setLimitsOpen] = useState(false)
+  const [limitMode, setLimitMode] = useState<LimitMode>(() =>
+    editingKey && editingKey.monthly_limit_micros !== null ? "limited" : "unlimited",
+  )
+  const [limitUsd, setLimitUsd] = useState(() =>
+    editingKey && editingKey.monthly_limit_micros !== null
+      ? microsToUsdInput(editingKey.monthly_limit_micros)
+      : "50",
+  )
+  const [modelScope, setModelScope] = useState<ModelScopeMode>(() =>
+    editingKey && editingKey.allowed_models && editingKey.allowed_models.length > 0
+      ? "whitelist"
+      : "all",
+  )
+  const [selectedModels, setSelectedModels] = useState<string[]>(
+    () => editingKey?.allowed_models ?? [],
+  )
+  const [modelSearch, setModelSearch] = useState("")
+  const [customModelId, setCustomModelId] = useState("")
+  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>(() =>
+    editingKey && editingKey.expires_at_ms !== null ? "custom" : "never",
+  )
+  const [customDate, setCustomDate] = useState(() =>
+    editingKey && editingKey.expires_at_ms !== null
+      ? toDateInputValue(editingKey.expires_at_ms)
+      : toDateInputValue(openedAtMs + 30 * DAY_MS),
+  )
+
+  const [allowBalanceQuery, setAllowBalanceQuery] = useState(
+    () => editingKey?.allow_balance_query ?? true,
+  )
+  const [error, setError] = useState<string | null>(null)
+
+  const todayDateStr = toDateInputValue(openedAtMs)
+  const merchantById = useMemo(
+    () => new Map(MARKET_MERCHANTS.map((m) => [m.id, m])),
+    [],
+  )
+  const favoriteSet = useMemo(() => new Set(favoriteMerchantIds), [favoriteMerchantIds])
+  const boundSet = useMemo(
+    () => new Set(boundMerchantsList.map((b) => b.merchant_id)),
+    [boundMerchantsList],
+  )
+
+  const vendorCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const m of MARKET_MERCHANTS) {
+      const seen = new Set<string>()
+      for (const l of m.listings) seen.add(l.tier_vendor)
+      for (const v of seen) counts.set(v, (counts.get(v) ?? 0) + 1)
+    }
+    return Array.from(counts.entries()).map(([vendor, count]) => ({ vendor, count }))
+  }, [])
+
+  const filteredMerchants = useMemo(() => {
+    const q = merchantSearch.trim().toLowerCase()
+    const list = MARKET_MERCHANTS.filter((m) => {
+      if (onlyFavoriteMerchants && !favoriteSet.has(m.id)) return false
+      if (vendorTab !== "all" && !m.listings.some((l) => l.tier_vendor === vendorTab)) {
+        return false
+      }
+      if (!q) return true
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.slug.toLowerCase().includes(q) ||
+        m.description.toLowerCase().includes(q) ||
+        m.listings.some((l) => l.base_model_id.toLowerCase().includes(q))
+      )
+    })
+
+    return [...list].sort((a, b) => {
+      if (merchantSort === "multiplier") {
+        return merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
+      }
+      if (merchantSort === "success") {
+        return b.success_rate_pct - a.success_rate_pct
+      }
+      if (merchantSort === "ttft") {
+        return a.avg_ttft_ms - b.avg_ttft_ms
+      }
+      if (merchantSort === "cache") {
+        return b.cache_hit_pct - a.cache_hit_pct
+      }
+      return b.rating - a.rating || merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
+    })
+  }, [onlyFavoriteMerchants, favoriteSet, vendorTab, merchantSearch, merchantSort])
+
+  const boundMerchants = useMemo(
+    () =>
+      boundMerchantsList
+        .map((binding) => {
+          const merchant = merchantById.get(binding.merchant_id)
+          return merchant ? { merchant, weight: binding.weight } : null
+        })
+        .filter((item): item is { merchant: MarketMerchant; weight: number } => item !== null),
+    [boundMerchantsList, merchantById],
+  )
+
+  const allSelectableModels = useMemo(() => {
+    const known = new Map<string, SelectableModelOption>()
+    for (const m of models) known.set(m.id, m)
+    for (const id of selectedModels) {
+      if (!known.has(id)) {
+        known.set(id, { id, display_name: id, vendor: "Custom" })
+      }
+    }
+    return Array.from(known.values())
+  }, [models, selectedModels])
+
+  const filteredModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase()
+    if (!q) return allSelectableModels
+    return allSelectableModels.filter(
+      (m) =>
+        m.id.toLowerCase().includes(q) ||
+        m.display_name.toLowerCase().includes(q) ||
+        m.vendor.toLowerCase().includes(q),
+    )
+  }, [allSelectableModels, modelSearch])
+
+  const selectedModelSet = useMemo(() => new Set(selectedModels), [selectedModels])
+
+  function toggleBoundMerchant(id: string) {
+    setBoundMerchantsList((prev) =>
+      prev.some((b) => b.merchant_id === id)
+        ? prev.filter((b) => b.merchant_id !== id)
+        : [...prev, { merchant_id: id, weight: 1 }],
+    )
+    setError(null)
+  }
+
+  function updateBoundMerchantWeight(id: string, raw: string) {
+    const parsed = Number.parseInt(raw, 10)
+    const nextWeight = Number.isFinite(parsed) && parsed > 0 ? Math.min(1000, parsed) : 1
+    setBoundMerchantsList((prev) =>
+      prev.map((b) => (b.merchant_id === id ? { ...b, weight: nextWeight } : b)),
+    )
+  }
+
+  function moveBoundMerchant(index: number, delta: -1 | 1) {
+    const target = index + delta
+    if (target < 0 || target >= boundMerchantsList.length) return
+    setBoundMerchantsList((prev) => {
+      const next = [...prev]
+      const temp = next[index]
+      next[index] = next[target]
+      next[target] = temp
+      return next
+    })
+  }
+
+  function applySmartPreset(preset: Exclude<SmartRoutingPreset, "custom">) {
+    const cfg = SMART_PRESETS[preset].config
+    setSmartPreset(preset)
+    setMinMult(formatNumInput(cfg.min_multiplier))
+    setMaxMult(formatNumInput(cfg.max_multiplier))
+    setMinCachePct(formatNumInput(cfg.min_cache_hit_pct))
+    setMinSuccessPct(formatNumInput(cfg.min_success_rate_pct))
+    setMaxTtftSec(formatNumInput(cfg.max_ttft_s))
+    setSessionCacheMargin(formatNumInput(cfg.session_cache_margin_pct))
+    setSessionSuccessMargin(formatNumInput(cfg.session_success_margin_pct))
+    setError(null)
+  }
+
+  function toggleModel(id: string) {
+    setSelectedModels((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    )
+    setError(null)
+  }
+
+  function handleAddCustomModel() {
+    const trimmed = customModelId.trim()
+    if (!trimmed) return
+    if (!selectedModels.includes(trimmed)) {
+      setSelectedModels((prev) => [...prev, trimmed])
+    }
+    setCustomModelId("")
+    setError(null)
+  }
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      setError("请输入 Key 名称，方便后续在列表中辨认。")
+      return
+    }
+    if (trimmedName.length > 64) {
+      setError("Key 名称请控制在 64 个字符以内。")
+      return
+    }
+
+    if (routingMode === "merchants" && boundMerchantsList.length === 0 && !autoFallback) {
+      setError("请至少在「可选来源」中勾选 1 家商户，或开启「自动兜底」。")
+      return
+    }
+
+    const parsedMinMult = parseOptionalNumber(minMult)
+    const parsedMaxMult = parseOptionalNumber(maxMult)
+    if (
+      routingMode === "smart" &&
+      parsedMinMult !== null &&
+      parsedMaxMult !== null &&
+      parsedMinMult > parsedMaxMult
+    ) {
+      setError("智能路由的倍率下限不能高于倍率上限。")
+      return
+    }
+
+    let monthlyLimitMicros: number | null = null
+    if (limitMode === "limited") {
+      const parsed = usdInputToMicros(limitUsd)
+      if (parsed === null || parsed <= 0) {
+        setLimitsOpen(true)
+        setError("月度消费上限必须大于 $0。")
+        return
+      }
+      monthlyLimitMicros = parsed
+    }
+
+    let allowedModels: string[] | null = null
+    if (modelScope === "whitelist") {
+      if (selectedModels.length === 0) {
+        setLimitsOpen(true)
+        setError("模型白名单为空，请至少选择 1 个模型或切换为「全部开放模型」。")
+        return
+      }
+      allowedModels = selectedModels
+    }
+
+    let expiresAtMs: number | null = null
+    if (expiryPreset === "7d" || expiryPreset === "30d" || expiryPreset === "90d") {
+      expiresAtMs = computeExpiryFromPreset(expiryPreset, openedAtMs)
+    } else if (expiryPreset === "custom") {
+      const parsedDate = fromDateInputValueEndOfDay(customDate)
+      if (parsedDate === null) {
+        setLimitsOpen(true)
+        setError("请选择有效的过期日期。")
+        return
+      }
+      expiresAtMs = parsedDate
+    }
+
+    const parsedMaxAcceptable = parseOptionalNumber(maxAcceptableMult)
+    const parsedFallbackMin = autoFallback ? parseOptionalNumber(fallbackMinMult) : null
+    if (
+      routingMode === "merchants" &&
+      parsedMaxAcceptable !== null &&
+      parsedFallbackMin !== null &&
+      parsedFallbackMin > parsedMaxAcceptable
+    ) {
+      setError("自动兜底的最低倍率不能高于最高可接受倍率。")
+      return
+    }
+
+    onSubmit({
+      name: trimmedName,
+      monthly_limit_micros: monthlyLimitMicros,
+      allowed_models: allowedModels,
+      allow_balance_query: allowBalanceQuery,
+      routing: {
+        mode: routingMode,
+        smart: {
+          preset: smartPreset,
+          min_multiplier: parsedMinMult,
+          max_multiplier: parsedMaxMult,
+          min_cache_hit_pct: parseOptionalNumber(minCachePct),
+          min_success_rate_pct: parseOptionalNumber(minSuccessPct),
+          max_ttft_s: parseOptionalNumber(maxTtftSec),
+          session_cache_margin_pct: parseOptionalNumber(sessionCacheMargin),
+          session_success_margin_pct: parseOptionalNumber(sessionSuccessMargin),
+        },
+        merchants: {
+          bindings: boundMerchantsList,
+          dispatch_strategy: dispatchStrategy,
+          max_acceptable_multiplier: parsedMaxAcceptable,
+          auto_fallback: autoFallback,
+          fallback_min_multiplier: parsedFallbackMin,
+        },
+      },
+      expires_at_ms: expiresAtMs,
+    })
+  }
+
+  // 计算会话余量提示
+  const effectiveCacheFloor = Math.max(
+    0,
+    (parseOptionalNumber(minCachePct) ?? 85) - (parseOptionalNumber(sessionCacheMargin) ?? 20),
+  )
+  const effectiveSuccessFloor = Math.max(
+    0,
+    (parseOptionalNumber(minSuccessPct) ?? 98) - (parseOptionalNumber(sessionSuccessMargin) ?? 5),
+  )
+
+  const expirySummaryText =
+    expiryPreset === "never"
+      ? "永不"
+      : expiryPreset === "7d"
+        ? "7天后"
+        : expiryPreset === "30d"
+          ? "30天后"
+          : expiryPreset === "90d"
+            ? "90天后"
+            : customDate || "自定义"
+  const limitSummaryText = limitMode === "unlimited" ? "无限制" : `$${limitUsd || "0"}/月`
+  const modelSummaryText = modelScope === "all" ? "全部" : `白名单 ${selectedModels.length} 个`
+
+  return (
+    <>
+      {/* 顶部标题 + 模式切换（参考图 #1 & #2） */}
+      <div className="shrink-0 space-y-3 border-b px-6 py-4 pr-12">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <DialogTitle>{isEditing ? "编辑 API 密钥" : "创建 API 密钥"}</DialogTitle>
+            <DialogDescription className="mt-0.5">
+              {routingMode === "smart"
+                ? "创建后，平台将根据您设置的条件区间自动路由至优质商户。"
+                : "直接勾选并编排商户广场中的优质算力来源，支持会话优先与自动兜底。"}
+            </DialogDescription>
+          </div>
+
+          <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs">
+            {(
+              [
+                ["smart", "智能路由"],
+                ["merchants", "商户广场"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setRoutingMode(mode)
+                  setError(null)
+                }}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 font-medium transition-colors",
+                  routingMode === mode
+                    ? "bg-foreground text-background shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 商户广场模式：厂商快捷过滤栏（对齐参考图 #1 顶部厂商 tab） */}
+        {routingMode === "merchants" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setVendorTab("all")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                vendorTab === "all"
+                  ? "border-foreground bg-foreground text-background"
+                  : "bg-background text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span>全部商户</span>
+              <span className="font-mono text-[10px] opacity-75">{MARKET_MERCHANTS.length}</span>
+            </button>
+            {vendorCounts.map(({ vendor, count }) => (
+              <button
+                key={vendor}
+                type="button"
+                onClick={() => setVendorTab(vendor)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                  vendorTab === vendor
+                    ? "border-foreground bg-foreground text-background"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <ProviderIcon provider={vendor} className="size-3.5 shrink-0" />
+                <span>{vendor}</span>
+                <span className="font-mono text-[10px] opacity-75">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {/* 基本信息行：名称 + 资金来源 */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="space-y-1.5 sm:col-span-8">
+              <Label htmlFor="api-key-name">
+                密钥名称 <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="api-key-name"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  setError(null)
+                }}
+                placeholder="例如：生产环境主力 Key / Claude Code CLI"
+                maxLength={64}
+                autoFocus
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-4">
+              <Label>资金来源</Label>
+              <div className="flex h-9 items-center justify-between rounded-xl border bg-muted/30 px-3 text-xs text-foreground">
+                <span>个人消费钱包余额</span>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  个人余额
+                </Badge>
+              </div>
+            </div>
+          </div>
+
+          {routingMode === "merchants" ? (
+            /* ================= 模式 A：商户广场选源（参考图 #1） ================= */
+            <div className="space-y-4">
+              {/* 可选来源 */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">可选来源（商户列表）</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    全部商户 {filteredMerchants.length} 个 · 已选 {boundMerchantsList.length} 个
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="relative flex-1">
+                    <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={merchantSearch}
+                      onChange={(e) => setMerchantSearch(e.target.value)}
+                      placeholder="搜索商户名称、slug 或支持模型..."
+                      className="h-8 pl-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="w-32">
+                    <Select
+                      value={merchantSort}
+                      onValueChange={(next) => {
+                        if (next) setMerchantSort(next)
+                      }}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue>
+                          {(v: MerchantSort | null) => (v ? MERCHANT_SORT_LABELS[v] : "排序")}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(Object.keys(MERCHANT_SORT_LABELS) as MerchantSort[]).map((k) => (
+                          <SelectItem key={k} value={k}>
+                            {MERCHANT_SORT_LABELS[k]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavoriteMerchants((v) => !v)}
+                    className={cn(
+                      "inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors",
+                      onlyFavoriteMerchants
+                        ? "border-warning/40 bg-warning/10 text-warning"
+                        : "bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    <StarIcon className={cn("size-3.5", onlyFavoriteMerchants && "fill-warning")} />
+                    <span>仅看收藏</span>
+                  </button>
+                </div>
+
+                {/* 商户选择列表 */}
+                <div className="max-h-60 overflow-y-auto rounded-xl border bg-background">
+                  <div className="grid grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-[10px] font-medium text-muted-foreground">
+                    <span>商户 / 支持模型</span>
+                    <span className="text-right">倍率</span>
+                    <span className="text-right">成功率</span>
+                    <span className="text-right">平均首字</span>
+                    <span className="text-right">缓存率</span>
+                    <span className="text-right">TPS</span>
+                  </div>
+
+                  {filteredMerchants.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-muted-foreground">
+                      没有匹配的认证商户，请调整搜索条件或厂商过滤。
+                    </div>
+                  ) : (
+                    <div className="divide-y">
+                      {filteredMerchants.map((m) => {
+                        const checked = boundSet.has(m.id)
+                        const { minBps } = merchantMultiplierRange(m)
+                        const modelPreview = m.listings
+                          .slice(0, 3)
+                          .map((l) => l.base_model_id)
+                          .join(" · ")
+                        const extraModels = m.listings.length - 3
+
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => toggleBoundMerchant(m.id)}
+                            className={cn(
+                              "grid w-full grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors",
+                              checked ? "bg-primary/6" : "hover:bg-muted/40",
+                            )}
+                          >
+                            <div className="flex min-w-0 items-start gap-2.5">
+                              <span
+                                className={cn(
+                                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                                  checked
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border bg-card",
+                                )}
+                              >
+                                {checked && <CheckIcon className="size-3" />}
+                              </span>
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-1.5">
+                                  <ProviderIcon provider={m.primary_vendor} className="size-3.5 shrink-0" />
+                                  <span className="truncate font-semibold text-foreground">
+                                    {m.name}
+                                  </span>
+                                  <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                    {m.slug}/
+                                  </code>
+                                  <span
+                                    className={cn(
+                                      "size-1.5 shrink-0 rounded-full",
+                                      m.health === "healthy" ? "bg-success" : "bg-warning",
+                                    )}
+                                  />
+                                </div>
+                                <div className="truncate text-[11px] text-muted-foreground">
+                                  {m.description}
+                                </div>
+                                <div className="truncate font-mono text-[10px] text-muted-foreground">
+                                  {modelPreview}
+                                  {extraModels > 0 ? ` +${extraModels}` : ""}
+                                </div>
+                              </div>
+                            </div>
+
+                            <span className="text-right font-mono font-bold text-foreground">
+                              {formatMultiplierFromBps(minBps)}
+                            </span>
+                            <span className="text-right font-mono text-[11px] text-foreground">
+                              {m.success_rate_pct.toFixed(1)}%
+                            </span>
+                            <span className="text-right font-mono text-[11px] text-muted-foreground">
+                              {m.avg_ttft_ms}ms
+                            </span>
+                            <span className="text-right font-mono text-[11px] text-success">
+                              {m.cache_hit_pct.toFixed(1)}%
+                            </span>
+                            <span className="text-right font-mono text-[11px] text-muted-foreground">
+                              {m.tps.toFixed(1)}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 绑定来源（优先级队列 + 调度方式） */}
+              <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-foreground">绑定来源</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-muted-foreground">最高可接受倍率</span>
+                      <Input
+                        type="number"
+                        min="0.01"
+                        max="5"
+                        step="0.01"
+                        value={maxAcceptableMult}
+                        onChange={(e) => setMaxAcceptableMult(e.target.value)}
+                        placeholder="1.00"
+                        className="h-7 w-20 font-mono text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="inline-flex rounded-lg border bg-background p-0.5 text-[11px]">
+                    {(
+                      [
+                        ["session_first", "会话优先"],
+                        ["load_balance", "负载均衡"],
+                      ] as const
+                    ).map(([strategy, label]) => (
+                      <button
+                        key={strategy}
+                        type="button"
+                        onClick={() => setDispatchStrategy(strategy)}
+                        className={cn(
+                          "rounded-md px-2.5 py-1 font-medium transition-colors",
+                          dispatchStrategy === strategy
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {boundMerchants.length === 0 ? (
+                  <div className="rounded-lg border border-dashed bg-background/70 px-3 py-4 text-center text-xs text-muted-foreground">
+                    尚未绑定任何商户，请在上方勾选商户（或开启下方「自动兜底」）。
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {boundMerchants.map(({ merchant: m, weight }, idx) => {
+                      const { minBps } = merchantMultiplierRange(m)
+                      return (
+                        <div
+                          key={m.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                            <span className="w-4 shrink-0 text-center font-mono text-[11px] font-bold text-muted-foreground">
+                              {idx + 1}
+                            </span>
+                            <Badge variant="outline" className="shrink-0 text-[10px]">
+                              商户广场
+                            </Badge>
+                            <span className="truncate font-semibold text-foreground">{m.name}</span>
+                            <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                              {m.slug}/
+                            </code>
+                            <span className="font-mono text-[11px] text-foreground">
+                              {formatMultiplierFromBps(minBps)}
+                            </span>
+                            <span className="hidden items-center gap-1 text-[10px] text-success sm:inline-flex">
+                              <span className="size-1.5 rounded-full bg-success" />
+                              正常 {m.probe_passed}/{m.probe_total}
+                            </span>
+                            <div className="hidden items-center gap-0.5 md:flex">
+                              {m.timeline_24.slice(-12).map((slot, i) => (
+                                <span
+                                  key={i}
+                                  className={cn("h-3 w-1 rounded-[1px]", SLOT_COLOR[slot])}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {dispatchStrategy === "load_balance" && (
+                              <label className="flex items-center gap-1.5 pr-1 text-[11px] text-muted-foreground">
+                                <span>权重</span>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={1000}
+                                  step={1}
+                                  value={weight}
+                                  onChange={(e) => updateBoundMerchantWeight(m.id, e.target.value)}
+                                  aria-label={`${m.name} 路由权重`}
+                                  className="h-7 w-14 rounded-lg px-1.5 text-center font-mono text-xs text-foreground"
+                                />
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              aria-label="上移优先级"
+                              disabled={idx === 0}
+                              onClick={() => moveBoundMerchant(idx, -1)}
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowUpIcon className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="下移优先级"
+                              disabled={idx === boundMerchants.length - 1}
+                              onClick={() => moveBoundMerchant(idx, 1)}
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                            >
+                              <ArrowDownIcon className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label="移除该商户"
+                              onClick={() => toggleBoundMerchant(m.id)}
+                              className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              <XIcon className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <TooltipProvider>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/80 px-3 py-2 text-xs">
+                    <label className="flex cursor-pointer items-center gap-2.5">
+                      <Switch
+                        checked={autoFallback}
+                        onCheckedChange={setAutoFallback}
+                        aria-label="开启自动兜底"
+                      />
+                      <span>
+                        <span className="font-medium text-foreground">自动兜底</span>
+                        <span className="ml-2 text-[11px] text-muted-foreground">
+                          你选的来源都用不了时，改用没选过的商户
+                        </span>
+                      </span>
+                    </label>
+
+                    {autoFallback && (
+                      <div className="flex items-center gap-2">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <span className="cursor-help border-b border-dotted border-muted-foreground/60 text-[11px] text-muted-foreground">
+                                最低倍率
+                              </span>
+                            }
+                          />
+                          <TooltipContent className="max-w-xs">
+                            限制自动兜底时的最低倍率下限，避免回落到过低倍率的异常渠道；留空表示不限。
+                          </TooltipContent>
+                        </Tooltip>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          max="5"
+                          step="0.01"
+                          value={fallbackMinMult}
+                          onChange={(e) => {
+                            setFallbackMinMult(e.target.value)
+                            setError(null)
+                          }}
+                          placeholder="不限"
+                          aria-label="自动兜底最低倍率"
+                          className="h-7 w-20 rounded-lg text-center font-mono text-xs"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </TooltipProvider>
+              </div>
+            </div>
+          ) : (
+            /* ================= 模式 B：智能路由分组（参考图 #2） ================= */
+            <div className="space-y-4">
+              {/* 策略预设 */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-xs font-medium text-muted-foreground">策略预设：</span>
+                {(Object.keys(SMART_PRESETS) as Array<Exclude<SmartRoutingPreset, "custom">>).map(
+                  (presetKey) => (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      onClick={() => applySmartPreset(presetKey)}
+                      className={cn(
+                        "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                        smartPreset === presetKey
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {SMART_PRESETS[presetKey].label}
+                    </button>
+                  ),
+                )}
+                {smartPreset === "custom" && (
+                  <Badge variant="outline" className="text-[11px]">
+                    自定义区间
+                  </Badge>
+                )}
+              </div>
+
+              {/* 区间条件网格 */}
+              <div className="grid grid-cols-1 gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label className="text-xs">倍率下限 (×)</Label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={minMult}
+                    onChange={(e) => {
+                      setMinMult(e.target.value)
+                      setSmartPreset("custom")
+                      setError(null)
+                    }}
+                    placeholder="0.5"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">倍率上限 (×)</Label>
+                  <Input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={maxMult}
+                    onChange={(e) => {
+                      setMaxMult(e.target.value)
+                      setSmartPreset("custom")
+                      setError(null)
+                    }}
+                    placeholder="1.0"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">缓存命中率下限 (%)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={minCachePct}
+                    onChange={(e) => {
+                      setMinCachePct(e.target.value)
+                      setSmartPreset("custom")
+                    }}
+                    placeholder="85"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">成功率下限 (%)</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={minSuccessPct}
+                    onChange={(e) => {
+                      setMinSuccessPct(e.target.value)
+                      setSmartPreset("custom")
+                    }}
+                    placeholder="98"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1 sm:col-span-2 sm:max-w-[calc(50%-0.375rem)]">
+                  <Label className="text-xs">首字耗时上限 (秒)</Label>
+                  <Input
+                    type="number"
+                    min="0.05"
+                    step="0.05"
+                    value={maxTtftSec}
+                    onChange={(e) => {
+                      setMaxTtftSec(e.target.value)
+                      setSmartPreset("custom")
+                    }}
+                    placeholder="无限制"
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* 已有会话的余量 */}
+              <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
+                <div className="text-xs font-semibold text-foreground">已有会话的余量</div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs">缓存命中率可再低 (百分点)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={sessionCacheMargin}
+                      onChange={(e) => {
+                        setSessionCacheMargin(e.target.value)
+                        setSmartPreset("custom")
+                      }}
+                      placeholder="默认 20"
+                      className="h-9 font-mono text-xs"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      老会话在低于 {effectiveCacheFloor}% 时才换商户
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">成功率可再低 (百分点)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={sessionSuccessMargin}
+                      onChange={(e) => {
+                        setSessionSuccessMargin(e.target.value)
+                        setSmartPreset("custom")
+                      }}
+                      placeholder="默认 5"
+                      className="h-9 font-mono text-xs"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      老会话在低于 {effectiveSuccessFloor}% 时才换商户
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1 text-[11px] leading-relaxed text-muted-foreground">
+                  <p>
+                    商户略低于筛选条件时不接新会话，但已有粘性会话会保留，具体容差由这里的余量决定。
+                  </p>
+                  <p>
+                    余量太小会导致商户轻微波动就切换路由，丢失上游前缀缓存并使首字延迟变慢；余量太大则会让老会话长期停留在性能欠佳的商户上。
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 折叠高级限制条（对齐参考图 #1：过期 永不 · 额度 无限制 · 模型 全部 · 变动） */}
+          <div className="rounded-xl border bg-background">
+            <button
+              type="button"
+              onClick={() => setLimitsOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs"
+            >
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span>
+                  <span className="text-muted-foreground">过期</span>{" "}
+                  <strong className="font-medium text-foreground">{expirySummaryText}</strong>
+                </span>
+                <span>
+                  <span className="text-muted-foreground">额度</span>{" "}
+                  <strong className="font-mono font-medium text-foreground">
+                    {limitSummaryText}
+                  </strong>
+                </span>
+                <span>
+                  <span className="text-muted-foreground">模型</span>{" "}
+                  <strong className="font-medium text-foreground">{modelSummaryText}</strong>
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <span>变动</span>
+                <ChevronDownIcon
+                  className={cn("size-3.5 transition-transform", limitsOpen && "rotate-180")}
+                />
+              </span>
+            </button>
+
+            {limitsOpen && (
+              <div className="space-y-4 border-t bg-muted/15 p-4">
+                {/* 月度消费上限 */}
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <CoinsIcon className="size-3.5 text-primary" />
+                      月度消费上限
+                    </span>
+                    <div className="inline-flex rounded-lg border bg-background p-0.5 text-[11px]">
+                      {(
+                        [
+                          ["unlimited", "不限额度"],
+                          ["limited", "设置上限"],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setLimitMode(mode)}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 font-medium transition-colors",
+                            limitMode === mode
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {limitMode === "limited" && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {LIMIT_PRESETS_USD.map((usd) => (
+                        <button
+                          key={usd}
+                          type="button"
+                          onClick={() => setLimitUsd(usd)}
+                          className={cn(
+                            "rounded-lg border px-2 py-0.5 font-mono text-xs transition-colors",
+                            limitUsd === usd
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "bg-background text-muted-foreground",
+                          )}
+                        >
+                          ${usd}
+                        </button>
+                      ))}
+                      <div className="relative w-32">
+                        <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                          $
+                        </span>
+                        <Input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={limitUsd}
+                          onChange={(e) => setLimitUsd(e.target.value)}
+                          className="h-7 pl-6 font-mono text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 模型白名单 */}
+                <div className="space-y-2 border-t pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <ShieldCheckIcon className="size-3.5 text-primary" />
+                      允许调用的模型白名单
+                    </span>
+                    <div className="inline-flex rounded-lg border bg-background p-0.5 text-[11px]">
+                      {(
+                        [
+                          ["all", "全部模型"],
+                          ["whitelist", "指定白名单"],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setModelScope(mode)}
+                          className={cn(
+                            "rounded-md px-2 py-0.5 font-medium transition-colors",
+                            modelScope === mode
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {modelScope === "whitelist" && (
+                    <div className="space-y-2">
+                      <Input
+                        value={modelSearch}
+                        onChange={(e) => setModelSearch(e.target.value)}
+                        placeholder="搜索标准模型 ID..."
+                        className="h-8 text-xs"
+                      />
+                      <div className="grid max-h-36 grid-cols-1 gap-1 overflow-y-auto rounded-lg border bg-background p-1.5 sm:grid-cols-2">
+                        {filteredModels.map((m) => {
+                          const checked = selectedModelSet.has(m.id)
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => toggleModel(m.id)}
+                              className={cn(
+                                "flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-xs transition-colors",
+                                checked ? "bg-primary/10 text-foreground" : "hover:bg-muted/50",
+                              )}
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <ProviderIcon provider={m.vendor} className="size-3.5 shrink-0" />
+                                <span className="truncate font-mono text-[11px]">{m.id}</span>
+                              </span>
+                              {checked && <CheckIcon className="size-3.5 shrink-0 text-primary" />}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={customModelId}
+                          onChange={(e) => setCustomModelId(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault()
+                              handleAddCustomModel()
+                            }
+                          }}
+                          placeholder="输入其他标准模型 ID 回车添加"
+                          className="h-7 font-mono text-xs"
+                        />
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          onClick={handleAddCustomModel}
+                          disabled={!customModelId.trim()}
+                        >
+                          <PlusIcon />
+                          添加
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 过期时间 */}
+                <div className="space-y-2 border-t pt-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <CalendarClockIcon className="size-3.5 text-primary" />
+                    <span>过期时间</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        ["never", "永不过期"],
+                        ["7d", "7 天后"],
+                        ["30d", "30 天后"],
+                        ["90d", "90 天后"],
+                        ["custom", "自定义"],
+                      ] as const
+                    ).map(([preset, label]) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setExpiryPreset(preset)}
+                        className={cn(
+                          "rounded-lg border px-2 py-0.5 text-xs font-medium transition-colors",
+                          expiryPreset === preset
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {expiryPreset === "custom" && (
+                      <Input
+                        type="date"
+                        value={customDate}
+                        min={todayDateStr}
+                        onChange={(e) => setCustomDate(e.target.value)}
+                        className="h-7 w-36 font-mono text-xs"
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 允许查询余额开关 */}
+          <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border bg-background px-4 py-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-foreground">
+                允许通过 API Key 查询余额
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                关闭后，持有此密钥的人无法在客户端查询余额及消费金额，模型调用仍正常使用。
+              </p>
+            </div>
+            <Switch
+              checked={allowBalanceQuery}
+              onCheckedChange={setAllowBalanceQuery}
+              aria-label="允许通过 API Key 查询余额"
+            />
+          </label>
+
+          {error && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-xs text-destructive">
+              {error}
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/15 px-6 py-3.5">
+          <Button type="button" variant="outline" onClick={onClose}>
+            取消
+          </Button>
+          <Button type="submit">
+            {!isEditing && <SparklesIcon />}
+            {isEditing ? "保存修改" : "创建 API 密钥"}
+          </Button>
+        </div>
+      </form>
+    </>
+  )
+}

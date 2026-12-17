@@ -53,7 +53,19 @@ pub async fn update(
     let updated: Option<Uuid> = sqlx::query_scalar(
         "UPDATE listings
          SET multiplier_bps = COALESCE($3, multiplier_bps),
-             status = COALESCE($4, status)
+             status = CASE WHEN $4::text = 'paused' THEN 'paused' ELSE status END,
+             test_status = CASE
+                 WHEN $4::text = 'paused' AND test_status = 'pending' THEN NULL
+                 WHEN $4::text = 'active' AND status <> 'active' THEN 'pending'
+                 ELSE test_status END,
+             test_error = CASE
+                 WHEN $4::text = 'active' AND status <> 'active' THEN NULL
+                 ELSE test_error END,
+             test_claimed_at = CASE
+                 WHEN $4::text = 'paused' THEN NULL
+                 WHEN $4::text = 'active' AND status <> 'active'
+                      AND test_status IS DISTINCT FROM 'pending' THEN NULL
+                 ELSE test_claimed_at END
          WHERE id = $1 AND merchant_id = $2 AND status <> 'banned'
          RETURNING id",
     )
@@ -68,12 +80,44 @@ pub async fn update(
         return Err(missing_reason(&state.db, merchant.id, listing_id).await?);
     }
 
-    let view: ListingView = sqlx::query_as(select_listings!("WHERE l.id = $1"))
+    Ok(ApiResponse::ok(fetch_view(&state.db, listing_id).await?))
+}
+
+pub async fn test(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<ApiResponse<ListingView>, ApiError> {
+    let listing_id = parse_listing_id(&id)?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let updated: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE listings
+         SET test_claimed_at = CASE WHEN test_status = 'pending' THEN test_claimed_at END,
+             test_status = 'pending',
+             test_error = NULL
+         WHERE id = $1 AND merchant_id = $2 AND status <> 'banned'
+         RETURNING id",
+    )
+    .bind(listing_id)
+    .bind(merchant.id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("request listing test"))?;
+    if updated.is_none() {
+        return Err(missing_reason(&state.db, merchant.id, listing_id).await?);
+    }
+
+    Ok(ApiResponse::ok(fetch_view(&state.db, listing_id).await?))
+}
+
+async fn fetch_view(db: &PgPool, listing_id: Uuid) -> Result<ListingView, ApiError> {
+    sqlx::query_as(select_listings!("WHERE l.id = $1"))
         .bind(listing_id)
-        .fetch_one(&state.db)
+        .fetch_one(db)
         .await
-        .map_err(internal("fetch listing"))?;
-    Ok(ApiResponse::ok(view))
+        .map_err(internal("fetch listing"))
 }
 
 pub async fn delete(

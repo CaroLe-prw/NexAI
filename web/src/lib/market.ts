@@ -1,0 +1,210 @@
+import { request } from "./api"
+import type { ChannelProtocol } from "./channels"
+import type { TagCategory } from "./model-tags"
+
+export type MarketWindow = "2h" | "6h" | "12h" | "24h" | "7d"
+export type MarketHealth = "healthy" | "fluctuating" | "degraded" | "unknown"
+export type MarketSlotState = "ok" | "warn" | "err" | "none"
+
+export type MarketTimelineSlot = {
+  state: MarketSlotState
+  passed: number
+  total: number
+}
+
+export const MARKET_WINDOWS: readonly MarketWindow[] = ["2h", "6h", "12h", "24h", "7d"]
+
+export type MarketTag = {
+  id: string
+  name: string
+  category: TagCategory
+}
+
+export type MarketListing = {
+  id: string
+  base_model_id: string
+  base_model_name: string
+  vendor: string
+  context_length: number | null
+  input_price_micros: number
+  output_price_micros: number
+  cache_read_price_micros: number | null
+  tag_ids: string[]
+  tier_vendor: string | null
+  tier_name: string | null
+  protocol: ChannelProtocol
+  multiplier_bps: number
+  rpm_limit: number | null
+  has_time_discount: boolean
+  avg_ttft_ms: number | null
+  today_requests: number
+}
+
+export type MarketQualityKind = "candy" | "pelican"
+export type MarketQualityVerdict = "passed" | "failed" | "error"
+export type MarketModelSource = "primary" | "fallback" | "any"
+
+export type MarketQualityLast = {
+  id: number
+  verdict: MarketQualityVerdict
+  reasons: string[]
+  base_model_id: string
+  model_source: MarketModelSource
+  answer: number | null
+  expected_answer: number | null
+  has_svg: boolean
+  created_at_ms: number
+}
+
+export type MarketQualityStat = {
+  kind: MarketQualityKind
+  passed: number
+  failed: number
+  errors: number
+  last: MarketQualityLast | null
+}
+
+export type QualityProbe = {
+  id: number
+  kind: MarketQualityKind
+  verdict: MarketQualityVerdict
+  reasons: string[]
+  base_model_id: string
+  model_source: MarketModelSource
+  reasoning_effort: string | null
+  scene: string | null
+  expected_answer: number | null
+  answer: number | null
+  prompt: string
+  output: string | null
+  svg: string | null
+  svg_elements: number | null
+  truncated: boolean
+  ttft_ms: number | null
+  latency_ms: number | null
+  completion_tokens: number | null
+  created_at_ms: number
+}
+
+export const QUALITY_KIND_LABEL: Record<MarketQualityKind, string> = {
+  pelican: "鹈鹕 SVG",
+  candy: "糖果题",
+}
+
+export const MODEL_SOURCE_LABEL: Record<MarketModelSource, string> = {
+  primary: "首选模型",
+  fallback: "兜底模型",
+  any: "任选在售模型",
+}
+
+export type MarketLatestPelican = {
+  id: number
+  verdict: MarketQualityVerdict
+  base_model_id: string
+  svg: string
+  created_at_ms: number
+}
+
+export type MarketMerchant = {
+  id: string
+  merchant_id: string
+  channel_label: string
+  protocol: ChannelProtocol
+  name: string
+  slug: string | null
+  description: string | null
+  primary_vendor: string
+  tier_badges: string[]
+  health: MarketHealth
+  success_rate_pct: number | null
+  cache_hit_pct: number | null
+  avg_total_latency_ms: number | null
+  avg_ttft_ms: number | null
+  tps: number | null
+  probe_passed: number
+  probe_total: number
+  recent_success_pct: number | null
+  latest_round_passed: boolean | null
+  latest_pelican: MarketLatestPelican | null
+  timeline: MarketTimelineSlot[]
+  quality_timeline: MarketTimelineSlot[]
+  quality: MarketQualityStat[]
+  listings: MarketListing[]
+}
+
+export type MarketSummary = {
+  merchant_total: number
+  healthy: number
+  fluctuating: number
+  degraded: number
+  unknown: number
+  abnormal_channels: number
+  probe_channels_passed: number
+  probe_channels_total: number
+}
+
+export type MarketView = {
+  window: MarketWindow
+  generated_at_ms: number
+  window_start_ms: number
+  slot_seconds: number
+  summary: MarketSummary
+  tags: MarketTag[]
+  merchants: MarketMerchant[]
+}
+
+export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
+  const view = await request<MarketView>(
+    `/api/market/merchants?window=${encodeURIComponent(window)}`,
+    { signal },
+  )
+  return {
+    ...view,
+    tags: view.tags ?? [],
+    merchants: (view.merchants ?? []).map((merchant) => ({
+      ...merchant,
+      tier_badges: merchant.tier_badges ?? [],
+      timeline: merchant.timeline ?? [],
+      quality_timeline: merchant.quality_timeline ?? [],
+      quality: merchant.quality ?? [],
+      listings: merchant.listings ?? [],
+      latest_pelican: merchant.latest_pelican ?? null,
+    })),
+  }
+}
+
+export function listQualityProbes(
+  channelId: string,
+  kind: MarketQualityKind,
+  limit = 12,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ kind, limit: String(limit) })
+  return request<{ items: QualityProbe[] }>(
+    `/api/market/channels/${encodeURIComponent(channelId)}/quality-probes?${params.toString()}`,
+    { signal },
+  )
+}
+
+export function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+export function effectivePriceMicros(baseMicros: number, multiplierBps: number): number {
+  return Math.round((baseMicros * multiplierBps) / 10_000)
+}
+
+export function merchantMultiplierRange(merchant: MarketMerchant): {
+  minBps: number
+  maxBps: number
+  avgBps: number
+} {
+  const values = merchant.listings.map((l) => l.multiplier_bps)
+  if (values.length === 0) return { minBps: 0, maxBps: 0, avgBps: 0 }
+  const sum = values.reduce((s, v) => s + v, 0)
+  return {
+    minBps: Math.min(...values),
+    maxBps: Math.max(...values),
+    avgBps: Math.round(sum / values.length),
+  }
+}

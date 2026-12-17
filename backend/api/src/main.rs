@@ -2,7 +2,9 @@ mod auth;
 mod base_models;
 mod catalog;
 mod channel_tiers;
+mod market;
 mod merchants;
+mod quality_rules;
 mod response;
 mod settings;
 mod state;
@@ -72,6 +74,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/logout", post(auth::login::logout))
         .route("/api/auth/me", get(auth::login::me))
         .route("/api/platform-settings", get(settings::get))
+        .route("/api/market/merchants", get(market::merchants))
+        .route(
+            "/api/market/channels/{id}/quality-probes",
+            get(market::quality_probes),
+        )
         .route(
             "/api/merchant/application",
             get(merchants::apply::mine).post(merchants::apply::submit),
@@ -107,6 +114,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/merchant/listings/{id}",
             patch(merchants::listings::update).delete(merchants::listings::delete),
+        )
+        .route(
+            "/api/merchant/listings/{id}/test",
+            post(merchants::listings::test),
         )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -165,6 +176,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             patch(time_prices::set_active),
         )
         .route("/api/admin/platform-settings", put(settings::update))
+        .route(
+            "/api/admin/quality-probe-rules",
+            get(quality_rules::list).post(quality_rules::create),
+        )
+        .route(
+            "/api/admin/quality-probe-rules/{id}",
+            put(quality_rules::update).delete(quality_rules::delete),
+        )
         .route("/api/admin/merchants", get(merchants::admin::list))
         .route(
             "/api/admin/merchants/next-slug",

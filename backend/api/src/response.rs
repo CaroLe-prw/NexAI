@@ -95,6 +95,9 @@ pub enum ApiError {
     ListingModelTaken,
     ListingBanned,
     ListingNotBanned,
+    QualityRuleNotFound,
+    QualityRuleInvalid,
+    QualityRuleExists,
     BadRequest,
     Unauthorized,
     Forbidden,
@@ -154,6 +157,9 @@ impl ApiError {
             Self::ListingModelTaken => 36004,
             Self::ListingBanned => 36005,
             Self::ListingNotBanned => 36006,
+            Self::QualityRuleNotFound => 38001,
+            Self::QualityRuleInvalid => 38002,
+            Self::QualityRuleExists => 38003,
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
             Self::Forbidden => 40300,
@@ -183,6 +189,7 @@ impl ApiError {
             | Self::ChannelKeyRequired
             | Self::ListingInvalid
             | Self::ListingModelUnavailable
+            | Self::QualityRuleInvalid
             | Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
@@ -207,7 +214,8 @@ impl ApiError {
             | Self::ChannelTierInUse
             | Self::ListingModelTaken
             | Self::ListingBanned
-            | Self::ListingNotBanned => StatusCode::CONFLICT,
+            | Self::ListingNotBanned
+            | Self::QualityRuleExists => StatusCode::CONFLICT,
             Self::NotFound
             | Self::TagNotFound
             | Self::ModelNotFound
@@ -215,7 +223,8 @@ impl ApiError {
             | Self::MerchantNotFound
             | Self::ChannelNotFound
             | Self::ChannelTierNotFound
-            | Self::ListingNotFound => StatusCode::NOT_FOUND,
+            | Self::ListingNotFound
+            | Self::QualityRuleNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -229,6 +238,11 @@ impl ApiError {
             Self::InvalidCredentials => "邮箱或密码错误",
             Self::AccountDisabled => "账号已被禁用，请联系管理员",
             Self::BadRequest => "请求参数格式错误",
+            Self::QualityRuleNotFound => "质量检测规则不存在或已被删除",
+            Self::QualityRuleInvalid => {
+                "质量检测规则不合法：请选择题型、1-20 个不重复且存在的标准模型，思考程度须为 none / minimal / low / medium / high / xhigh"
+            }
+            Self::QualityRuleExists => "该题型在所选分组下已有规则，请直接编辑",
             Self::Unauthorized => "未登录或登录已过期",
             Self::Forbidden => "没有权限执行该操作",
             Self::CatalogSyncRunning => "价格库正在同步中，请稍后再试",

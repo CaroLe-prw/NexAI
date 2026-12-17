@@ -9,12 +9,13 @@ import {
   PlusIcon,
   PowerIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
   StoreIcon,
   Trash2Icon,
 } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
@@ -24,6 +25,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
+import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
 import {
   computeEffectiveAndNetMicros,
   deleteChannel,
@@ -35,10 +37,10 @@ import {
   probeChannel,
   PROTOCOL_META,
   setChannelStatus,
+  testListing,
   updateListing,
   type BaseModelOption,
   type ChannelListing,
-  type ChannelProtocol,
   type ChannelStatus,
   type MerchantChannel,
 } from "@/lib/channels"
@@ -62,6 +64,8 @@ const CHANNEL_STATUS_META: Record<
   unhealthy: { label: "自动熔断", variant: "destructive" },
 }
 
+const TEST_POLL_INTERVAL_MS = 3000
+
 export function MerchantChannelsPage() {
   const { toast } = useToast()
   const { myMerchant, myMerchantLoaded } = useAdminMock()
@@ -74,7 +78,8 @@ export function MerchantChannelsPage() {
   const [autoDiscover, setAutoDiscover] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const [search, setSearch] = useState("")
-  const [protocolFilter, setProtocolFilter] = useState<"all" | ChannelProtocol>("all")
+  const [tiers, setTiers] = useState<ChannelTierOption[]>([])
+  const [vendorFilter, setVendorFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<"all" | ChannelStatus>("all")
 
   const [formOpen, setFormOpen] = useState(false)
@@ -92,6 +97,48 @@ export function MerchantChannelsPage() {
   const isSuspended = myMerchant?.status === "suspended"
   const canLoad =
     myMerchantLoaded && (myMerchant?.status === "approved" || myMerchant?.status === "suspended")
+
+  const channelsRef = useRef(channels)
+  useEffect(() => {
+    channelsRef.current = channels
+  }, [channels])
+  const hasPendingTest = useMemo(
+    () => channels.some((c) => c.models.some(isTestPending)),
+    [channels],
+  )
+
+  useEffect(() => {
+    if (!canLoad || !hasPendingTest) return
+    const controller = new AbortController()
+    const timer = window.setInterval(() => {
+      listChannels(controller.signal)
+        .then((next) => {
+          const pendingBefore = new Set(
+            channelsRef.current
+              .flatMap((c) => c.models)
+              .filter(isTestPending)
+              .map((m) => m.id),
+          )
+          for (const model of next.flatMap((c) => c.models)) {
+            if (!pendingBefore.has(model.id) || isTestPending(model)) continue
+            if (model.test_status === "passed") {
+              toast.success(`模型 ${model.base_model_id} 检测通过，已上架在售`, "检测通过")
+            } else if (model.test_status === "failed") {
+              toast.error(
+                model.test_error ?? "上游未正常响应",
+                `模型 ${model.base_model_id} 检测未通过`,
+              )
+            }
+          }
+          setChannels(next)
+        })
+        .catch(() => {})
+    }, TEST_POLL_INTERVAL_MS)
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
+  }, [canLoad, hasPendingTest, toast])
 
   useEffect(() => {
     if (!canLoad) return
@@ -111,6 +158,21 @@ export function MerchantChannelsPage() {
       })
     return () => controller.abort()
   }, [canLoad, reloadToken])
+
+  useEffect(() => {
+    if (!canLoad) return
+    const controller = new AbortController()
+    listMerchantChannelTiers(controller.signal)
+      .then(({ items }) => setTiers(items))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setTiers([])
+      })
+    return () => controller.abort()
+  }, [canLoad, reloadToken])
+
+  const tierVendors = useMemo(() => [...new Set(tiers.map((t) => t.vendor))], [tiers])
+  const effectiveVendorFilter = tierVendors.includes(vendorFilter) ? vendorFilter : "all"
 
   function handleReload() {
     setLoading(true)
@@ -135,8 +197,8 @@ export function MerchantChannelsPage() {
   const filteredChannels = useMemo(() => {
     const q = search.trim().toLowerCase()
     return channels.filter((ch) => {
-      if (protocolFilter !== "all" && ch.protocol !== protocolFilter) return false
-      if (statusFilter !== "all" && ch.status !== statusFilter) return false
+      if (effectiveVendorFilter !== "all" && ch.tier_vendor !== effectiveVendorFilter) return false
+      if (statusFilter !== "all" && channelFilterStatus(ch) !== statusFilter) return false
       if (!q) return true
       return (
         ch.name.toLowerCase().includes(q) ||
@@ -148,7 +210,7 @@ export function MerchantChannelsPage() {
         )
       )
     })
-  }, [channels, search, protocolFilter, statusFilter])
+  }, [channels, search, effectiveVendorFilter, statusFilter])
 
   const stats = useMemo(() => {
     const activeChannels = channels.filter((c) => c.status === "active").length
@@ -234,12 +296,30 @@ export function MerchantChannelsPage() {
     setChannels((prev) =>
       isEdit ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved],
     )
+    const pendingCount = saved.models.filter(isTestPending).length
+    const prefix = isEdit ? `渠道「${saved.name}」已更新` : `渠道「${saved.name}」已创建`
     toast.success(
-      isEdit
-        ? `渠道「${saved.name}」及 ${saved.models.length} 个模型报价已更新`
-        : `渠道「${saved.name}」已创建并配置 ${saved.models.length} 个模型报价`,
+      pendingCount > 0
+        ? `${prefix}，${pendingCount} 个模型检测中，通过后自动上架`
+        : prefix,
       isEdit ? "保存成功" : "渠道已接入",
     )
+  }
+
+  async function handleRetestModel(model: ChannelListing) {
+    if (isSuspended) {
+      toast.error("商户资格已被封禁，无法重新上架模型", "操作受限")
+      return
+    }
+    setBusyKey(`listing:${model.id}`)
+    try {
+      replaceListing(await testListing(model.id))
+      toast(`模型 ${model.base_model_id} 已重新提交检测，通过后自动上架`)
+    } catch (error) {
+      toast.error(errorMessage(error, "检测失败，请稍后重试"), "检测失败")
+    } finally {
+      setBusyKey(null)
+    }
   }
 
   async function handleProbe(channel: MerchantChannel) {
@@ -248,7 +328,12 @@ export function MerchantChannelsPage() {
       const next = await probeChannel(channel.id)
       replaceChannel(next)
       if (next.last_error) {
-        toast.error(next.last_error, `渠道「${channel.name}」测速失败`)
+        toast.error(
+          next.last_error,
+          isBreakerTripped(next)
+            ? `渠道「${channel.name}」测速失败，已自动熔断停用`
+            : `渠道「${channel.name}」测速失败`,
+        )
       } else {
         toast.success(`渠道「${channel.name}」连通正常，延迟 ${next.last_latency_ms ?? "—"} ms`, "测速完成")
       }
@@ -274,7 +359,7 @@ export function MerchantChannelsPage() {
       replaceChannel(await setChannelStatus(channel.id, nextStatus))
       toast.success(
         nextStatus === "active"
-          ? `渠道「${channel.name}」已启用，建议测速确认连通性`
+          ? `渠道「${channel.name}」已启用并重新上架；若上游仍异常，下一轮探测会再次自动熔断停用`
           : `渠道「${channel.name}」已停用，旗下模型暂停参与路由`,
         "状态已更新",
       )
@@ -292,8 +377,13 @@ export function MerchantChannelsPage() {
     }
     setBusyKey(`listing:${model.id}`)
     try {
-      replaceListing(await updateListing(model.id, { status: active ? "active" : "paused" }))
-      toast.success(active ? "模型报价已上架在售" : "模型报价已暂停路由", "状态已更新")
+      const next = await updateListing(model.id, { status: active ? "active" : "paused" })
+      replaceListing(next)
+      if (isTestPending(next)) {
+        toast(`模型 ${model.base_model_id} 检测中，通过后自动上架`)
+      } else {
+        toast.success(active ? "模型报价已上架在售" : "模型报价已暂停路由", "状态已更新")
+      }
     } catch (error) {
       toast.error(errorMessage(error), "操作失败")
     } finally {
@@ -440,32 +530,32 @@ export function MerchantChannelsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {(
-              [
-                ["all", "全部协议"],
-                ["openai", "OpenAI"],
-                ["anthropic", "Anthropic"],
-                ["gemini", "Gemini"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setProtocolFilter(key)}
-                className={cn(
-                  "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                  protocolFilter === key
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "bg-background text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {tierVendors.length > 0 && (
+            <>
+              <div className="flex flex-wrap items-center gap-1">
+                {[
+                  ["all", "全部厂商"],
+                  ...tierVendors.map((vendor) => [vendor, vendor]),
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setVendorFilter(key)}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                      effectiveVendorFilter === key
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-          <span className="hidden h-4 w-px bg-border sm:inline-block" />
+              <span className="hidden h-4 w-px bg-border sm:inline-block" />
+            </>
+          )}
 
           <div className="flex flex-wrap items-center gap-1">
             {(
@@ -523,7 +613,10 @@ export function MerchantChannelsPage() {
       ) : (
         <div className="space-y-4">
           {filteredChannels.map((channel) => {
-            const statusMeta = CHANNEL_STATUS_META[channel.status]
+            const tripped = isBreakerTripped(channel)
+            const statusMeta = tripped
+              ? { label: "熔断停用", variant: "destructive" as const }
+              : CHANNEL_STATUS_META[channel.status]
             const protocolMeta = PROTOCOL_META[channel.protocol]
             const activeCount = channel.models.filter(
               (m) => m.status === "active" && !isSuspended,
@@ -576,6 +669,18 @@ export function MerchantChannelsPage() {
                       </span>
                     </div>
 
+                    {tripped && (
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-destructive">
+                        <AlertTriangleIcon className="size-3.5 shrink-0" />
+                        <span>
+                          {formatCheckedAt(channel.breaker_tripped_at_ms)} 探测成功率过低，已自动熔断停用并从商户广场下架
+                        </span>
+                        {channel.breaker_reason && <span>· {channel.breaker_reason}</span>}
+                        <span className="text-muted-foreground">
+                          · 请检查上游后点击「启用」恢复
+                        </span>
+                      </div>
+                    )}
                     {channel.status === "unhealthy" && channel.last_error && (
                       <div className="flex items-center gap-1.5 text-[11px] text-destructive">
                         <AlertTriangleIcon className="size-3.5 shrink-0" />
@@ -747,7 +852,10 @@ export function MerchantChannelsPage() {
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-2">
                                   <Switch
-                                    checked={effectiveStatus === "active"}
+                                    checked={
+                                      effectiveStatus === "active" ||
+                                      (!isSuspended && isTestPending(model))
+                                    }
                                     disabled={isSuspended || model.status === "banned" || rowBusy}
                                     onCheckedChange={(checked) =>
                                       void handleToggleModelStatus(model, checked)
@@ -757,8 +865,28 @@ export function MerchantChannelsPage() {
                                   {effectiveStatus === "active" && (
                                     <Badge variant="success">在售</Badge>
                                   )}
-                                  {effectiveStatus === "paused" && (
-                                    <Badge variant="secondary">已暂停</Badge>
+                                  {effectiveStatus === "active" && isTestPending(model) && (
+                                    <Badge variant="warning">
+                                      <Loader2Icon className="size-3 animate-spin" />
+                                      复检中
+                                    </Badge>
+                                  )}
+                                  {effectiveStatus === "paused" && isTestFailed(model) && (
+                                    <Badge variant="destructive">检测未通过</Badge>
+                                  )}
+                                  {effectiveStatus === "paused" && isTestPending(model) && (
+                                    <Badge variant="warning">
+                                      <Loader2Icon className="size-3 animate-spin" />
+                                      检测中
+                                    </Badge>
+                                  )}
+                                  {effectiveStatus === "paused" &&
+                                    !isTestFailed(model) &&
+                                    !isTestPending(model) && (
+                                      <Badge variant="secondary">已暂停</Badge>
+                                    )}
+                                  {rowBusy && (
+                                    <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
                                   )}
                                   {effectiveStatus === "banned" && (
                                     <Badge variant="destructive">平台下架</Badge>
@@ -767,6 +895,26 @@ export function MerchantChannelsPage() {
                                 {model.status === "banned" && model.ban_reason && (
                                   <div className="mt-1 max-w-56 text-[11px] text-destructive">
                                     下架原因：{model.ban_reason}
+                                  </div>
+                                )}
+                                {!isSuspended && isTestFailed(model) && (
+                                  <div className="mt-1 flex max-w-64 items-start gap-1.5">
+                                    <span
+                                      className="line-clamp-2 text-[11px] text-destructive"
+                                      title={model.test_error ?? undefined}
+                                    >
+                                      {model.test_error ?? "上游未正常响应"}
+                                    </span>
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      className="shrink-0"
+                                      disabled={rowBusy}
+                                      onClick={() => void handleRetestModel(model)}
+                                    >
+                                      <RotateCcwIcon />
+                                      重新检测
+                                    </Button>
                                   </div>
                                 )}
                               </td>
@@ -836,4 +984,20 @@ export function MerchantChannelsPage() {
       />
     </div>
   )
+}
+
+function isTestFailed(model: ChannelListing) {
+  return model.status === "paused" && model.test_status === "failed"
+}
+
+function isTestPending(model: ChannelListing) {
+  return model.status !== "banned" && model.test_status === "pending"
+}
+
+function isBreakerTripped(channel: MerchantChannel) {
+  return channel.status === "disabled" && channel.breaker_tripped_at_ms !== null
+}
+
+function channelFilterStatus(channel: MerchantChannel): ChannelStatus {
+  return isBreakerTripped(channel) ? "unhealthy" : channel.status
 }

@@ -1,0 +1,976 @@
+import {
+  ActivityIcon,
+  BanIcon,
+  CalendarClockIcon,
+  CheckIcon,
+  CoinsIcon,
+  CopyIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  NetworkIcon,
+  PencilIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  TerminalIcon,
+  Trash2Icon,
+} from "lucide-react"
+import { useMemo, useState } from "react"
+import { useSearchParams } from "react-router"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { formatUsdFromMicros } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
+import { useToast } from "@/providers/toast-context"
+
+import { ApiKeyFormDialog } from "./api-key-form-dialog"
+import { ApiKeySecretDialog } from "./api-key-secret-dialog"
+import {
+  buildIntegrationSnippet,
+  createInitialApiKeys,
+  formatExpiryDate,
+  formatRelativeTime,
+  GATEWAY_BASE_URL,
+  generateMockApiKey,
+  SAMPLE_MODELS,
+  SMART_PRESETS,
+  type ApiKeyDraft,
+  type ApiKeyRecord,
+  type ApiKeyStatus,
+  type KeyRoutingMode,
+  type SelectableModelOption,
+  type SnippetProtocol,
+} from "./api-keys-mock"
+import { MARKET_MERCHANTS } from "./market-mock"
+
+type StatusFilter = "all" | ApiKeyStatus
+type PolicyFilter = "all" | "limited" | "whitelist"
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const MAX_VISIBLE_MODEL_CHIPS = 3
+
+const STATUS_META: Record<
+  ApiKeyStatus,
+  { label: string; variant: "success" | "warning" | "destructive" }
+> = {
+  active: { label: "启用中", variant: "success" },
+  disabled: { label: "已禁用", variant: "warning" },
+  revoked: { label: "已吊销", variant: "destructive" },
+}
+
+function getExpiryBadge(
+  expiresAtMs: number | null,
+  nowMs: number,
+): { label: string; variant: "outline" | "warning" | "destructive" } | null {
+  if (expiresAtMs === null) return null
+  const remaining = expiresAtMs - nowMs
+  if (remaining <= 0) {
+    return { label: "已过期", variant: "destructive" }
+  }
+  const daysLeft = Math.ceil(remaining / DAY_MS)
+  if (daysLeft <= 7) {
+    return { label: `${daysLeft} 天后过期`, variant: "warning" }
+  }
+  return { label: `有效期至 ${formatExpiryDate(expiresAtMs)}`, variant: "outline" }
+}
+
+export function ApiKeysPage() {
+  const { toast } = useToast()
+  const { baseModels } = useAdminMock()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const paramMode = searchParams.get("mode")
+  const paramMerchant = searchParams.get("merchant")
+  const hasAutoOpenParams = paramMode === "smart" || Boolean(paramMerchant)
+
+  const [keys, setKeys] = useState<ApiKeyRecord[]>(() => createInitialApiKeys())
+  const [search, setSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [policyFilter, setPolicyFilter] = useState<PolicyFilter>("all")
+
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [guideProtocol, setGuideProtocol] = useState<SnippetProtocol>("curl")
+  const [copiedBaseUrl, setCopiedBaseUrl] = useState(false)
+  const [copiedGuideSnippet, setCopiedGuideSnippet] = useState(false)
+  const [copiedPrefixId, setCopiedPrefixId] = useState<string | null>(null)
+
+  const [formOpen, setFormOpen] = useState(() => hasAutoOpenParams)
+  const [initialDialogMode, setInitialDialogMode] = useState<KeyRoutingMode>(() =>
+    paramMode === "smart" ? "smart" : "merchants",
+  )
+  const [initialDialogMerchantId, setInitialDialogMerchantId] = useState<string | null>(
+    () => paramMerchant,
+  )
+  const [editingKey, setEditingKey] = useState<ApiKeyRecord | null>(null)
+  const [revokingKey, setRevokingKey] = useState<ApiKeyRecord | null>(null)
+  const [revealedSecret, setRevealedSecret] = useState<{
+    name: string
+    plaintext: string
+  } | null>(null)
+
+  const [nowMs, setNowMs] = useState(() => Date.now())
+
+  const merchantMap = useMemo(() => new Map(MARKET_MERCHANTS.map((m) => [m.id, m])), [])
+
+  const selectableModels = useMemo<SelectableModelOption[]>(() => {
+    const activeAdminModels = baseModels.filter((m) => m.is_active)
+    if (activeAdminModels.length > 0) {
+      return activeAdminModels.map((m) => ({
+        id: m.id,
+        display_name: m.display_name,
+        vendor: m.vendor,
+      }))
+    }
+    return SAMPLE_MODELS
+  }, [baseModels])
+
+  const modelMetaById = useMemo(() => {
+    const map = new Map<string, SelectableModelOption>()
+    for (const m of selectableModels) map.set(m.id, m)
+    return map
+  }, [selectableModels])
+
+  const stats = useMemo(() => {
+    const active = keys.filter((k) => k.status === "active").length
+    const disabled = keys.filter((k) => k.status === "disabled").length
+    const revoked = keys.filter((k) => k.status === "revoked").length
+    const monthlySpentMicros = keys.reduce((sum, k) => sum + k.monthly_spent_micros, 0)
+    const monthlyRequests = keys.reduce((sum, k) => sum + k.monthly_requests, 0)
+    const limitedCount = keys.filter((k) => k.monthly_limit_micros !== null).length
+    const whitelistedCount = keys.filter(
+      (k) => k.allowed_models !== null && k.allowed_models.length > 0,
+    ).length
+    const restrictedCount = keys.filter(
+      (k) =>
+        k.monthly_limit_micros !== null ||
+        (k.allowed_models !== null && k.allowed_models.length > 0),
+    ).length
+    const latestUsedMs = keys.reduce<number | null>((latest, k) => {
+      if (k.last_used_at_ms === null) return latest
+      return latest === null ? k.last_used_at_ms : Math.max(latest, k.last_used_at_ms)
+    }, null)
+
+    return {
+      total: keys.length,
+      active,
+      disabled,
+      revoked,
+      monthlySpentMicros,
+      monthlyRequests,
+      limitedCount,
+      whitelistedCount,
+      restrictedCount,
+      latestUsedText: formatRelativeTime(latestUsedMs),
+    }
+  }, [keys])
+
+  const filteredKeys = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return keys.filter((k) => {
+      if (statusFilter !== "all" && k.status !== statusFilter) return false
+      if (policyFilter === "limited" && k.monthly_limit_micros === null) return false
+      if (
+        policyFilter === "whitelist" &&
+        (!k.allowed_models || k.allowed_models.length === 0)
+      ) {
+        return false
+      }
+      if (!q) return true
+      const matchName = k.name.toLowerCase().includes(q)
+      const matchPrefix = k.key_prefix.toLowerCase().includes(q)
+      const matchModel = (k.allowed_models ?? []).some((m) => m.toLowerCase().includes(q))
+      return matchName || matchPrefix || matchModel
+    })
+  }, [keys, search, statusFilter, policyFilter])
+
+  function openCreateDialog() {
+    setEditingKey(null)
+    setInitialDialogMode("merchants")
+    setInitialDialogMerchantId(null)
+    setFormOpen(true)
+  }
+
+  function openEditDialog(key: ApiKeyRecord) {
+    if (key.status === "revoked") return
+    setEditingKey(key)
+    setFormOpen(true)
+  }
+
+  function handleFormOpenChange(open: boolean) {
+    setFormOpen(open)
+    if (!open && hasAutoOpenParams) {
+      setSearchParams({}, { replace: true })
+    }
+  }
+
+  function handleSaveForm(draft: ApiKeyDraft) {
+    const now = Date.now()
+    setNowMs(now)
+    if (editingKey) {
+      setKeys((prev) =>
+        prev.map((item) =>
+          item.id === editingKey.id
+            ? {
+                ...item,
+                name: draft.name,
+                monthly_limit_micros: draft.monthly_limit_micros,
+                allowed_models: draft.allowed_models,
+                allow_balance_query: draft.allow_balance_query,
+                routing: draft.routing,
+                expires_at_ms: draft.expires_at_ms,
+                updated_at_ms: now,
+              }
+            : item,
+        ),
+      )
+      handleFormOpenChange(false)
+      toast.success(`已更新「${draft.name}」配置`)
+      return
+    }
+
+    const { plaintext, keyPrefix } = generateMockApiKey()
+    const created: ApiKeyRecord = {
+      id: `ak-${now}`,
+      name: draft.name,
+      key_prefix: keyPrefix,
+      monthly_limit_micros: draft.monthly_limit_micros,
+      monthly_spent_micros: 0,
+      monthly_requests: 0,
+      allowed_models: draft.allowed_models,
+      allow_balance_query: draft.allow_balance_query,
+      routing: draft.routing,
+      status: "active",
+      last_used_at_ms: null,
+      expires_at_ms: draft.expires_at_ms,
+      created_at_ms: now,
+      updated_at_ms: now,
+    }
+    setKeys((prev) => [created, ...prev])
+    handleFormOpenChange(false)
+    setRevealedSecret({ name: created.name, plaintext })
+  }
+
+  function handleToggleStatus(key: ApiKeyRecord, enabled: boolean) {
+    if (key.status === "revoked") return
+    const nextStatus: ApiKeyStatus = enabled ? "active" : "disabled"
+    setKeys((prev) =>
+      prev.map((item) =>
+        item.id === key.id ? { ...item, status: nextStatus, updated_at_ms: Date.now() } : item,
+      ),
+    )
+    toast.success(`已${enabled ? "启用" : "禁用"}「${key.name}」`)
+  }
+
+  function handleConfirmRevoke() {
+    if (!revokingKey) return
+    const target = revokingKey
+    setKeys((prev) =>
+      prev.map((item) =>
+        item.id === target.id
+          ? { ...item, status: "revoked", updated_at_ms: Date.now() }
+          : item,
+      ),
+    )
+    toast.success(`已永久吊销「${target.name}」`)
+    setRevokingKey(null)
+  }
+
+  function handleRemoveRevoked(key: ApiKeyRecord) {
+    if (key.status !== "revoked") return
+    setKeys((prev) => prev.filter((item) => item.id !== key.id))
+    toast.success(`已移除已吊销记录「${key.name}」`)
+  }
+
+  async function handleCopyText(text: string, onDone: () => void, successMsg: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      onDone()
+      toast.success(successMsg)
+    } catch {
+      toast.error("复制失败，请手动复制")
+    }
+  }
+
+  function handleResetDemo() {
+    const now = Date.now()
+    setNowMs(now)
+    setKeys(createInitialApiKeys(now))
+    setSearch("")
+    setStatusFilter("all")
+    setPolicyFilter("all")
+    toast.success("已重置演示 API Key 数据")
+  }
+
+  const guideSnippet = buildIntegrationSnippet(guideProtocol, "nx-live-YOUR_API_KEY")
+
+  return (
+    <TooltipProvider>
+      <div className="space-y-6">
+        {/* 页头 */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight">API 密钥管理</h1>
+              <Badge variant="outline" className="font-mono">
+                nx-live-*
+              </Badge>
+              <Badge variant="default">前端原型</Badge>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整明文仅在创建时展示一次。
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => setGuideOpen((v) => !v)}>
+              <TerminalIcon />
+              {guideOpen ? "收起接入指南" : "快速接入指南"}
+            </Button>
+            <Button onClick={openCreateDialog}>
+              <PlusIcon />
+              创建 API Key
+            </Button>
+          </div>
+        </div>
+
+        {/* 快速接入指南（可展开） */}
+        {guideOpen && (
+          <div className="space-y-3 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-foreground">统一网关 Base URL</span>
+                <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs text-foreground">
+                  <span>{GATEWAY_BASE_URL}</span>
+                  <button
+                    type="button"
+                    aria-label="复制网关地址"
+                    onClick={() =>
+                      void handleCopyText(
+                        GATEWAY_BASE_URL,
+                        () => {
+                          setCopiedBaseUrl(true)
+                          window.setTimeout(() => setCopiedBaseUrl(false), 1800)
+                        },
+                        "网关地址已复制",
+                      )
+                    }
+                    className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    {copiedBaseUrl ? (
+                      <CheckIcon className="size-3.5 text-success" />
+                    ) : (
+                      <CopyIcon className="size-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    ["curl", "cURL"],
+                    ["openai", "OpenAI Python"],
+                    ["anthropic", "Claude Code"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setGuideProtocol(key)}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                      guideProtocol === key
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "bg-background text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="relative">
+              <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3.5 font-mono text-xs leading-relaxed text-foreground">
+                <code>{guideSnippet}</code>
+              </pre>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="absolute top-2.5 right-2.5 bg-card"
+                onClick={() =>
+                  void handleCopyText(
+                    guideSnippet,
+                    () => {
+                      setCopiedGuideSnippet(true)
+                      window.setTimeout(() => setCopiedGuideSnippet(false), 1800)
+                    },
+                    "接入代码示例已复制",
+                  )
+                }
+              >
+                {copiedGuideSnippet ? <CheckIcon /> : <CopyIcon />}
+                {copiedGuideSnippet ? "已复制" : "复制代码"}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* 顶部概览卡片 */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>API 密钥总数</span>
+              <KeyRoundIcon className="size-3.5" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-bold tracking-tight">{stats.total}</div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              启用 {stats.active} · 禁用 {stats.disabled} · 吊销 {stats.revoked}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>本月累计消耗</span>
+              <CoinsIcon className="size-3.5" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+              {formatUsdFromMicros(stats.monthlySpentMicros)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              按单 Key 统计月度支出（微美元精度）
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>本月请求次数</span>
+              <ActivityIcon className="size-3.5" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+              {stats.monthlyRequests.toLocaleString("en-US")}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              最近一次调用：{stats.latestUsedText}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>限额与白名单保护</span>
+              <ShieldCheckIcon className="size-3.5" />
+            </div>
+            <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+              {stats.restrictedCount}
+            </div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              {stats.limitedCount} 个设月上限 · {stats.whitelistedCount} 个设模型白名单
+            </div>
+          </div>
+        </div>
+
+        {/* 搜索与筛选 */}
+        <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1 lg:max-w-sm">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="搜索 Key 名称、前缀 nx-live-... 或白名单模型..."
+              className="h-9 pl-8 text-xs"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  ["all", "全部状态"],
+                  ["active", "启用中"],
+                  ["disabled", "已禁用"],
+                  ["revoked", "已吊销"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                    statusFilter === key
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <span className="hidden h-4 w-px bg-border sm:inline-block" />
+
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  ["all", "全部权限"],
+                  ["limited", "已设月限额"],
+                  ["whitelist", "限定白名单"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setPolicyFilter(key)}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                    policyFilter === key
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* API Key 列表 */}
+        {filteredKeys.length === 0 ? (
+          <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
+            <KeyRoundIcon className="mx-auto size-7 text-muted-foreground/60" />
+            <div className="mt-3 text-sm font-semibold">
+              {keys.length === 0 ? "还没有创建任何 API Key" : "没有匹配当前筛选条件的密钥"}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {keys.length === 0
+                ? "点击右上方「创建 API Key」，即可生成 nx-live- 前缀网关调用密钥。"
+                : "尝试清空搜索关键词或切换状态/权限筛选。"}
+            </p>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {keys.length === 0 ? (
+                <Button onClick={openCreateDialog}>
+                  <PlusIcon />
+                  创建第一个 API Key
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("")
+                    setStatusFilter("all")
+                    setPolicyFilter("all")
+                  }}
+                >
+                  清空筛选条件
+                </Button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredKeys.map((item) => {
+              const statusMeta = STATUS_META[item.status]
+              const expiryBadge = getExpiryBadge(item.expires_at_ms, nowMs)
+              const isRevoked = item.status === "revoked"
+              const isExpired = item.expires_at_ms !== null && item.expires_at_ms <= nowMs
+
+              const limitMicros = item.monthly_limit_micros
+              const usagePct =
+                limitMicros !== null && limitMicros > 0
+                  ? Math.min(100, (item.monthly_spent_micros / limitMicros) * 100)
+                  : null
+              const isOverLimit = limitMicros !== null && item.monthly_spent_micros >= limitMicros
+              const isNearLimit = usagePct !== null && usagePct >= 80 && !isOverLimit
+
+              const whitelist = item.allowed_models ?? []
+              const visibleModels = whitelist.slice(0, MAX_VISIBLE_MODEL_CHIPS)
+              const overflowModels = whitelist.slice(MAX_VISIBLE_MODEL_CHIPS)
+
+              return (
+                <div
+                  key={item.id}
+                  className={cn(
+                    "rounded-2xl border bg-card p-4 shadow-2xs transition-colors sm:p-5",
+                    isRevoked && "bg-muted/20 opacity-80",
+                  )}
+                >
+                  {/* 顶部标题行 + 右侧操作 */}
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "flex size-7 shrink-0 items-center justify-center rounded-lg border",
+                            item.status === "active"
+                              ? "border-primary/25 bg-primary/10 text-primary"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          <KeyRoundIcon className="size-3.5" />
+                        </span>
+
+                        <span className="text-sm font-bold text-foreground">{item.name}</span>
+
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyText(
+                                    item.key_prefix,
+                                    () => {
+                                      setCopiedPrefixId(item.id)
+                                      window.setTimeout(() => setCopiedPrefixId(null), 1600)
+                                    },
+                                    `已复制密钥前缀 ${item.key_prefix}`,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+                              >
+                                <span>{item.key_prefix}••••</span>
+                                {copiedPrefixId === item.id ? (
+                                  <CheckIcon className="size-3 text-success" />
+                                ) : (
+                                  <CopyIcon className="size-3" />
+                                )}
+                              </button>
+                            }
+                          />
+                          <TooltipContent>
+                            点击复制前缀（完整明文仅创建时展示一次）
+                          </TooltipContent>
+                        </Tooltip>
+
+                        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+
+                        {expiryBadge && (
+                          <Badge variant={expiryBadge.variant}>
+                            <CalendarClockIcon />
+                            {expiryBadge.label}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {!isRevoked ? (
+                        <>
+                          <div className="flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1">
+                            <span className="text-[11px] text-muted-foreground">
+                              {item.status === "active" ? "已启用" : "已暂停"}
+                            </span>
+                            <Switch
+                              checked={item.status === "active"}
+                              disabled={isExpired}
+                              aria-label={`切换 ${item.name} 启用状态`}
+                              onCheckedChange={(checked) => handleToggleStatus(item, checked)}
+                            />
+                          </div>
+
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => openEditDialog(item)}
+                          >
+                            <PencilIcon />
+                            编辑
+                          </Button>
+
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => setRevokingKey(item)}
+                          >
+                            <BanIcon />
+                            吊销
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[11px] text-muted-foreground">
+                            已吊销 · 不可恢复
+                          </span>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            className="text-muted-foreground hover:text-destructive"
+                            onClick={() => handleRemoveRevoked(item)}
+                          >
+                            <Trash2Icon />
+                            移除
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 四列配置与用量详情 */}
+                  <div className="mt-4 grid grid-cols-1 gap-3 border-t pt-3.5 md:grid-cols-2 xl:grid-cols-4">
+                    {/* 路由策略与绑定商户 */}
+                    <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>路由策略</span>
+                        <Badge variant="outline" className="text-[10px]">
+                          {item.routing.mode === "smart" ? "智能路由" : "商户广场"}
+                        </Badge>
+                      </div>
+
+                      {item.routing.mode === "smart" ? (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                            <SparklesIcon className="size-3.5 shrink-0 text-primary" />
+                            <span>
+                              {item.routing.smart.preset === "custom"
+                                ? "自定义条件区间"
+                                : SMART_PRESETS[item.routing.smart.preset].label}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {item.routing.smart.min_multiplier ?? 0}x~
+                            {item.routing.smart.max_multiplier ?? "不限"}x · 成功率≥
+                            {item.routing.smart.min_success_rate_pct ?? 0}%
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                            <NetworkIcon className="size-3.5 shrink-0 text-primary" />
+                            <span className="truncate">
+                              {item.routing.merchants.bindings.length > 0
+                                ? item.routing.merchants.bindings
+                                    .map((b) => {
+                                      const name = merchantMap.get(b.merchant_id)?.name ?? b.merchant_id
+                                      return item.routing.merchants.dispatch_strategy === "load_balance"
+                                        ? `${name} (权重 ${b.weight})`
+                                        : name
+                                    })
+                                    .join(
+                                      item.routing.merchants.dispatch_strategy === "load_balance"
+                                        ? " · "
+                                        : " → ",
+                                    )
+                                : "仅自动兜底"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {item.routing.merchants.dispatch_strategy === "session_first"
+                              ? "会话优先"
+                              : "负载均衡"}
+                            {item.routing.merchants.auto_fallback
+                              ? item.routing.merchants.fallback_min_multiplier !== null
+                                ? ` · 开启兜底 (≥${item.routing.merchants.fallback_min_multiplier}x)`
+                                : " · 开启兜底"
+                              : ""}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    {/* 月度限额与用量 */}
+                    <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>本月消费 / 月度上限</span>
+                        {usagePct !== null && (
+                          <span
+                            className={cn(
+                              "font-mono font-medium",
+                              isOverLimit
+                                ? "text-destructive"
+                                : isNearLimit
+                                  ? "text-warning"
+                                  : "text-foreground",
+                            )}
+                          >
+                            {usagePct.toFixed(0)}%
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-baseline justify-between gap-2 font-mono text-xs">
+                        <span className="font-semibold text-foreground">
+                          {formatUsdFromMicros(item.monthly_spent_micros)}
+                        </span>
+                        <span className="text-muted-foreground">
+                          /{" "}
+                          {limitMicros !== null
+                            ? formatUsdFromMicros(limitMicros)
+                            : "不限额度"}
+                        </span>
+                      </div>
+
+                      {usagePct !== null ? (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all",
+                              isOverLimit
+                                ? "bg-destructive"
+                                : isNearLimit
+                                  ? "bg-warning"
+                                  : "bg-primary",
+                            )}
+                            style={{ width: `${usagePct}%` }}
+                          />
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-muted-foreground">
+                          仅受消费钱包可用余额约束
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 模型白名单 */}
+                    <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>允许调用的模型</span>
+                        <span className="font-mono">
+                          {whitelist.length === 0 ? "全部" : `${whitelist.length} 个`}
+                        </span>
+                      </div>
+
+                      {whitelist.length === 0 ? (
+                        <div className="flex items-center gap-1.5 pt-0.5 text-xs font-medium text-foreground">
+                          <GlobeIcon className="size-3.5 text-primary" />
+                          <span>全部开放模型（不限制）</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {visibleModels.map((modelId) => {
+                            const meta = modelMetaById.get(modelId)
+                            return (
+                              <span
+                                key={modelId}
+                                className="inline-flex max-w-full items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+                              >
+                                <ProviderIcon
+                                  provider={meta?.vendor ?? modelId}
+                                  className="size-3 shrink-0"
+                                />
+                                <span className="truncate">{modelId}</span>
+                              </span>
+                            )
+                          })}
+                          {overflowModels.length > 0 && (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="inline-flex cursor-default items-center rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                    +{overflowModels.length}
+                                  </span>
+                                }
+                              />
+                              <TooltipContent className="max-w-xs">
+                                <div className="space-y-1">
+                                  <div className="font-semibold">其余白名单模型</div>
+                                  <div className="flex flex-wrap gap-1">
+                                    {overflowModels.map((id) => (
+                                      <code
+                                        key={id}
+                                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                      >
+                                        {id}
+                                      </code>
+                                    ))}
+                                  </div>
+                                </div>
+                              </TooltipContent>
+                            </Tooltip>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 调用与生命周期 */}
+                    <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
+                      <div className="text-[11px] text-muted-foreground">调用活跃度与时间</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-semibold text-foreground">
+                          {item.monthly_requests.toLocaleString("en-US")} 次调用
+                        </span>
+                        <span className="text-[11px] text-muted-foreground">
+                          最后使用：{formatRelativeTime(item.last_used_at_ms, nowMs)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>创建于 {formatExpiryDate(item.created_at_ms)}</span>
+                        <span>
+                          {item.expires_at_ms !== null
+                            ? `到期 ${formatExpiryDate(item.expires_at_ms)}`
+                            : "永不过期"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* 底部原型说明条 */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
+          <span>
+            当前页面使用前端本地模拟数据（对应数据库表 <code className="font-mono">api_keys</code>），刷新页面后将恢复默认示例。
+          </span>
+          <Button size="xs" variant="ghost" onClick={handleResetDemo}>
+            <RotateCcwIcon />
+            重置示例数据
+          </Button>
+        </div>
+
+        {/* 创建 / 编辑弹窗 */}
+        <ApiKeyFormDialog
+          open={formOpen}
+          onOpenChange={handleFormOpenChange}
+          editingKey={editingKey}
+          initialMode={initialDialogMode}
+          initialMerchantId={initialDialogMerchantId}
+          models={selectableModels}
+          onSubmit={handleSaveForm}
+        />
+
+        {/* 一次性明文展示弹窗 */}
+        {revealedSecret && (
+          <ApiKeySecretDialog
+            key={revealedSecret.plaintext}
+            open={true}
+            onOpenChange={(open) => {
+              if (!open) setRevealedSecret(null)
+            }}
+            keyName={revealedSecret.name}
+            plaintextKey={revealedSecret.plaintext}
+          />
+        )}
+
+        {/* 吊销二次确认弹窗 */}
+        <ConfirmDialog
+          open={revokingKey !== null}
+          onOpenChange={(open) => {
+            if (!open) setRevokingKey(null)
+          }}
+          title="永久吊销 API Key？"
+          description={
+            revokingKey
+              ? `吊销「${revokingKey.name}」（${revokingKey.key_prefix}••••）后，该密钥将立即失效且不可恢复。任何仍在使用此密钥的应用请求都会被网关拒绝。`
+              : ""
+          }
+          confirmLabel="确认永久吊销"
+          tone="destructive"
+          onConfirm={handleConfirmRevoke}
+        />
+      </div>
+    </TooltipProvider>
+  )
+}

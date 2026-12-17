@@ -24,11 +24,22 @@ const AdminModelsPage = lazy(() =>
 const AdminMerchantsPage = lazy(() =>
   import("@/pages/console/admin/merchants-page").then((m) => ({ default: m.AdminMerchantsPage })),
 )
+const AdminQualityRulesPage = lazy(() =>
+  import("@/pages/console/admin/quality-rules-page").then((m) => ({
+    default: m.AdminQualityRulesPage,
+  })),
+)
 const MerchantApplyPage = lazy(() =>
   import("@/pages/console/merchant/apply-page").then((m) => ({ default: m.MerchantApplyPage })),
 )
 const MerchantChannelsPage = lazy(() =>
   import("@/pages/console/merchant/channels-page").then((m) => ({ default: m.MerchantChannelsPage })),
+)
+const ApiKeysPage = lazy(() =>
+  import("@/pages/console/developer/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
+)
+const MarketPage = lazy(() =>
+  import("@/pages/console/developer/market-page").then((m) => ({ default: m.MarketPage })),
 )
 
 function MarketingShell() {
@@ -91,6 +102,7 @@ function App() {
                   <Route path="admin" element={<AdminOverviewPage />} />
                   <Route path="admin/models" element={<AdminModelsPage />} />
                   <Route path="admin/merchants" element={<AdminMerchantsPage />} />
+                  <Route path="admin/quality" element={<AdminQualityRulesPage />} />
 
                   {/* 平台管理 (Admin) — 第二批待绘制模块占位 */}
                   <Route
@@ -160,36 +172,8 @@ function App() {
                   />
 
                   {/* 开发者工作台与商户中心占位 */}
-                  <Route
-                    path="market"
-                    element={
-                      <ConsolePlaceholderPage
-                        scope="开发者工作台 · 待绘制"
-                        title="模型广场与实时比价"
-                        summary="浏览平台全部开放模型，按能力标签筛选并对比各认证商户的实时报价倍率、延迟与闲时优惠。"
-                        tables={["base_models", "tags", "listings"]}
-                        features={[
-                          "按厂商与能力/模态标签过滤标准模型，一键复制标准模型 ID 或指定商户前缀 slug/model",
-                          "查看各模型当前在售商户报价列表、实时首字延迟 TTFT 与分时折扣时段",
-                        ]}
-                      />
-                    }
-                  />
-                  <Route
-                    path="keys"
-                    element={
-                      <ConsolePlaceholderPage
-                        scope="开发者工作台 · 待绘制"
-                        title="API 密钥管理"
-                        summary="创建与管理网关调用密钥（nx-live-...），支持按 Key 设置月度消费限额、模型白名单与过期时间。"
-                        tables={["api_keys"]}
-                        features={[
-                          "生成新 API Key（完整明文仅创建时展示一次，数据库仅存 SHA-256 哈希）",
-                          "配置单 Key 月度额度上限 monthly_limit_micros 与允许调用的模型白名单",
-                        ]}
-                      />
-                    }
-                  />
+                  <Route path="market" element={<MarketPage />} />
+                  <Route path="keys" element={<ApiKeysPage />} />
                   <Route
                     path="wallet"
                     element={

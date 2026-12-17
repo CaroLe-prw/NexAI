@@ -138,6 +138,7 @@ export function ConsoleLayout() {
       badge: pendingMerchantsCount + unhealthyChannelsCount || undefined,
       badgeTone: unhealthyChannelsCount > 0 ? "destructive" : "warning",
     },
+    { to: "/console/admin/quality", label: "质量检测", icon: ShieldCheckIcon },
     { to: "/console/admin/users", label: "用户与钱包", icon: UsersIcon },
     {
       to: "/console/admin/finance",

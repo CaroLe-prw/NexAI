@@ -3,6 +3,7 @@ import { request } from "./api"
 export type ChannelProtocol = "openai" | "anthropic" | "gemini"
 export type ChannelStatus = "active" | "disabled" | "unhealthy"
 export type ListingStatus = "active" | "paused" | "banned"
+export type ListingTestStatus = "pending" | "passed" | "failed"
 
 export type ChannelListing = {
   id: string
@@ -17,6 +18,9 @@ export type ChannelListing = {
   status: ListingStatus
   ban_reason: string | null
   banned_at_ms: number | null
+  test_status: ListingTestStatus | null
+  test_error: string | null
+  tested_at_ms: number | null
   input_price_micros: number
   output_price_micros: number
 }
@@ -34,6 +38,8 @@ export type MerchantChannel = {
   status: ChannelStatus
   last_latency_ms: number | null
   last_error: string | null
+  breaker_reason: string | null
+  breaker_tripped_at_ms: number | null
   last_checked_at_ms: number | null
   created_at_ms: number
   updated_at_ms: number
@@ -152,6 +158,12 @@ export function updateListing(id: string, patch: ListingPatch) {
   return request<ChannelListing>(`/api/merchant/listings/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: patch,
+  })
+}
+
+export function testListing(id: string) {
+  return request<ChannelListing>(`/api/merchant/listings/${encodeURIComponent(id)}/test`, {
+    method: "POST",
   })
 }
 

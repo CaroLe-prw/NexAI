@@ -1,9 +1,8 @@
-use std::{
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
-use reqwest::{RequestBuilder, Response, StatusCode, Url, redirect::Policy};
+pub use common::upstream::Protocol;
+use common::upstream::{PinnedAddrs, ResolveError, authorize, is_public_ip, parse_ip_host};
+use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
 use serde_json::Value;
 
 use crate::response::ApiError;
@@ -15,35 +14,8 @@ const MAX_MODELS: usize = 1000;
 const MAX_MODEL_ID_CHARS: usize = 128;
 const MAX_BASE_URL_LEN: usize = 512;
 const MAX_DETAIL_CHARS: usize = 200;
-const ANTHROPIC_VERSION: &str = "2023-06-01";
 const GEMINI_INVALID_KEY: &[u8] = b"API_KEY_INVALID";
 const BLOCKED_HOST_SUFFIXES: [&str; 4] = [".localhost", ".local", ".internal", ".lan"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Protocol {
-    OpenAi,
-    Anthropic,
-    Gemini,
-}
-
-impl Protocol {
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "openai" => Some(Self::OpenAi),
-            "anthropic" => Some(Self::Anthropic),
-            "gemini" => Some(Self::Gemini),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::OpenAi => "openai",
-            Self::Anthropic => "anthropic",
-            Self::Gemini => "gemini",
-        }
-    }
-}
 
 #[derive(Debug)]
 pub struct UpstreamFailure {
@@ -105,22 +77,7 @@ pub async fn list_models(
 ) -> Result<ListOutcome, UpstreamFailure> {
     let url = models_url(protocol, base_url)
         .ok_or_else(|| UpstreamFailure::new(ApiError::ChannelUrlInvalid, "接口地址无效"))?;
-    let pinned = resolve_public(&url).await?;
-
-    let mut builder = reqwest::Client::builder()
-        .user_agent(concat!("nexai-api/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(REQUEST_TIMEOUT)
-        .redirect(Policy::none());
-    if let Some((host, addrs)) = &pinned {
-        builder = builder.resolve_to_addrs(host, addrs);
-    }
-    let client = builder.build().map_err(|error| {
-        UpstreamFailure::new(
-            ApiError::ChannelUpstreamFailed,
-            format!("创建 HTTP 客户端失败: {error}"),
-        )
-    })?;
+    let client = pinned_client(&url, REQUEST_TIMEOUT).await?;
 
     let request = authorize(client.get(url), protocol, api_key);
     let started = Instant::now();
@@ -155,6 +112,24 @@ pub async fn list_models(
         )
     })?;
     Ok(ListOutcome { models, latency_ms })
+}
+
+async fn pinned_client(url: &Url, timeout: Duration) -> Result<Client, UpstreamFailure> {
+    let pinned = resolve_public(url).await?;
+    let mut builder = Client::builder()
+        .user_agent(concat!("nexai-api/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(timeout)
+        .redirect(Policy::none());
+    if let Some((host, addrs)) = &pinned {
+        builder = builder.resolve_to_addrs(host, addrs);
+    }
+    builder.build().map_err(|error| {
+        UpstreamFailure::new(
+            ApiError::ChannelUpstreamFailed,
+            format!("创建 HTTP 客户端失败: {error}"),
+        )
+    })
 }
 
 pub fn suggest_base_model<'a>(upstream: &str, base_ids: &'a [String]) -> Option<&'a str> {
@@ -200,53 +175,17 @@ fn models_url(protocol: Protocol, base_url: &str) -> Option<Url> {
     Some(url)
 }
 
-fn authorize(request: RequestBuilder, protocol: Protocol, api_key: &str) -> RequestBuilder {
-    match protocol {
-        Protocol::OpenAi => request.bearer_auth(api_key),
-        Protocol::Anthropic => request
-            .header("x-api-key", api_key)
-            .header("anthropic-version", ANTHROPIC_VERSION),
-        Protocol::Gemini => request.header("x-goog-api-key", api_key),
-    }
-}
-
-async fn resolve_public(url: &Url) -> Result<Option<(String, Vec<SocketAddr>)>, UpstreamFailure> {
-    let host = url
-        .host_str()
-        .ok_or_else(|| UpstreamFailure::new(ApiError::ChannelUrlInvalid, "接口地址缺少主机名"))?;
-    if let Some(ip) = parse_ip_host(host) {
-        return if is_public_ip(ip) {
-            Ok(None)
-        } else {
-            Err(UpstreamFailure::new(
-                ApiError::ChannelUrlInvalid,
-                "接口地址指向内网或本机",
-            ))
-        };
-    }
-    let port = url.port_or_known_default().unwrap_or(443);
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+async fn resolve_public(url: &Url) -> Result<PinnedAddrs, UpstreamFailure> {
+    common::upstream::resolve_public(url)
         .await
-        .map_err(|error| {
-            UpstreamFailure::new(
-                ApiError::ChannelUpstreamUnreachable,
-                format!("域名解析失败: {error}"),
-            )
-        })?
-        .collect();
-    if addrs.is_empty() {
-        return Err(UpstreamFailure::new(
-            ApiError::ChannelUpstreamUnreachable,
-            "域名没有可用的解析记录",
-        ));
-    }
-    if addrs.iter().any(|addr| !is_public_ip(addr.ip())) {
-        return Err(UpstreamFailure::new(
-            ApiError::ChannelUrlInvalid,
-            "接口地址解析到内网或本机地址",
-        ));
-    }
-    Ok(Some((host.to_owned(), addrs)))
+        .map_err(|error| match error {
+            ResolveError::NotPublic(detail) => {
+                UpstreamFailure::new(ApiError::ChannelUrlInvalid, detail)
+            }
+            ResolveError::Unreachable(detail) => {
+                UpstreamFailure::new(ApiError::ChannelUpstreamUnreachable, detail)
+            }
+        })
 }
 
 fn classify_send_error(error: reqwest::Error) -> UpstreamFailure {
@@ -363,50 +302,6 @@ fn supports_generate_content(item: &Value) -> bool {
     }
 }
 
-fn parse_ip_host(host: &str) -> Option<IpAddr> {
-    host.trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse()
-        .ok()
-}
-
-fn is_public_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_public_v4(v4),
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-            Some(v4) => is_public_v4(v4),
-            None => is_public_v6(v6),
-        },
-    }
-}
-
-fn is_public_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_broadcast()
-        || ip.is_documentation()
-        || ip.is_multicast()
-        || a == 0
-        || a >= 240
-        || (a == 100 && (64..=127).contains(&b))
-        || (a == 192 && b == 0 && c == 0))
-}
-
-fn is_public_v6(ip: Ipv6Addr) -> bool {
-    let segments = ip.segments();
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || ip.is_multicast()
-        || (segments[0] & 0xfe00) == 0xfc00
-        || (segments[0] & 0xffc0) == 0xfe80
-        || (segments[0] == 0x2001 && segments[1] == 0x0db8)
-        || (segments[0] == 0x0064 && segments[1] == 0xff9b)
-        || segments[..6].iter().all(|s| *s == 0))
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -518,33 +413,6 @@ mod tests {
     }
 
     #[test]
-    fn public_ip_checks() {
-        assert!(is_public_ip("1.1.1.1".parse().unwrap()));
-        assert!(is_public_ip("198.18.5.18".parse().unwrap()));
-        assert!(is_public_ip("2606:4700::1111".parse().unwrap()));
-        for raw in [
-            "0.0.0.0",
-            "127.0.0.1",
-            "10.1.2.3",
-            "172.20.0.1",
-            "192.168.0.1",
-            "169.254.1.1",
-            "100.100.0.1",
-            "224.0.0.1",
-            "255.255.255.255",
-            "::",
-            "::1",
-            "fc00::1",
-            "fe80::1",
-            "2001:db8::1",
-            "64:ff9b::a00:1",
-            "::ffff:10.0.0.1",
-        ] {
-            assert!(!is_public_ip(raw.parse().unwrap()), "{raw}");
-        }
-    }
-
-    #[test]
     fn auth_failure_detection() {
         assert!(is_auth_failure(StatusCode::UNAUTHORIZED, b""));
         assert!(is_auth_failure(StatusCode::FORBIDDEN, b""));
@@ -554,13 +422,5 @@ mod tests {
         ));
         assert!(!is_auth_failure(StatusCode::BAD_REQUEST, b"bad request"));
         assert!(!is_auth_failure(StatusCode::INTERNAL_SERVER_ERROR, b""));
-    }
-
-    #[test]
-    fn protocol_round_trip() {
-        for p in [Protocol::OpenAi, Protocol::Anthropic, Protocol::Gemini] {
-            assert_eq!(Protocol::parse(p.as_str()), Some(p));
-        }
-        assert_eq!(Protocol::parse("azure"), None);
     }
 }

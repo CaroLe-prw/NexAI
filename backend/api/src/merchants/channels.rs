@@ -58,7 +58,8 @@ macro_rules! select_channels {
             " AS name,
                 c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
                 c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.status,
-                c.last_latency_ms, c.last_error,
+                c.last_latency_ms, c.last_error, c.breaker_reason,
+                (EXTRACT(EPOCH FROM c.breaker_tripped_at) * 1000)::bigint AS breaker_tripped_at_ms,
                 (EXTRACT(EPOCH FROM c.last_checked_at) * 1000)::bigint AS last_checked_at_ms,
                 (EXTRACT(EPOCH FROM c.created_at) * 1000)::bigint AS created_at_ms,
                 (EXTRACT(EPOCH FROM c.updated_at) * 1000)::bigint AS updated_at_ms
@@ -77,6 +78,8 @@ macro_rules! select_listings {
                 b.vendor AS base_model_vendor, b.is_active AS base_model_active,
                 l.upstream_model, l.multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
+                l.test_status, l.test_error,
+                (EXTRACT(EPOCH FROM l.tested_at) * 1000)::bigint AS tested_at_ms,
                 b.input_price_micros, b.output_price_micros
              FROM listings l
              JOIN base_models b ON b.id = l.base_model_id ",
@@ -101,6 +104,8 @@ struct ChannelRow {
     status: String,
     last_latency_ms: Option<i32>,
     last_error: Option<String>,
+    breaker_reason: Option<String>,
+    breaker_tripped_at_ms: Option<i64>,
     last_checked_at_ms: Option<i64>,
     created_at_ms: i64,
     updated_at_ms: i64,
@@ -127,6 +132,9 @@ pub struct ListingView {
     status: String,
     ban_reason: Option<String>,
     banned_at_ms: Option<i64>,
+    test_status: Option<String>,
+    test_error: Option<String>,
+    tested_at_ms: Option<i64>,
     input_price_micros: i64,
     output_price_micros: i64,
 }
@@ -211,6 +219,70 @@ struct ListingFields {
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
     status: &'static str,
+    test_mark: TestMark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TestMark {
+    Keep,
+    Pending,
+    Cancel,
+}
+
+impl TestMark {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Pending => "pending",
+            Self::Cancel => "cancel",
+        }
+    }
+}
+
+struct PriorListing {
+    id: Uuid,
+    upstream_model: String,
+    status: String,
+    test_pending: bool,
+}
+
+impl ListingFields {
+    fn plan_test(&mut self, prior: Option<&PriorListing>, channel_changed: bool) {
+        let (status, mark) =
+            plan_listing(self.status, &self.upstream_model, prior, channel_changed);
+        self.status = status;
+        self.test_mark = mark;
+    }
+}
+
+fn plan_listing(
+    requested: &'static str,
+    upstream_model: &str,
+    prior: Option<&PriorListing>,
+    channel_changed: bool,
+) -> (&'static str, TestMark) {
+    let Some(prior) = prior else {
+        return if requested == "active" {
+            ("paused", TestMark::Pending)
+        } else {
+            ("paused", TestMark::Keep)
+        };
+    };
+    if requested != "active" {
+        let mark = if prior.test_pending {
+            TestMark::Cancel
+        } else {
+            TestMark::Keep
+        };
+        return ("paused", mark);
+    }
+    let changed = channel_changed || prior.upstream_model != upstream_model;
+    match (prior.status.as_str(), prior.test_pending, changed) {
+        ("active", _, true) => ("active", TestMark::Pending),
+        ("active", _, false) => ("active", TestMark::Keep),
+        (_, true, false) => ("paused", TestMark::Keep),
+        _ => ("paused", TestMark::Pending),
+    }
 }
 
 struct SealedKey {
@@ -267,7 +339,7 @@ pub async fn create(
     let merchant = OwnedMerchant::load(&state.db, current.user_id)
         .await?
         .writable()?;
-    let fields = validate_channel(input)?;
+    let mut fields = validate_channel(input)?;
     if fields.models.is_empty() {
         return Err(ApiError::ListingInvalid);
     }
@@ -276,6 +348,9 @@ pub async fn create(
         .as_deref()
         .ok_or(ApiError::ChannelKeyRequired)?;
     let sealed = seal_key(&state, api_key)?;
+    for model in &mut fields.models {
+        model.plan_test(None, true);
+    }
 
     let mut tx = state
         .db
@@ -325,7 +400,7 @@ pub async fn update(
     let merchant = OwnedMerchant::load(&state.db, current.user_id)
         .await?
         .writable()?;
-    let fields = validate_channel(input)?;
+    let mut fields = validate_channel(input)?;
     let sealed = fields
         .api_key
         .as_deref()
@@ -337,17 +412,21 @@ pub async fn update(
         .begin()
         .await
         .map_err(internal("begin update channel"))?;
-    let locked: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT tier_id FROM channels WHERE id = $1 AND merchant_id = $2 FOR UPDATE",
+    let locked: Option<(Option<String>, String, String)> = sqlx::query_as(
+        "SELECT tier_id, protocol, base_url FROM channels
+         WHERE id = $1 AND merchant_id = $2 FOR UPDATE",
     )
     .bind(channel_id)
     .bind(merchant.id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal("lock channel"))?;
-    let Some((current_tier,)) = locked else {
+    let Some((current_tier, prev_protocol, prev_base_url)) = locked else {
         return Err(ApiError::ChannelNotFound);
     };
+    let channel_changed = fields.api_key.is_some()
+        || prev_protocol != fields.protocol.as_str()
+        || prev_base_url != fields.base_url;
     let retier = if current_tier.as_deref() == Some(fields.tier_id.as_str()) {
         None
     } else {
@@ -377,15 +456,29 @@ pub async fn update(
     .await
     .map_err(write_error("update channel"))?;
 
-    let existing: Vec<(Uuid, String, String)> =
-        sqlx::query_as("SELECT id, base_model_id, status FROM listings WHERE channel_id = $1")
-            .bind(channel_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(internal("fetch channel listings"))?;
-    let existing: HashMap<String, (Uuid, bool)> = existing
+    let existing: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
+        "SELECT id, base_model_id, upstream_model, status, test_status IS NOT DISTINCT FROM 'pending'
+         FROM listings WHERE channel_id = $1",
+    )
+    .bind(channel_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(internal("fetch channel listings"))?;
+    let existing: HashMap<String, PriorListing> = existing
         .into_iter()
-        .map(|(id, base_model_id, status)| (base_model_id, (id, status == "banned")))
+        .map(
+            |(id, base_model_id, upstream_model, status, test_pending)| {
+                (
+                    base_model_id,
+                    PriorListing {
+                        id,
+                        upstream_model,
+                        status,
+                        test_pending,
+                    },
+                )
+            },
+        )
         .collect();
     let known: HashSet<String> = existing.keys().cloned().collect();
     ensure_models_available(&mut tx, &fields.models, &known).await?;
@@ -397,15 +490,21 @@ pub async fn update(
         .collect();
     let removed: Vec<Uuid> = existing
         .iter()
-        .filter(|(base_model_id, (_, banned))| !banned && !wanted.contains(base_model_id.as_str()))
-        .map(|(_, (id, _))| *id)
+        .filter(|(base_model_id, prior)| {
+            prior.status != "banned" && !wanted.contains(base_model_id.as_str())
+        })
+        .map(|(_, prior)| prior.id)
         .collect();
+    for model in &mut fields.models {
+        let prior = existing.get(&model.base_model_id);
+        model.plan_test(prior, channel_changed);
+    }
     let mut changed: Vec<(Uuid, &ListingFields)> = Vec::new();
     let mut added: Vec<&ListingFields> = Vec::new();
     for model in &fields.models {
         match existing.get(&model.base_model_id) {
-            Some((_, true)) => {}
-            Some((id, false)) => changed.push((*id, model)),
+            Some(prior) if prior.status == "banned" => {}
+            Some(prior) => changed.push((prior.id, model)),
             None => added.push(model),
         }
     }
@@ -479,7 +578,10 @@ pub async fn set_status(
         .await?
         .writable()?;
     let updated: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE channels SET status = $3 WHERE id = $1 AND merchant_id = $2 RETURNING id",
+        "UPDATE channels
+         SET status = $3, breaker_tripped_at = NULL, breaker_reason = NULL
+         WHERE id = $1 AND merchant_id = $2
+         RETURNING id",
     )
     .bind(channel_id)
     .bind(merchant.id)
@@ -616,9 +718,16 @@ pub(super) async fn run_probe(
     };
     sqlx::query(
         "UPDATE channels
-         SET last_latency_ms = $2, last_error = $3, last_checked_at = now(),
-             status = CASE WHEN status = 'disabled' THEN status
-                           WHEN $4 THEN 'active' ELSE 'unhealthy' END
+         SET last_latency_ms = $2, last_checked_at = now(), last_error = $3,
+             breaker_tripped_at = CASE WHEN NOT $4 AND status <> 'disabled' THEN now()
+                                       ELSE breaker_tripped_at END,
+             breaker_reason = CASE WHEN NOT $4 AND status <> 'disabled' THEN $3
+                                   ELSE breaker_reason END,
+             status = CASE
+                 WHEN status = 'disabled' THEN status
+                 WHEN NOT $4 THEN 'disabled'
+                 WHEN status = 'unhealthy' THEN 'active'
+                 ELSE status END
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -695,12 +804,18 @@ async fn insert_listings(
     let multipliers: Vec<i32> = models.iter().map(|m| m.multiplier_bps).collect();
     let rpm_limits: Vec<Option<i32>> = models.iter().map(|m| m.rpm_limit).collect();
     let statuses: Vec<&str> = models.iter().map(|m| m.status).collect();
+    let pending: Vec<bool> = models
+        .iter()
+        .map(|m| m.test_mark == TestMark::Pending)
+        .collect();
     sqlx::query(
         "INSERT INTO listings
-            (merchant_id, channel_id, base_model_id, upstream_model, multiplier_bps, rpm_limit, status)
-         SELECT $1, $2, v.base_model_id, v.upstream_model, v.multiplier_bps, v.rpm_limit, v.status
-         FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[])
-              AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status)",
+            (merchant_id, channel_id, base_model_id, upstream_model, multiplier_bps, rpm_limit, status,
+             test_status)
+         SELECT $1, $2, v.base_model_id, v.upstream_model, v.multiplier_bps, v.rpm_limit, v.status,
+                CASE WHEN v.pending THEN 'pending' END
+         FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[], $8::bool[])
+              AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status, pending)",
     )
     .bind(merchant_id)
     .bind(channel_id)
@@ -709,6 +824,7 @@ async fn insert_listings(
     .bind(&multipliers)
     .bind(&rpm_limits)
     .bind(&statuses)
+    .bind(&pending)
     .execute(conn)
     .await
     .map_err(write_error("insert listings"))?;
@@ -730,12 +846,18 @@ async fn update_listings(
     let multipliers: Vec<i32> = changes.iter().map(|(_, m)| m.multiplier_bps).collect();
     let rpm_limits: Vec<Option<i32>> = changes.iter().map(|(_, m)| m.rpm_limit).collect();
     let statuses: Vec<&str> = changes.iter().map(|(_, m)| m.status).collect();
+    let marks: Vec<&str> = changes.iter().map(|(_, m)| m.test_mark.as_str()).collect();
     sqlx::query(
         "UPDATE listings l
          SET upstream_model = v.upstream_model, multiplier_bps = v.multiplier_bps,
-             rpm_limit = v.rpm_limit, status = v.status
-         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::int[], $5::text[])
-              AS v(id, upstream_model, multiplier_bps, rpm_limit, status)
+             rpm_limit = v.rpm_limit, status = v.status,
+             test_status = CASE v.mark WHEN 'pending' THEN 'pending'
+                                       WHEN 'cancel' THEN NULL
+                                       ELSE l.test_status END,
+             test_error = CASE WHEN v.mark = 'pending' THEN NULL ELSE l.test_error END,
+             test_claimed_at = CASE WHEN v.mark = 'keep' THEN l.test_claimed_at ELSE NULL END
+         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::int[], $5::text[], $6::text[])
+              AS v(id, upstream_model, multiplier_bps, rpm_limit, status, mark)
          WHERE l.id = v.id AND l.status <> 'banned'",
     )
     .bind(&ids)
@@ -743,6 +865,7 @@ async fn update_listings(
     .bind(&multipliers)
     .bind(&rpm_limits)
     .bind(&statuses)
+    .bind(&marks)
     .execute(conn)
     .await
     .map_err(internal("update listings"))?;
@@ -867,6 +990,7 @@ fn validate_listing(input: ListingInput) -> Result<ListingFields, ApiError> {
         multiplier_bps: validate_multiplier(input.multiplier_bps)?,
         rpm_limit: validate_rpm(input.rpm_limit).ok_or(ApiError::ListingInvalid)?,
         status: validate_listing_status(input.status.as_deref().unwrap_or("active"))?,
+        test_mark: TestMark::Keep,
     })
 }
 
@@ -1023,5 +1147,69 @@ mod tests {
         );
         assert_eq!(mask_api_key("abcdefghijklmnop"), "abc***mnop");
         assert_eq!(mask_api_key("abcdefgh"), "***gh");
+    }
+
+    fn prior(status: &str, upstream: &str, test_pending: bool) -> PriorListing {
+        PriorListing {
+            id: Uuid::nil(),
+            upstream_model: upstream.into(),
+            status: status.into(),
+            test_pending,
+        }
+    }
+
+    #[test]
+    fn plan_new_listing() {
+        assert_eq!(
+            plan_listing("active", "m", None, false),
+            ("paused", TestMark::Pending)
+        );
+        assert_eq!(
+            plan_listing("paused", "m", None, false),
+            ("paused", TestMark::Keep)
+        );
+    }
+
+    #[test]
+    fn plan_existing_active() {
+        let p = prior("active", "m", false);
+        assert_eq!(
+            plan_listing("active", "m", Some(&p), false),
+            ("active", TestMark::Keep)
+        );
+        assert_eq!(
+            plan_listing("active", "m2", Some(&p), false),
+            ("active", TestMark::Pending)
+        );
+        assert_eq!(
+            plan_listing("active", "m", Some(&p), true),
+            ("active", TestMark::Pending)
+        );
+        assert_eq!(
+            plan_listing("paused", "m", Some(&p), false),
+            ("paused", TestMark::Keep)
+        );
+    }
+
+    #[test]
+    fn plan_existing_paused() {
+        let idle = prior("paused", "m", false);
+        assert_eq!(
+            plan_listing("active", "m", Some(&idle), false),
+            ("paused", TestMark::Pending)
+        );
+        let waiting = prior("paused", "m", true);
+        assert_eq!(
+            plan_listing("active", "m", Some(&waiting), false),
+            ("paused", TestMark::Keep)
+        );
+        assert_eq!(
+            plan_listing("active", "m2", Some(&waiting), false),
+            ("paused", TestMark::Pending)
+        );
+        assert_eq!(
+            plan_listing("paused", "m", Some(&waiting), false),
+            ("paused", TestMark::Cancel)
+        );
     }
 }

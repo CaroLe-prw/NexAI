@@ -1,0 +1,595 @@
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  Loader2Icon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  Trash2Icon,
+  XIcon,
+} from "lucide-react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { errorMessage } from "@/lib/api"
+import { listBaseModels, type BaseModel } from "@/lib/base-models"
+import { listChannelTiers, type ChannelTier } from "@/lib/channel-tiers"
+import { formatTimestampMinutes } from "@/lib/format"
+import {
+  createQualityRule,
+  deleteQualityRule,
+  listQualityRules,
+  QUALITY_KIND_META,
+  REASONING_EFFORTS,
+  updateQualityRule,
+  type QualityKind,
+  type QualityRule,
+  type ReasoningEffort,
+} from "@/lib/quality-rules"
+import { useToast } from "@/providers/toast-context"
+
+const DEFAULT_TIER = "__default__"
+const NO_EFFORT = "__none__"
+const KINDS: readonly QualityKind[] = ["pelican", "candy"]
+
+type FormState = {
+  kind: QualityKind
+  tierId: string
+  modelIds: string[]
+  fallbackAny: boolean
+  effort: string
+  enabled: boolean
+}
+
+function emptyForm(kind: QualityKind): FormState {
+  return {
+    kind,
+    tierId: DEFAULT_TIER,
+    modelIds: [],
+    fallbackAny: false,
+    effort: NO_EFFORT,
+    enabled: true,
+  }
+}
+
+function tierLabel(rule: Pick<QualityRule, "tier_id" | "tier_vendor" | "tier_name">): string {
+  if (!rule.tier_id) return "默认（所有分组）"
+  return rule.tier_vendor ? `${rule.tier_vendor} · ${rule.tier_name}` : (rule.tier_name ?? rule.tier_id)
+}
+
+export function AdminQualityRulesPage() {
+  const { toast } = useToast()
+  const [rules, setRules] = useState<QualityRule[]>([])
+  const [tiers, setTiers] = useState<ChannelTier[]>([])
+  const [models, setModels] = useState<BaseModel[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [editing, setEditing] = useState<QualityRule | null>(null)
+  const [form, setForm] = useState<FormState>(() => emptyForm("pelican"))
+  const [saving, setSaving] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<QualityRule | null>(null)
+  const [pendingModel, setPendingModel] = useState<string>("")
+
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      listQualityRules(controller.signal),
+      listChannelTiers(controller.signal),
+      listBaseModels(controller.signal),
+    ])
+      .then(([ruleList, tierList, modelList]) => {
+        setRules(ruleList.items)
+        setTiers(tierList.items)
+        setModels(modelList.items)
+        setLoadError(null)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setLoadError(errorMessage(error, "加载质量检测设置失败，请稍后重试"))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [reloadToken])
+
+  const modelMap = useMemo(() => new Map(models.map((m) => [m.id, m])), [models])
+  const sortedModels = useMemo(
+    () =>
+      [...models].sort(
+        (a, b) =>
+          Number(b.is_active) - Number(a.is_active) ||
+          a.vendor.localeCompare(b.vendor) ||
+          a.id.localeCompare(b.id),
+      ),
+    [models],
+  )
+
+  function reload() {
+    setLoading(true)
+    setLoadError(null)
+    setReloadToken((t) => t + 1)
+  }
+
+  function openCreate(kind: QualityKind) {
+    setEditing(null)
+    setForm(emptyForm(kind))
+    setPendingModel("")
+    setFormOpen(true)
+  }
+
+  function openEdit(rule: QualityRule) {
+    setEditing(rule)
+    setForm({
+      kind: rule.kind,
+      tierId: rule.tier_id ?? DEFAULT_TIER,
+      modelIds: rule.model_ids,
+      fallbackAny: rule.fallback_any,
+      effort: rule.reasoning_effort ?? NO_EFFORT,
+      enabled: rule.enabled,
+    })
+    setPendingModel("")
+    setFormOpen(true)
+  }
+
+  function upsertRule(next: QualityRule) {
+    setRules((prev) =>
+      prev.some((r) => r.id === next.id)
+        ? prev.map((r) => (r.id === next.id ? next : r))
+        : [...prev, next],
+    )
+  }
+
+  function addModel(id: string) {
+    if (!id || form.modelIds.includes(id)) return
+    setForm((f) => ({ ...f, modelIds: [...f.modelIds, id] }))
+    setPendingModel("")
+  }
+
+  function moveModel(index: number, delta: number) {
+    setForm((f) => {
+      const next = [...f.modelIds]
+      const target = index + delta
+      if (target < 0 || target >= next.length) return f
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return { ...f, modelIds: next }
+    })
+  }
+
+  function removeModel(index: number) {
+    setForm((f) => ({ ...f, modelIds: f.modelIds.filter((_, i) => i !== index) }))
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (saving) return
+    if (form.modelIds.length === 0) {
+      toast.error("请至少选择 1 个出题模型", "表单校验")
+      return
+    }
+    const input = {
+      kind: form.kind,
+      tier_id: form.tierId === DEFAULT_TIER ? null : form.tierId,
+      model_ids: form.modelIds,
+      fallback_any: form.fallbackAny,
+      reasoning_effort: form.effort === NO_EFFORT ? null : (form.effort as ReasoningEffort),
+      enabled: form.enabled,
+    }
+    setSaving(true)
+    try {
+      const saved = editing
+        ? await updateQualityRule(editing.id, input)
+        : await createQualityRule(input)
+      upsertRule(saved)
+      setFormOpen(false)
+      toast.success(
+        `${QUALITY_KIND_META[saved.kind].label} · ${tierLabel(saved)} 规则已保存`,
+        "保存成功",
+      )
+    } catch (error) {
+      toast.error(errorMessage(error), "保存失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleToggle(rule: QualityRule, enabled: boolean) {
+    setBusyId(rule.id)
+    try {
+      upsertRule(
+        await updateQualityRule(rule.id, {
+          kind: rule.kind,
+          tier_id: rule.tier_id,
+          model_ids: rule.model_ids,
+          fallback_any: rule.fallback_any,
+          reasoning_effort: rule.reasoning_effort,
+          enabled,
+        }),
+      )
+      toast.success(enabled ? "规则已启用" : "规则已停用", "状态已更新")
+    } catch (error) {
+      toast.error(errorMessage(error), "操作失败")
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function handleDelete(rule: QualityRule) {
+    try {
+      await deleteQualityRule(rule.id)
+      setRules((prev) => prev.filter((r) => r.id !== rule.id))
+      toast.success(`已删除「${tierLabel(rule)}」的${QUALITY_KIND_META[rule.kind].label}规则`, "删除成功")
+    } catch (error) {
+      toast.error(errorMessage(error), "删除失败")
+    }
+  }
+
+  const usedTiers = new Set(
+    rules
+      .filter((r) => r.kind === form.kind && r.id !== editing?.id)
+      .map((r) => r.tier_id ?? DEFAULT_TIER),
+  )
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="text-lg font-bold text-foreground">质量检测设置</h1>
+          <p className="max-w-3xl text-xs text-muted-foreground">
+            monitor 每 5 分钟对每个渠道各出一次题。每个渠道先按所属分组（渠道类型）找规则，没有单独规则时用默认规则；再按模型列表顺序取第一个在该渠道在售的模型出题，前面的模型不在售时自动用后面的兜底。思考程度目前仅对 OpenAI 协议生效。
+          </p>
+        </div>
+        <Button size="xs" variant="ghost" disabled={loading} onClick={reload}>
+          <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+          刷新
+        </Button>
+      </div>
+
+      {loadError && (
+        <div className="rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+          {loadError}
+        </div>
+      )}
+
+      {KINDS.map((kind) => {
+        const kindRules = rules.filter((r) => r.kind === kind)
+        return (
+          <section key={kind} className="space-y-3 rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-foreground">
+                  {QUALITY_KIND_META[kind].label}
+                </div>
+                <p className="mt-0.5 max-w-3xl text-[11px] text-muted-foreground">
+                  {QUALITY_KIND_META[kind].description}
+                </p>
+              </div>
+              <Button size="sm" onClick={() => openCreate(kind)} disabled={loading}>
+                <PlusIcon data-icon="inline-start" />
+                新增规则
+              </Button>
+            </div>
+
+            <div className="overflow-x-auto rounded-xl border">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b bg-muted/40 text-muted-foreground">
+                    <th className="px-4 py-2.5 font-medium">适用分组</th>
+                    <th className="px-4 py-2.5 font-medium">出题模型（按优先级）</th>
+                    <th className="px-4 py-2.5 font-medium">都不在售时</th>
+                    <th className="px-4 py-2.5 font-medium">思考程度</th>
+                    <th className="px-4 py-2.5 font-medium">启用</th>
+                    <th className="px-4 py-2.5 font-medium">更新时间</th>
+                    <th className="px-4 py-2.5 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {kindRules.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                        {loading ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2Icon className="size-4 animate-spin" />
+                            正在加载…
+                          </span>
+                        ) : (
+                          "还没有规则，该题型暂不检测。建议先新增一条「默认」规则。"
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                  {kindRules.map((rule) => (
+                    <tr key={rule.id} className="transition-colors hover:bg-muted/30">
+                      <td className="px-4 py-3">
+                        {rule.tier_id ? (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                            {rule.tier_vendor && (
+                              <ProviderIcon provider={rule.tier_vendor} className="size-3.5" />
+                            )}
+                            {tierLabel(rule)}
+                          </span>
+                        ) : (
+                          <Badge variant="default">默认（所有分组）</Badge>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {rule.model_ids.map((id, index) => (
+                            <span key={id} className="inline-flex items-center gap-1">
+                              {index > 0 && <span className="text-muted-foreground">→</span>}
+                              <Badge
+                                variant={index === 0 ? "success" : "outline"}
+                                className="font-mono text-[10px]"
+                              >
+                                {id}
+                                {modelMap.get(id)?.is_active === false && "（已停用）"}
+                              </Badge>
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {rule.fallback_any ? "任选一个在售模型" : "跳过该渠道"}
+                      </td>
+                      <td className="px-4 py-3 font-mono">{rule.reasoning_effort ?? "不指定"}</td>
+                      <td className="px-4 py-3">
+                        <Switch
+                          checked={rule.enabled}
+                          disabled={busyId === rule.id}
+                          onCheckedChange={(checked) => void handleToggle(rule, checked)}
+                          aria-label="切换启用"
+                        />
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                        {formatTimestampMinutes(rule.updated_at_ms)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button size="xs" variant="outline" onClick={() => openEdit(rule)}>
+                            <PencilIcon />
+                            编辑
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => setDeleteTarget(rule)}
+                            aria-label="删除规则"
+                          >
+                            <Trash2Icon className="text-muted-foreground" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )
+      })}
+
+      <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent className="max-w-lg">
+          <div className="space-y-1 pr-6">
+            <DialogTitle>
+              {editing ? "编辑" : "新增"}
+              {QUALITY_KIND_META[form.kind].label}规则
+            </DialogTitle>
+            <DialogDescription>
+              同一题型下每个分组只能有一条规则；没有单独规则的分组使用默认规则。
+            </DialogDescription>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <div className="space-y-1.5">
+              <Label>适用分组</Label>
+              <Select
+                value={form.tierId}
+                onValueChange={(next) => {
+                  if (next) setForm((f) => ({ ...f, tierId: next }))
+                }}
+              >
+                <SelectTrigger className="h-9 text-xs">
+                  <SelectValue>
+                    {(val: string | null) => {
+                      if (!val || val === DEFAULT_TIER) return "默认（所有分组）"
+                      const tier = tiers.find((t) => t.id === val)
+                      return tier ? `${tier.vendor} · ${tier.name}` : val
+                    }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_TIER} disabled={usedTiers.has(DEFAULT_TIER)}>
+                    默认（所有分组）{usedTiers.has(DEFAULT_TIER) ? " · 已配置" : ""}
+                  </SelectItem>
+                  {tiers.map((tier) => (
+                    <SelectItem key={tier.id} value={tier.id} disabled={usedTiers.has(tier.id)}>
+                      {tier.vendor} · {tier.name}
+                      {usedTiers.has(tier.id) ? " · 已配置" : ""}
+                      {!tier.is_active ? "（已停用）" : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>出题模型（第一个为首选，其余按顺序兜底）</Label>
+              <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2">
+                {form.modelIds.length === 0 && (
+                  <div className="px-1 py-2 text-[11px] text-muted-foreground">
+                    还没有选择模型
+                  </div>
+                )}
+                {form.modelIds.map((id, index) => {
+                  const model = modelMap.get(id)
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-1.5"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Badge variant={index === 0 ? "success" : "outline"} className="text-[10px]">
+                          {index === 0 ? "首选" : `兜底 ${index}`}
+                        </Badge>
+                        {model && <ProviderIcon provider={model.vendor} className="size-3.5" />}
+                        <span className="truncate font-mono text-xs text-foreground">{id}</span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={index === 0}
+                          onClick={() => moveModel(index, -1)}
+                          aria-label="上移"
+                        >
+                          <ArrowUpIcon />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          disabled={index === form.modelIds.length - 1}
+                          onClick={() => moveModel(index, 1)}
+                          aria-label="下移"
+                        >
+                          <ArrowDownIcon />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-xs"
+                          variant="ghost"
+                          onClick={() => removeModel(index)}
+                          aria-label="移除"
+                        >
+                          <XIcon />
+                        </Button>
+                      </div>
+                    </div>
+                  )
+                })}
+                <Select
+                  value={pendingModel}
+                  onValueChange={(next) => {
+                    if (next) addModel(next)
+                  }}
+                >
+                  <SelectTrigger className="h-8 bg-card text-xs">
+                    <SelectValue>{() => "+ 添加模型"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sortedModels.map((model) => (
+                      <SelectItem
+                        key={model.id}
+                        value={model.id}
+                        disabled={form.modelIds.includes(model.id)}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <ProviderIcon provider={model.vendor} className="size-3.5 shrink-0" />
+                          <span className="truncate font-mono">{model.id}</span>
+                          {!model.is_active && (
+                            <span className="text-[10px] text-muted-foreground">已停用</span>
+                          )}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>思考程度</Label>
+                <Select
+                  value={form.effort}
+                  onValueChange={(next) => {
+                    if (next) setForm((f) => ({ ...f, effort: next }))
+                  }}
+                >
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue>
+                      {(val: string | null) => (!val || val === NO_EFFORT ? "不指定" : val)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_EFFORT}>不指定（使用上游默认）</SelectItem>
+                    {REASONING_EFFORTS.map((effort) => (
+                      <SelectItem key={effort} value={effort}>
+                        {effort}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <label className="flex items-end gap-2 pb-2 text-xs">
+                <Switch
+                  checked={form.enabled}
+                  onCheckedChange={(checked) => setForm((f) => ({ ...f, enabled: checked }))}
+                  aria-label="启用"
+                />
+                启用
+              </label>
+            </div>
+
+            <label className="flex items-start gap-2 rounded-xl border bg-muted/20 p-3 text-xs">
+              <Switch
+                checked={form.fallbackAny}
+                onCheckedChange={(checked) => setForm((f) => ({ ...f, fallbackAny: checked }))}
+                aria-label="都不在售时任选在售模型"
+              />
+              <span>
+                <span className="font-medium text-foreground">列表模型都不在售时，任选一个在售模型出题</span>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                  关闭时，该渠道本轮跳过此题型。
+                </span>
+              </span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={saving}>
+                {saving && <Loader2Icon className="animate-spin" />}
+                保存
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title={`确认删除「${deleteTarget ? tierLabel(deleteTarget) : ""}」的规则？`}
+        description="删除后该分组将改用默认规则；若删除的是默认规则，未单独配置的分组将不再检测此题型。"
+        confirmLabel="确认删除"
+        tone="destructive"
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget)
+        }}
+      />
+    </div>
+  )
+}

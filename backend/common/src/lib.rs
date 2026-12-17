@@ -5,6 +5,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod upstream;
 
 pub use cache::{RedisConn, RedisPool};
 pub use deadpool_redis::redis;
