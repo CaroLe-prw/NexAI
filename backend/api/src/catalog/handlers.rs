@@ -12,6 +12,7 @@ use crate::{
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 200;
+const MAX_PROVIDER_LIMIT: i64 = 1000;
 const MAX_LOOKUP_KEYS: usize = 500;
 
 macro_rules! entry_columns {
@@ -63,7 +64,12 @@ pub async fn search(
         .provider
         .map(|p| p.trim().to_owned())
         .filter(|p| !p.is_empty());
-    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let max_limit = if provider.is_some() {
+        MAX_PROVIDER_LIMIT
+    } else {
+        MAX_LIMIT
+    };
+    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, max_limit);
     let pattern = format!("%{}%", escape_like(&q));
 
     let items: Vec<CatalogEntryView> = sqlx::query_as(concat!(
@@ -215,7 +221,7 @@ async fn load_status(state: &AppState) -> Result<CatalogStatus, ApiError> {
     })
 }
 
-fn escape_like(input: &str) -> String {
+pub(crate) fn escape_like(input: &str) -> String {
     input
         .chars()
         .flat_map(|c| match c {

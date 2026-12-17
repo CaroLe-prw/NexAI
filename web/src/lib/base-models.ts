@@ -57,3 +57,15 @@ export function setBaseModelActive(id: string, isActive: boolean) {
 export function deleteBaseModel(id: string) {
   return request<{ id: string }>(modelPath(id), { method: "DELETE" })
 }
+
+export type BatchCreateResult = {
+  created: BaseModel[]
+  skipped: { id: string; reason: string }[]
+}
+
+export function batchCreateBaseModels(items: BaseModelDraft[]) {
+  return request<BatchCreateResult>("/api/admin/base-models/batch", {
+    method: "POST",
+    body: { items },
+  })
+}

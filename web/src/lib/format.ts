@@ -38,7 +38,9 @@ export function microsToUsdInput(micros: number | null): string {
 
 /** 基点 (bps) 转倍率，例如 8500 -> "0.85x"，20000 -> "2.00x" */
 export function formatMultiplierFromBps(bps: number): string {
-  return `${(bps / BPS_UNIT).toFixed(2)}x`
+  const fixed = (bps / BPS_UNIT).toFixed(4).replace(/0+$/, "")
+  const [whole, fraction = ""] = fixed.split(".")
+  return `${whole}.${fraction.padEnd(2, "0")}x`
 }
 
 /** 倍率输入转 bps，例如 "1.5" -> 15000 */
@@ -76,4 +78,11 @@ export function formatTokens(tokens: number): string {
     return `${Number.isInteger(val) ? val : val.toFixed(1)}K`
   }
   return tokens.toLocaleString("en-US")
+}
+
+export function formatTimestampMinutes(ms: number | null): string {
+  if (ms === null) return "—"
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

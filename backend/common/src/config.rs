@@ -59,7 +59,7 @@ impl RedisConfig {
     }
 }
 
-fn required(key: &str) -> Result<String, InfraError> {
+pub(crate) fn required(key: &str) -> Result<String, InfraError> {
     env::var(key).map_err(|_| InfraError::Config(format!("缺少环境变量 {key}")))
 }
 

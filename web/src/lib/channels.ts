@@ -1,0 +1,224 @@
+import { request } from "./api"
+
+export type ChannelProtocol = "openai" | "anthropic" | "gemini"
+export type ChannelStatus = "active" | "disabled" | "unhealthy"
+export type ListingStatus = "active" | "paused" | "banned"
+
+export type ChannelListing = {
+  id: string
+  channel_id: string
+  base_model_id: string
+  base_model_name: string
+  base_model_vendor: string
+  base_model_active: boolean
+  upstream_model: string
+  multiplier_bps: number
+  rpm_limit: number | null
+  status: ListingStatus
+  ban_reason: string | null
+  banned_at_ms: number | null
+  input_price_micros: number
+  output_price_micros: number
+}
+
+export type MerchantChannel = {
+  id: string
+  name: string
+  tier_id: string | null
+  tier_vendor: string | null
+  tier_name: string | null
+  protocol: ChannelProtocol
+  base_url: string
+  api_key_hint: string
+  rpm_limit: number | null
+  status: ChannelStatus
+  last_latency_ms: number | null
+  last_error: string | null
+  last_checked_at_ms: number | null
+  created_at_ms: number
+  updated_at_ms: number
+  models: ChannelListing[]
+}
+
+export type BaseModelOption = {
+  id: string
+  display_name: string
+  vendor: string
+  input_price_micros: number
+  output_price_micros: number
+}
+
+export type DiscoveredModel = {
+  upstream_model: string
+  suggested_base_model_id: string | null
+}
+
+export type DiscoverResult = {
+  latency_ms: number
+  models: DiscoveredModel[]
+}
+
+export type ListingInput = {
+  base_model_id: string
+  upstream_model: string
+  multiplier_bps: number
+  rpm_limit: number | null
+  status: "active" | "paused"
+}
+
+export type ChannelInput = {
+  tier_id: string
+  protocol: ChannelProtocol
+  base_url: string
+  api_key?: string
+  rpm_limit: number | null
+  models: ListingInput[]
+}
+
+export type ListingPatch = {
+  multiplier_bps?: number
+  status?: "active" | "paused"
+}
+
+export const MIN_MULTIPLIER_BPS = 10
+export const MAX_MULTIPLIER_BPS = 50_000
+export const DEFAULT_MULTIPLIER_BPS = 10_000
+
+export const PROTOCOL_META: Record<
+  ChannelProtocol,
+  { label: string; defaultBaseUrl: string; keyPlaceholder: string }
+> = {
+  openai: {
+    label: "OpenAI",
+    defaultBaseUrl: "https://api.openai.com/v1",
+    keyPlaceholder: "sk-proj-...",
+  },
+  anthropic: {
+    label: "Anthropic",
+    defaultBaseUrl: "https://api.anthropic.com/v1",
+    keyPlaceholder: "sk-ant-...",
+  },
+  gemini: {
+    label: "Gemini",
+    defaultBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    keyPlaceholder: "AIzaSy...",
+  },
+}
+
+export function listMerchantBaseModels(signal?: AbortSignal) {
+  return request<BaseModelOption[]>("/api/merchant/base-models", { signal })
+}
+
+export function listChannels(signal?: AbortSignal) {
+  return request<MerchantChannel[]>("/api/merchant/channels", { signal })
+}
+
+export function createChannel(input: ChannelInput) {
+  return request<MerchantChannel>("/api/merchant/channels", { method: "POST", body: input })
+}
+
+export function updateChannel(id: string, input: ChannelInput) {
+  return request<MerchantChannel>(channelPath(id), { method: "PUT", body: input })
+}
+
+export function deleteChannel(id: string) {
+  return request<{ id: string }>(channelPath(id), { method: "DELETE" })
+}
+
+export function setChannelStatus(id: string, status: "active" | "disabled") {
+  return request<MerchantChannel>(channelPath(id, "status"), {
+    method: "PATCH",
+    body: { status },
+  })
+}
+
+export function probeChannel(id: string) {
+  return request<MerchantChannel>(channelPath(id, "probe"), { method: "POST" })
+}
+
+export function discoverChannelModels(input: {
+  protocol: ChannelProtocol
+  base_url: string
+  api_key?: string
+  channel_id?: string
+}) {
+  return request<DiscoverResult>("/api/merchant/channels/discover", {
+    method: "POST",
+    body: input,
+  })
+}
+
+export function updateListing(id: string, patch: ListingPatch) {
+  return request<ChannelListing>(`/api/merchant/listings/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: patch,
+  })
+}
+
+export function deleteListing(id: string) {
+  return request<{ id: string }>(`/api/merchant/listings/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  })
+}
+
+function channelPath(id: string, action?: string) {
+  const base = `/api/merchant/channels/${encodeURIComponent(id)}`
+  return action ? `${base}/${action}` : base
+}
+
+export function computeEffectiveAndNetMicros(
+  baseMicros: number,
+  multiplierBps: number,
+  platformFeeBps: number,
+): { userPriceMicros: number; netEarningMicros: number } {
+  const userPriceMicros = Math.round((baseMicros * multiplierBps) / 10_000)
+  const feeMicros = Math.round((userPriceMicros * platformFeeBps) / 10_000)
+  return {
+    userPriceMicros,
+    netEarningMicros: userPriceMicros - feeMicros,
+  }
+}
+
+export function netMultiplierBps(multiplierBps: number, platformFeeBps: number): number {
+  return Math.round((multiplierBps * (10_000 - platformFeeBps)) / 10_000)
+}
+
+export function parseValidMultiplierBps(input: string): number | null {
+  const num = Number(input.trim())
+  if (!input.trim() || !Number.isFinite(num)) return null
+  const bps = Math.round(num * 1_000) * 10
+  if (bps < MIN_MULTIPLIER_BPS || bps > MAX_MULTIPLIER_BPS) return null
+  return bps
+}
+
+export function bpsToMultiplierInput(bps: number): string {
+  const fixed = (bps / 10_000).toFixed(4).replace(/0+$/, "")
+  const [whole, fraction = ""] = fixed.split(".")
+  return `${whole}.${fraction.padEnd(2, "0")}`
+}
+
+export function formatCheckedAt(ms: number | null, now = Date.now()): string {
+  if (ms === null) return "未测速"
+  const diffSeconds = Math.max(0, Math.round((now - ms) / 1000))
+  if (diffSeconds < 60) return "刚刚"
+  const minutes = Math.floor(diffSeconds / 60)
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
+}
+
+export function pickSuggestedUpstreams(models: DiscoveredModel[]): Map<string, string> {
+  const picked = new Map<string, string>()
+  for (const model of models) {
+    const baseId = model.suggested_base_model_id
+    if (!baseId) continue
+    const current = picked.get(baseId)
+    const isExact = model.upstream_model.toLowerCase().endsWith(baseId.toLowerCase())
+    const currentExact = current?.toLowerCase().endsWith(baseId.toLowerCase()) ?? false
+    if (!current || (isExact && !currentExact) || (!currentExact && model.upstream_model > current)) {
+      picked.set(baseId, model.upstream_model)
+    }
+  }
+  return picked
+}

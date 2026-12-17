@@ -2,6 +2,8 @@ use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
 };
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -17,6 +19,7 @@ const MAX_TAGS: usize = 32;
 const MAX_PRICE_MICROS: i64 = 1_000_000_000_000;
 const MIN_MULTIPLIER_BPS: i32 = 10_000;
 const MAX_MULTIPLIER_BPS: i32 = 100_000;
+const MAX_BATCH_ITEMS: usize = 500;
 
 macro_rules! select_models {
     ($where:literal) => {
@@ -116,6 +119,23 @@ pub struct DeletedModel {
     id: String,
 }
 
+#[derive(Deserialize)]
+pub struct BatchCreateInput {
+    items: Vec<CreateModelInput>,
+}
+
+#[derive(Serialize)]
+pub struct BatchSkipped {
+    id: String,
+    reason: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct BatchCreateResult {
+    created: Vec<BaseModelView>,
+    skipped: Vec<BatchSkipped>,
+}
+
 #[derive(Debug, PartialEq)]
 struct ModelFields {
     display_name: String,
@@ -155,37 +175,7 @@ pub async fn create(
     let id = normalize_id(&input.id)?;
     let fields = validate_fields(input.fields)?;
     let mut tx = begin(&state).await?;
-    let inserted = sqlx::query(
-        "INSERT INTO base_models (
-            id, display_name, vendor, description, context_length,
-            input_price_micros, output_price_micros, cache_read_price_micros,
-            cache_write_5m_price_micros, cache_write_1h_price_micros,
-            long_context_enabled, long_context_threshold,
-            long_context_input_multiplier_bps, long_context_output_multiplier_bps,
-            is_active, price_source_key
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-        ON CONFLICT (id) DO NOTHING",
-    )
-    .bind(&id)
-    .bind(&fields.display_name)
-    .bind(&fields.vendor)
-    .bind(&fields.description)
-    .bind(fields.context_length)
-    .bind(fields.input_price_micros)
-    .bind(fields.output_price_micros)
-    .bind(fields.cache_read_price_micros)
-    .bind(fields.cache_write_5m_price_micros)
-    .bind(fields.cache_write_1h_price_micros)
-    .bind(fields.long_context_enabled)
-    .bind(fields.long_context_threshold)
-    .bind(fields.long_context_input_multiplier_bps)
-    .bind(fields.long_context_output_multiplier_bps)
-    .bind(fields.is_active)
-    .bind(&fields.price_source_key)
-    .execute(&mut *tx)
-    .await
-    .map_err(internal("create base model"))?;
-    if inserted.rows_affected() != 1 {
+    if !insert_model(&mut tx, &id, &fields).await? {
         return Err(ApiError::ModelExists);
     }
     replace_tags(&mut tx, &id, &fields.tag_ids).await?;
@@ -194,6 +184,83 @@ pub async fn create(
         .await
         .map_err(internal("commit create base model"))?;
     Ok(ApiResponse::created(view))
+}
+
+pub async fn batch_create(
+    State(state): State<AppState>,
+    payload: Result<Json<BatchCreateInput>, JsonRejection>,
+) -> Result<ApiResponse<BatchCreateResult>, ApiError> {
+    let Json(input) = payload?;
+    if input.items.is_empty() || input.items.len() > MAX_BATCH_ITEMS {
+        return Err(ApiError::ModelInvalid);
+    }
+
+    let mut skipped = Vec::new();
+    let mut seen = HashSet::new();
+    let mut valid = Vec::with_capacity(input.items.len());
+    for item in input.items {
+        let raw_id = item.id.trim().to_owned();
+        let Ok(id) = normalize_id(&raw_id) else {
+            skipped.push(BatchSkipped {
+                id: raw_id,
+                reason: "模型 ID 不合法",
+            });
+            continue;
+        };
+        if !seen.insert(id.clone()) {
+            skipped.push(BatchSkipped {
+                id,
+                reason: "本批次内 ID 重复",
+            });
+            continue;
+        }
+        match validate_fields(item.fields) {
+            Ok(fields) => valid.push((id, fields)),
+            Err(_) => skipped.push(BatchSkipped {
+                id,
+                reason: "价格或参数不合法",
+            }),
+        }
+    }
+
+    let mut tx = begin(&state).await?;
+    let known_tags: HashSet<String> = sqlx::query_scalar::<_, String>("SELECT id FROM tags")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal("list tags for batch"))?
+        .into_iter()
+        .collect();
+
+    let mut created_ids = Vec::with_capacity(valid.len());
+    for (id, mut fields) in valid {
+        if !insert_model(&mut tx, &id, &fields).await? {
+            skipped.push(BatchSkipped {
+                id,
+                reason: "模型 ID 已存在",
+            });
+            continue;
+        }
+        fields.tag_ids.retain(|tag| known_tags.contains(tag));
+        replace_tags(&mut tx, &id, &fields.tag_ids).await?;
+        created_ids.push(id);
+    }
+
+    let created: Vec<BaseModelView> = if created_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(concat!(
+            select_models!("WHERE m.id = ANY($1)"),
+            " ORDER BY m.id"
+        ))
+        .bind(&created_ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(internal("fetch batch created models"))?
+    };
+    tx.commit()
+        .await
+        .map_err(internal("commit batch create base models"))?;
+    Ok(ApiResponse::created(BatchCreateResult { created, skipped }))
 }
 
 pub async fn update(
@@ -298,6 +365,44 @@ async fn begin(state: &AppState) -> Result<Transaction<'static, Postgres>, ApiEr
         .begin()
         .await
         .map_err(internal("begin base model tx"))
+}
+
+async fn insert_model(
+    conn: &mut PgConnection,
+    id: &str,
+    fields: &ModelFields,
+) -> Result<bool, ApiError> {
+    let inserted = sqlx::query(
+        "INSERT INTO base_models (
+            id, display_name, vendor, description, context_length,
+            input_price_micros, output_price_micros, cache_read_price_micros,
+            cache_write_5m_price_micros, cache_write_1h_price_micros,
+            long_context_enabled, long_context_threshold,
+            long_context_input_multiplier_bps, long_context_output_multiplier_bps,
+            is_active, price_source_key
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(&fields.display_name)
+    .bind(&fields.vendor)
+    .bind(&fields.description)
+    .bind(fields.context_length)
+    .bind(fields.input_price_micros)
+    .bind(fields.output_price_micros)
+    .bind(fields.cache_read_price_micros)
+    .bind(fields.cache_write_5m_price_micros)
+    .bind(fields.cache_write_1h_price_micros)
+    .bind(fields.long_context_enabled)
+    .bind(fields.long_context_threshold)
+    .bind(fields.long_context_input_multiplier_bps)
+    .bind(fields.long_context_output_multiplier_bps)
+    .bind(fields.is_active)
+    .bind(&fields.price_source_key)
+    .execute(conn)
+    .await
+    .map_err(internal("insert base model"))?;
+    Ok(inserted.rows_affected() == 1)
 }
 
 async fn fetch_one(conn: &mut PgConnection, id: &str) -> Result<Option<BaseModelView>, ApiError> {

@@ -1,19 +1,16 @@
-import { DatabaseZapIcon, LayersIcon, SearchIcon } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { DatabaseZapIcon, SearchIcon } from "lucide-react"
+import { useEffect, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
+import { SearchableSelect } from "@/components/ui/searchable-select"
 import { errorMessage } from "@/lib/api"
 import { formatTokens, formatUnitPrice } from "@/lib/format"
-import {
-  listCatalogProviders,
-  searchCatalog,
-  type CatalogEntry,
-  type CatalogProvider,
-} from "@/lib/model-catalog"
+import { searchCatalog, type CatalogEntry } from "@/lib/model-catalog"
 import { cn } from "@/lib/utils"
+
+import { useCatalogProviderOptions } from "./use-catalog-provider-options"
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -34,23 +31,9 @@ export function CatalogPicker({
 }) {
   const [query, setQuery] = useState(initialQuery ?? "")
   const [provider, setProvider] = useState("")
-  const [providers, setProviders] = useState<CatalogProvider[]>([])
+  const providerOptions = useCatalogProviderOptions()
   const [state, setState] = useState<SearchState>({ kind: "idle" })
   const [expanded, setExpanded] = useState(false)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    listCatalogProviders(controller.signal)
-      .then((list) =>
-        setProviders(
-          [...list].sort((a, b) =>
-            a.provider.localeCompare(b.provider, undefined, { sensitivity: "base" }),
-          ),
-        ),
-      )
-      .catch(() => setProviders([]))
-    return () => controller.abort()
-  }, [])
 
   useEffect(() => {
     if (!expanded) return
@@ -69,48 +52,6 @@ export function CatalogPicker({
       controller.abort()
     }
   }, [query, provider, expanded])
-
-  const providerOptions = useMemo<SearchableSelectOption[]>(
-    () => [
-      {
-        value: "",
-        label: "全部渠道",
-        separatorAfter: providers.length > 0,
-        render: (
-          <>
-            <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span>全部渠道</span>
-          </>
-        ),
-        triggerRender: (
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <LayersIcon className="size-3.5 shrink-0" />
-            <span>全部渠道</span>
-          </span>
-        ),
-      },
-      ...providers.map((p) => ({
-        value: p.provider,
-        label: p.provider,
-        render: (
-          <>
-            <ProviderIcon provider={p.provider} className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate font-mono">{p.provider}</span>
-            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-              ({p.count})
-            </span>
-          </>
-        ),
-        triggerRender: (
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ProviderIcon provider={p.provider} className="size-3.5 shrink-0" />
-            <span className="truncate font-mono">{p.provider}</span>
-          </span>
-        ),
-      })),
-    ],
-    [providers],
-  )
 
   return (
     <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3.5">

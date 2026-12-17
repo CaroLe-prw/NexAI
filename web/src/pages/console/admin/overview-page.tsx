@@ -19,11 +19,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   formatMultiplierFromBps,
-  formatPercentFromBps,
   formatTokens,
   formatUnitPrice,
   formatUsdFromMicros,
 } from "@/lib/format"
+import { errorMessage } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -47,10 +47,12 @@ export function AdminOverviewPage() {
     refreshTimePrices,
     timePrices,
     merchants,
+    refreshMerchants,
+    refreshChannels,
+    refreshListings,
     channels,
     listings,
     withdrawals,
-    approveMerchant,
     probeChannel,
   } = useAdminMock()
 
@@ -58,8 +60,11 @@ export function AdminOverviewPage() {
     const controller = new AbortController()
     void refreshBaseModels(controller.signal)
     void refreshTimePrices(controller.signal)
+    void refreshMerchants(controller.signal)
+    void refreshChannels(controller.signal)
+    void refreshListings(controller.signal)
     return () => controller.abort()
-  }, [refreshBaseModels, refreshTimePrices])
+  }, [refreshBaseModels, refreshTimePrices, refreshMerchants, refreshChannels, refreshListings])
 
   const [range, setRange] = useState<TimeRange>("today")
   const [chartMetric, setChartMetric] = useState<ChartMetric>("revenue")
@@ -93,11 +98,12 @@ export function AdminOverviewPage() {
           ? Math.min(...modelListings.map((l) => l.multiplier_bps))
           : null
       const requests = modelListings.reduce((sum, l) => sum + l.today_requests, 0)
+      const ttftSamples = modelListings
+        .map((l) => l.avg_ttft_ms)
+        .filter((v): v is number => v !== null)
       const avgTtft =
-        modelListings.length > 0
-          ? Math.round(
-              modelListings.reduce((sum, l) => sum + l.avg_ttft_ms, 0) / modelListings.length,
-            )
+        ttftSamples.length > 0
+          ? Math.round(ttftSamples.reduce((sum, v) => sum + v, 0) / ttftSamples.length)
           : null
       const activeTimePrice = timePrices.find(
         (tp) => tp.base_model_id === model.id && tp.is_active,
@@ -404,7 +410,7 @@ export function AdminOverviewPage() {
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-xs font-semibold">{m.name}</span>
                         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {m.slug}/
+                          {m.slug ? `${m.slug}/` : "待分配前缀"}
                         </span>
                       </div>
                       <p className="mt-1 line-clamp-1 text-[11px] text-muted-foreground">
@@ -415,22 +421,9 @@ export function AdminOverviewPage() {
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={() => {
-                          approveMerchant(m.id, m.fee_bps)
-                          toast.success(
-                            `已通过「${m.name}」入驻（抽成 ${formatPercentFromBps(m.fee_bps)}）`,
-                            "商户审核通过",
-                          )
-                        }}
-                      >
-                        快捷通过
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="ghost"
                         onClick={() => navigate("/console/admin/merchants")}
                       >
-                        详情
+                        去审核
                       </Button>
                     </div>
                   </div>
@@ -464,7 +457,6 @@ export function AdminOverviewPage() {
             ) : (
               <div className="mt-3 space-y-2">
                 {unhealthyChannels.map((ch) => {
-                  const owner = merchants.find((m) => m.id === ch.merchant_id)
                   return (
                     <div
                       key={ch.id}
@@ -481,7 +473,19 @@ export function AdminOverviewPage() {
                           className="bg-card"
                           onClick={() => {
                             probeChannel(ch.id)
-                            toast.success(`渠道 ${ch.name} 测速恢复正常 (295ms)`, "探针重测成功")
+                              .then((saved) => {
+                                if (saved.status === "unhealthy") {
+                                  toast.error(saved.last_error ?? "上游仍不可用", `渠道 ${ch.name} 重测失败`)
+                                } else {
+                                  toast.success(
+                                    `渠道 ${ch.name} 测速正常（${saved.last_latency_ms ?? "—"} ms）`,
+                                    "探针重测成功",
+                                  )
+                                }
+                              })
+                              .catch((error: unknown) =>
+                                toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败"),
+                              )
                           }}
                         >
                           <RefreshCwIcon />
@@ -489,7 +493,7 @@ export function AdminOverviewPage() {
                         </Button>
                       </div>
                       <div className="mt-1 text-[11px] text-muted-foreground">
-                        商户：{owner?.name ?? "未知"} · {ch.last_error}
+                        商户：{ch.merchant_name} · {ch.last_error ?? "未知错误"}
                       </div>
                     </div>
                   )

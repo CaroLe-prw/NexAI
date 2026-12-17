@@ -1,3 +1,4 @@
+import type { BaseModelDraft } from "./base-models"
 import { request } from "./api"
 
 export type CatalogEntry = {
@@ -149,4 +150,64 @@ export function multiplierBps(tierMicros: number | null, baseMicros: number): nu
 export function formatDateTime(ms: number | null): string {
   if (ms === null) return "—"
   return new Date(ms).toLocaleString("zh-CN", { hour12: false })
+}
+
+export const DEFAULT_CONTEXT_LENGTH = 128_000
+
+const MIN_LONG_CONTEXT_BPS = 10_000
+const MAX_LONG_CONTEXT_BPS = 100_000
+
+function clampLongContextBps(bps: number | null): number {
+  if (bps === null) return 20_000
+  const rounded = Math.round(bps / 100) * 100
+  return Math.min(MAX_LONG_CONTEXT_BPS, Math.max(MIN_LONG_CONTEXT_BPS, rounded))
+}
+
+export function catalogEntryToDraft(
+  entry: CatalogEntry,
+  availableTagIds: string[],
+  isActive: boolean,
+): BaseModelDraft {
+  const longContextEnabled =
+    entry.long_context_threshold !== null && entry.long_context_input_price_micros !== null
+  return {
+    id: suggestModelId(entry.model_key),
+    display_name: suggestDisplayName(entry.model_key).slice(0, 64),
+    vendor: guessVendor(entry).slice(0, 64),
+    description: "",
+    context_length:
+      entry.max_input_tokens !== null && entry.max_input_tokens > 0
+        ? entry.max_input_tokens
+        : DEFAULT_CONTEXT_LENGTH,
+    input_price_micros: entry.input_price_micros,
+    output_price_micros: entry.output_price_micros,
+    cache_read_price_micros: entry.cache_read_price_micros,
+    cache_write_5m_price_micros: entry.cache_write_5m_price_micros,
+    cache_write_1h_price_micros: entry.cache_write_1h_price_micros,
+    long_context_enabled: longContextEnabled,
+    long_context_threshold: longContextEnabled ? entry.long_context_threshold : null,
+    long_context_input_multiplier_bps: longContextEnabled
+      ? clampLongContextBps(multiplierBps(entry.long_context_input_price_micros, entry.input_price_micros))
+      : 20_000,
+    long_context_output_multiplier_bps: longContextEnabled
+      ? clampLongContextBps(multiplierBps(entry.long_context_output_price_micros, entry.output_price_micros))
+      : 20_000,
+    tag_ids: featuresToTagIds(entry.features, availableTagIds),
+    is_active: isActive,
+    price_source_key: entry.model_key,
+  }
+}
+
+const DATED_SNAPSHOT = /-(\d{4}-\d{2}-\d{2}|\d{8})$/
+
+export function isDatedSnapshot(modelKey: string): boolean {
+  const name = modelKey.split("/").pop() ?? modelKey
+  return DATED_SNAPSHOT.test(name)
+}
+
+export function preferCatalogEntry(a: CatalogEntry, b: CatalogEntry): CatalogEntry {
+  const aNative = !a.model_key.includes("/")
+  const bNative = !b.model_key.includes("/")
+  if (aNative !== bNative) return aNative ? a : b
+  return a.model_key.length <= b.model_key.length ? a : b
 }

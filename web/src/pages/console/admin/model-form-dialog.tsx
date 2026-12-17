@@ -1,12 +1,11 @@
 import { LinkIcon, UnlinkIcon } from "lucide-react"
-import { useMemo, useState, type FormEvent } from "react"
+import { useState, type FormEvent } from "react"
 
-import { ProviderIcon } from "@/components/brand/provider-icon"
+import { VendorSelect } from "@/components/brand/vendor-select"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
 import { Switch } from "@/components/ui/switch"
 import {
   microsToUsdInput,
@@ -41,20 +40,6 @@ const CATALOG_FIELD_LABEL: Record<CatalogField, string> = {
 function bpsToMultiplierInput(bps: number | null): string {
   return bps === null ? "1.00" : (Math.max(bps, 10_000) / 10_000).toFixed(2)
 }
-
-const VENDOR_PRESETS = [
-  "Anthropic",
-  "OpenAI",
-  "Google",
-  "DeepSeek",
-  "Qwen",
-  "Meta",
-  "Mistral",
-  "xAI",
-  "Moonshot",
-  "Zhipu",
-  "MiniMax",
-]
 
 export function ModelFormDialog({
   open,
@@ -141,28 +126,6 @@ function ModelFormBody({
   const [id, setId] = useState(() => editing?.id ?? "")
   const [displayName, setDisplayName] = useState(() => editing?.display_name ?? "")
   const [vendor, setVendor] = useState(() => editing?.vendor ?? "Anthropic")
-
-  const vendorOptions = useMemo<SearchableSelectOption[]>(() => {
-    const trimmed = vendor.trim()
-    const list =
-      trimmed && !VENDOR_PRESETS.includes(trimmed) ? [trimmed, ...VENDOR_PRESETS] : VENDOR_PRESETS
-    return list.map((v) => ({
-      value: v,
-      label: v,
-      render: (
-        <>
-          <ProviderIcon provider={v} className="size-4 shrink-0" />
-          <span className="truncate">{v}</span>
-        </>
-      ),
-      triggerRender: (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <ProviderIcon provider={v} className="size-4 shrink-0" />
-          <span className="truncate">{v}</span>
-        </span>
-      ),
-    }))
-  }, [vendor])
   const [contextLength, setContextLength] = useState(() =>
     editing ? String(editing.context_length) : "",
   )
@@ -431,22 +394,7 @@ function ModelFormBody({
 
         <div className="space-y-1.5">
           <Label htmlFor="bm-vendor">模型厂商</Label>
-          <SearchableSelect
-            id="bm-vendor"
-            value={vendor}
-            onValueChange={setVendor}
-            options={vendorOptions}
-            placeholder="选择或输入模型厂商"
-            searchPlaceholder="搜索或输入新厂商…"
-            emptyText="输入厂商名以自定义"
-            allowCustom
-            renderCustomOption={(q) => (
-              <>
-                <ProviderIcon provider={q} className="size-4 shrink-0" />
-                <span className="truncate text-primary">使用自定义厂商「{q}」</span>
-              </>
-            )}
-          />
+          <VendorSelect id="bm-vendor" value={vendor} onValueChange={setVendor} />
         </div>
 
         <div className="space-y-1.5">

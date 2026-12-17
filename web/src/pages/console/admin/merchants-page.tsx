@@ -3,8 +3,10 @@ import {
   BanIcon,
   CheckCircle2Icon,
   CheckIcon,
+  LayersIcon,
   NetworkIcon,
   PercentIcon,
+  Loader2Icon,
   RefreshCwIcon,
   SearchIcon,
   ShieldCheckIcon,
@@ -16,6 +18,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router"
 
+import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -25,28 +28,39 @@ import { Label } from "@/components/ui/label"
 import {
   formatMultiplierFromBps,
   formatPercentFromBps,
+  formatTimestampMinutes,
   formatUnitPrice,
-  formatUsdFromMicros,
   percentInputToBps,
 } from "@/lib/format"
+import { errorMessage } from "@/lib/api"
+import { formatCheckedAt, netMultiplierBps } from "@/lib/channels"
+import { getNextMerchantSlug } from "@/lib/merchants"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import {
+  MERCHANT_SLUG_PATTERN,
   useAdminMock,
+  type ChannelRecord,
   type ChannelStatus,
   type ListingRecord,
   type ListingStatus,
   type MerchantRecord,
   type MerchantStatus,
 } from "./admin-mock-context"
+import { ChannelTiersPanel } from "./channel-tiers-panel"
 
-type SupplyTab = "merchants" | "listings" | "channels"
+type SupplyTab = "merchants" | "listings" | "channels" | "tiers"
 
 const REJECT_PRESETS = [
   "平台仅接受官方 API / 企业云配额 / 自建开源算力，严禁网页逆向渠道。",
   "提供的联系邮箱或算力资质说明不完整，请补充上游配额证明后重新提交。",
-  "申报的商户标识 slug 含有误导性官方品牌词，请更换后重新申请。",
+]
+
+const BAN_PRESETS = [
+  "上游渠道频繁异常或响应质量不达标，已影响用户调用，请排查后联系平台恢复。",
+  "上游模型映射与标准模型不符，存在以次充好风险，请核实上游模型名。",
+  "该报价存在违规或异常计费情况，平台已暂停其参与路由。",
 ]
 
 const MERCHANT_STATUS_META: Record<
@@ -63,11 +77,21 @@ export function AdminMerchantsPage() {
   const { toast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const {
-    baseModels,
-    refreshBaseModels,
     merchants,
+    merchantsLoading,
+    merchantsError,
+    refreshMerchants,
+    platformSettings,
+    refreshPlatformSettings,
+    updateDefaultMerchantFee,
     channels,
+    channelsLoading,
+    channelsError,
+    refreshChannels,
     listings,
+    listingsLoading,
+    listingsError,
+    refreshListings,
     approveMerchant,
     rejectMerchant,
     updateMerchantFee,
@@ -78,13 +102,18 @@ export function AdminMerchantsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    void refreshBaseModels(controller.signal)
+    void refreshMerchants(controller.signal)
+    void refreshPlatformSettings(controller.signal)
+    void refreshListings(controller.signal)
+    void refreshChannels(controller.signal)
     return () => controller.abort()
-  }, [refreshBaseModels])
+  }, [refreshMerchants, refreshPlatformSettings, refreshListings, refreshChannels])
+
+  const platformFeeBps = platformSettings?.default_merchant_fee_bps ?? null
 
   const rawTab = searchParams.get("tab")
   const tab: SupplyTab =
-    rawTab === "listings" || rawTab === "channels" ? rawTab : "merchants"
+    rawTab === "listings" || rawTab === "channels" || rawTab === "tiers" ? rawTab : "merchants"
 
   function switchTab(next: SupplyTab) {
     setSearchParams(next === "merchants" ? {} : { tab: next }, { replace: true })
@@ -100,7 +129,11 @@ export function AdminMerchantsPage() {
     merchant: MerchantRecord
     mode: "approve" | "edit-fee"
   } | null>(null)
-  const [feePercentInput, setFeePercentInput] = useState("5.0")
+  const [slugInput, setSlugInput] = useState("")
+  const [feePercentInput, setFeePercentInput] = useState("")
+  const [platformFeeOpen, setPlatformFeeOpen] = useState(false)
+  const [platformFeeInput, setPlatformFeeInput] = useState("")
+  const [submitting, setSubmitting] = useState(false)
 
   // 驳回申请弹窗
   const [rejectTarget, setRejectTarget] = useState<MerchantRecord | null>(null)
@@ -112,15 +145,11 @@ export function AdminMerchantsPage() {
     suspend: boolean
   } | null>(null)
 
-  // 强制下架 / 解除下架报价确认弹框
-  const [banListingTarget, setBanListingTarget] = useState<{
-    listing: ListingRecord
-    ban: boolean
-  } | null>(null)
+  const [banTarget, setBanTarget] = useState<ListingRecord | null>(null)
+  const [banReason, setBanReason] = useState("")
+  const [unbanTarget, setUnbanTarget] = useState<ListingRecord | null>(null)
+  const [probingId, setProbingId] = useState<string | null>(null)
 
-  const merchantMap = new Map(merchants.map((m) => [m.id, m]))
-  const modelMap = new Map(baseModels.map((m) => [m.id, m]))
-  const channelMap = new Map(channels.map((c) => [c.id, c]))
 
   const pendingCount = merchants.filter((m) => m.status === "pending").length
   const unhealthyCount = channels.filter((c) => c.status === "unhealthy").length
@@ -131,8 +160,9 @@ export function AdminMerchantsPage() {
     if (!q) return true
     return (
       m.name.toLowerCase().includes(q) ||
-      m.slug.toLowerCase().includes(q) ||
-      m.owner_email.toLowerCase().includes(q)
+      (m.slug ?? "").toLowerCase().includes(q) ||
+      m.owner_email.toLowerCase().includes(q) ||
+      (m.contact_email ?? "").toLowerCase().includes(q)
     )
   })
 
@@ -140,12 +170,12 @@ export function AdminMerchantsPage() {
     if (listingFilter !== "all" && l.status !== listingFilter) return false
     const q = search.trim().toLowerCase()
     if (!q) return true
-    const m = merchantMap.get(l.merchant_id)
     return (
       l.base_model_id.toLowerCase().includes(q) ||
       l.upstream_model.toLowerCase().includes(q) ||
-      (m?.name.toLowerCase().includes(q) ?? false) ||
-      (m?.slug.toLowerCase().includes(q) ?? false)
+      l.channel_name.toLowerCase().includes(q) ||
+      l.merchant_name.toLowerCase().includes(q) ||
+      (l.merchant_slug ?? "").toLowerCase().includes(q)
     )
   })
 
@@ -153,59 +183,182 @@ export function AdminMerchantsPage() {
     if (channelFilter !== "all" && c.status !== channelFilter) return false
     const q = search.trim().toLowerCase()
     if (!q) return true
-    const m = merchantMap.get(c.merchant_id)
     return (
       c.name.toLowerCase().includes(q) ||
       c.protocol.toLowerCase().includes(q) ||
       c.base_url.toLowerCase().includes(q) ||
-      (m?.name.toLowerCase().includes(q) ?? false)
+      c.merchant_name.toLowerCase().includes(q) ||
+      (c.merchant_slug ?? "").toLowerCase().includes(q)
     )
   })
 
   function openFeeModal(merchant: MerchantRecord, mode: "approve" | "edit-fee") {
     setFeeModalTarget({ merchant, mode })
+    setSlugInput(mode === "approve" ? (merchant.slug ?? "") : "")
     setFeePercentInput(((merchant.fee_bps / 10_000) * 100).toFixed(2))
+    if (mode === "approve" && !merchant.slug) {
+      getNextMerchantSlug()
+        .then(({ slug }) => setSlugInput((current) => current || slug))
+        .catch((error: unknown) => toast.error(errorMessage(error, "获取默认前缀失败"), "请手动填写"))
+    }
   }
 
-  function handleFeeSubmit(e: FormEvent) {
+  async function handleFeeSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!feeModalTarget) return
+    if (!feeModalTarget || submitting) return
     const bps = percentInputToBps(feePercentInput)
     if (bps === null) {
       toast.error("抽成比例须在 0% ~ 100% 之间", "比例无效")
       return
     }
     const { merchant, mode } = feeModalTarget
-    if (mode === "approve") {
-      approveMerchant(merchant.id, bps)
-      toast.success(
-        `「${merchant.name} (${merchant.slug}/)」已通过入驻，抽成比例 ${formatPercentFromBps(bps)}`,
-        "商户审核通过",
-      )
-    } else {
-      updateMerchantFee(merchant.id, bps)
-      toast.success(
-        `「${merchant.name}」平台抽成已更新为 ${formatPercentFromBps(bps)} (${bps} bps)`,
-        "抽成比例已修改",
-      )
+    if (mode === "approve" && !MERCHANT_SLUG_PATTERN.test(slugInput.trim())) {
+      toast.error("调用前缀需为 3 ~ 32 位字母、数字或连字符（如 S001），且首尾不能为连字符", "前缀无效")
+      return
     }
-    setFeeModalTarget(null)
+    setSubmitting(true)
+    try {
+      if (mode === "approve") {
+        const saved = await approveMerchant(merchant.id, slugInput, bps)
+        toast.success(
+          `「${saved.name} (${saved.slug ?? ""}/)」已通过入驻，抽成比例 ${formatPercentFromBps(bps)}`,
+          "商户审核通过",
+        )
+      } else {
+        await updateMerchantFee(merchant.id, bps)
+        toast.success(
+          `「${merchant.name}」平台抽成已更新为 ${formatPercentFromBps(bps)} (${bps} bps)`,
+          "抽成比例已修改",
+        )
+      }
+      setFeeModalTarget(null)
+    } catch (error) {
+      toast.error(errorMessage(error), mode === "approve" ? "无法通过" : "修改失败")
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  function handleRejectSubmit(e: FormEvent) {
+  async function handleRejectSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!rejectTarget) return
+    if (!rejectTarget || submitting) return
     const clean = rejectReason.trim()
     if (!clean) {
       toast.error("请填写驳回原因以便商户知悉整改方向", "原因为空")
       return
     }
-    rejectMerchant(rejectTarget.id, clean)
-    toast.success(`已驳回「${rejectTarget.name}」的入驻申请`, "申请已驳回")
-    setRejectTarget(null)
+    setSubmitting(true)
+    try {
+      await rejectMerchant(rejectTarget.id, clean)
+      toast.success(`已驳回「${rejectTarget.name}」的入驻申请`, "申请已驳回")
+      setRejectTarget(null)
+    } catch (error) {
+      toast.error(errorMessage(error), "驳回失败")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  function openPlatformFeeModal() {
+    if (platformFeeBps === null) return
+    setPlatformFeeInput(((platformFeeBps / 10_000) * 100).toFixed(2))
+    setPlatformFeeOpen(true)
+  }
+
+  async function handlePlatformFeeSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (submitting) return
+    const bps = percentInputToBps(platformFeeInput)
+    if (bps === null) {
+      toast.error("抽成比例须在 0% ~ 100% 之间", "比例无效")
+      return
+    }
+    setSubmitting(true)
+    try {
+      const saved = await updateDefaultMerchantFee(bps)
+      toast.success(
+        `平台抽成已改为 ${formatPercentFromBps(bps)} (${bps} bps)，同步更新 ${saved.affected_merchants} 家商户`,
+        "平台抽成已更新",
+      )
+      setPlatformFeeOpen(false)
+    } catch (error) {
+      toast.error(errorMessage(error), "修改失败")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleBanSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!banTarget || submitting) return
+    const clean = banReason.trim()
+    if (!clean) {
+      toast.error("请填写下架原因，商户端会看到该原因", "原因为空")
+      return
+    }
+    if (clean.length > 200) {
+      toast.error("下架原因不能超过 200 字", "原因过长")
+      return
+    }
+    setSubmitting(true)
+    try {
+      await setListingBanned(banTarget.id, true, clean)
+      toast.success(`已强制下架「${banTarget.merchant_name}」的 ${banTarget.base_model_id} 报价`, "报价已下架")
+      setBanTarget(null)
+    } catch (error) {
+      toast.error(errorMessage(error), "下架失败")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleUnbanConfirm(target: ListingRecord) {
+    try {
+      await setListingBanned(target.id, false)
+      toast.success(`已解除 ${target.base_model_id} 的下架限制，报价回到「商户暂停」`, "已解除下架")
+    } catch (error) {
+      toast.error(errorMessage(error), "解除失败")
+    }
+  }
+
+  async function handleProbe(channel: ChannelRecord) {
+    setProbingId(channel.id)
+    try {
+      const saved = await probeChannel(channel.id)
+      if (saved.status === "unhealthy") {
+        toast.error(saved.last_error ?? "上游不可用", `渠道「${channel.name}」测速失败`)
+      } else {
+        toast.success(`渠道「${channel.name}」连通正常，延迟 ${saved.last_latency_ms ?? "—"} ms`, "测速完成")
+      }
+    } catch (error) {
+      toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败")
+    } finally {
+      setProbingId(null)
+    }
+  }
+
+  async function handleSuspendConfirm(target: { merchant: MerchantRecord; suspend: boolean }) {
+    try {
+      await setMerchantSuspended(
+        target.merchant.id,
+        target.suspend,
+        target.suspend ? "管理员后台人工执行合规封禁" : undefined,
+      )
+      toast.success(
+        target.suspend
+          ? `已封禁商户「${target.merchant.name}」并下架其在售报价`
+          : `已解除商户「${target.merchant.name}」的封禁状态`,
+        target.suspend ? "商户已封禁" : "商户已恢复",
+      )
+    } catch (error) {
+      toast.error(errorMessage(error), target.suspend ? "封禁失败" : "解封失败")
+    }
   }
 
   const previewFeeBps = percentInputToBps(feePercentInput)
+  const trimmedSlugInput = slugInput.trim()
+  const slugFormatValid =
+    trimmedSlugInput.length === 0 || MERCHANT_SLUG_PATTERN.test(trimmedSlugInput)
 
   return (
     <div className="space-y-5">
@@ -293,6 +446,20 @@ export function AdminMerchantsPage() {
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab("tiers")}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "tiers"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <LayersIcon className="size-3.5" />
+            <span>渠道类型</span>
+          </button>
         </div>
 
         <div className="relative w-full sm:w-64">
@@ -309,6 +476,29 @@ export function AdminMerchantsPage() {
       {/* Tab 1: 商户入驻与抽成 */}
       {tab === "merchants" && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-card px-4 py-3 shadow-2xs">
+            <div className="flex items-center gap-2.5 text-xs">
+              <PercentIcon className="size-4 text-primary" />
+              <span className="text-muted-foreground">平台抽成</span>
+              <span className="font-mono font-semibold text-foreground">
+                {platformFeeBps === null
+                  ? "加载中…"
+                  : `${formatPercentFromBps(platformFeeBps)} (${platformFeeBps} bps)`}
+              </span>
+              <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                修改后统一覆盖所有商户，新申请也按此比例
+              </span>
+            </div>
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={platformFeeBps === null}
+              onClick={openPlatformFeeModal}
+            >
+              修改平台抽成
+            </Button>
+          </div>
+
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -345,10 +535,22 @@ export function AdminMerchantsPage() {
           </div>
 
           <div className="space-y-3">
+            {merchantsError && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-destructive/25 bg-destructive/6 px-4 py-3 text-xs text-destructive">
+                <span>{merchantsError}</span>
+                <Button size="xs" variant="outline" onClick={() => void refreshMerchants()}>
+                  <RefreshCwIcon />
+                  重试
+                </Button>
+              </div>
+            )}
+            {!merchantsError && filteredMerchants.length === 0 && (
+              <div className="rounded-2xl border border-dashed bg-card px-4 py-10 text-center text-xs text-muted-foreground">
+                {merchantsLoading ? "商户列表加载中…" : "暂无符合条件的商户"}
+              </div>
+            )}
             {filteredMerchants.map((m) => {
               const statusMeta = MERCHANT_STATUS_META[m.status]
-              const mListings = listings.filter((l) => l.merchant_id === m.id)
-              const mChannels = channels.filter((c) => c.merchant_id === m.id)
               return (
                 <div
                   key={m.id}
@@ -358,9 +560,17 @@ export function AdminMerchantsPage() {
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-foreground">{m.name}</span>
-                        <code className="rounded-md border bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
-                          {m.slug}/
-                        </code>
+                        {m.slug ? (
+                          <code className="rounded-md border bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
+                            {m.slug}/
+                          </code>
+                        ) : (
+                          m.status === "pending" && (
+                            <span className="rounded-md border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground">
+                              待分配前缀
+                            </span>
+                          )
+                        )}
                         <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
                         <Badge variant="outline" className="font-mono">
                           抽成 {formatPercentFromBps(m.fee_bps)} ({m.fee_bps} bps)
@@ -368,14 +578,16 @@ export function AdminMerchantsPage() {
                       </div>
 
                       <p className="text-xs leading-relaxed text-muted-foreground">
-                        {m.description}
+                        {m.description || "未填写算力资质说明"}
                       </p>
 
                       <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-muted-foreground">
                         <span>归属账号：{m.owner_email}</span>
-                        <span>商务联系：{m.contact_email}</span>
-                        <span>申请时间：{m.created_at}</span>
-                        {m.reviewed_at && <span>最近审核：{m.reviewed_at}</span>}
+                        <span>商务联系：{m.contact_email || "—"}</span>
+                        <span>申请时间：{formatTimestampMinutes(m.created_at_ms)}</span>
+                        {m.reviewed_at_ms !== null && (
+                          <span>最近审核：{formatTimestampMinutes(m.reviewed_at_ms)}</span>
+                        )}
                       </div>
 
                       {m.reject_reason && (
@@ -390,25 +602,11 @@ export function AdminMerchantsPage() {
                     </div>
 
                     <div className="flex shrink-0 flex-col items-start justify-between gap-3 border-t pt-3 lg:items-end lg:border-t-0 lg:pt-0">
-                      {m.status === "approved" && (
-                        <div className="flex items-center gap-4 text-xs">
-                          <div className="text-left lg:text-right">
-                            <div className="text-[11px] text-muted-foreground">今日成交 GMV</div>
-                            <div className="font-mono font-semibold">
-                              {formatUsdFromMicros(m.today_gmv_micros)}
-                            </div>
-                          </div>
-                          <div className="text-left lg:text-right">
-                            <div className="text-[11px] text-muted-foreground">待提现收益</div>
-                            <div className="font-mono font-semibold text-success">
-                              {formatUsdFromMicros(m.balance_micros)}
-                            </div>
-                          </div>
-                          <div className="text-left lg:text-right">
-                            <div className="text-[11px] text-muted-foreground">渠道 / 报价</div>
-                            <div className="font-mono font-semibold">
-                              {mChannels.length} / {mListings.length}
-                            </div>
+                      {(m.status === "approved" || m.status === "suspended") && (
+                        <div className="text-left text-xs lg:text-right">
+                          <div className="text-[11px] text-muted-foreground">渠道 / 报价</div>
+                          <div className="font-mono font-semibold">
+                            {m.channel_count} / {m.listing_count}
                           </div>
                         </div>
                       )}
@@ -502,8 +700,21 @@ export function AdminMerchantsPage() {
                 )}
               >
                 {label}
+                <span className="ml-1 font-mono text-[10px] opacity-70">
+                  {key === "all" ? listings.length : listings.filter((l) => l.status === key).length}
+                </span>
               </button>
             ))}
+            <Button
+              size="xs"
+              variant="ghost"
+              className="ml-auto"
+              disabled={listingsLoading}
+              onClick={() => void refreshListings()}
+            >
+              <RefreshCwIcon className={cn(listingsLoading && "animate-spin")} />
+              刷新
+            </Button>
           </div>
 
           <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
@@ -514,38 +725,57 @@ export function AdminMerchantsPage() {
                     <th className="px-5 py-3 font-medium">所属商户</th>
                     <th className="px-4 py-3 font-medium">标准模型 / 上游映射</th>
                     <th className="px-4 py-3 font-medium">绑定渠道</th>
-                    <th className="px-4 py-3 font-medium">商户倍率 (折算输入/输出)</th>
-                    <th className="px-4 py-3 font-medium">路由权重 / 限流</th>
+                    <th className="px-4 py-3 font-medium">用户倍率 / 商户实得 (折算输入/输出)</th>
+                    <th className="px-4 py-3 font-medium">限流</th>
                     <th className="px-4 py-3 font-medium">今日请求 / TTFT</th>
                     <th className="px-4 py-3 font-medium">状态</th>
                     <th className="px-5 py-3 text-right font-medium">监管操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
+                  {filteredListings.length === 0 && (
+                    <tr>
+                      <td colSpan={8} className="px-5 py-10 text-center text-muted-foreground">
+                        {listingsLoading ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2Icon className="size-4 animate-spin" />
+                            正在加载在售报价…
+                          </span>
+                        ) : listingsError ? (
+                          <span className="text-destructive">{listingsError}</span>
+                        ) : listings.length === 0 ? (
+                          "还没有商户上架模型报价"
+                        ) : (
+                          "没有符合筛选条件的报价"
+                        )}
+                      </td>
+                    </tr>
+                  )}
                   {filteredListings.map((item) => {
-                    const merchant = merchantMap.get(item.merchant_id)
-                    const model = modelMap.get(item.base_model_id)
-                    const channel = channelMap.get(item.channel_id)
-                    const effIn = model
-                      ? Math.round((model.input_price_micros * item.multiplier_bps) / 10_000)
-                      : null
-                    const effOut = model
-                      ? Math.round((model.output_price_micros * item.multiplier_bps) / 10_000)
-                      : null
+                    const effIn = Math.round((item.input_price_micros * item.multiplier_bps) / 10_000)
+                    const effOut = Math.round((item.output_price_micros * item.multiplier_bps) / 10_000)
 
                     return (
                       <tr key={item.id} className="transition-colors hover:bg-muted/30">
                         <td className="px-5 py-3.5">
-                          <div className="font-semibold text-foreground">
-                            {merchant?.name ?? "未知商户"}
-                          </div>
+                          <div className="font-semibold text-foreground">{item.merchant_name}</div>
                           <div className="font-mono text-[11px] text-muted-foreground">
-                            {merchant?.slug}/
+                            {item.merchant_slug ? `${item.merchant_slug}/` : "未分配前缀"}
+                            {item.merchant_status === "suspended" && (
+                              <span className="ml-1 text-destructive">· 已封禁</span>
+                            )}
                           </div>
                         </td>
 
                         <td className="px-4 py-3.5">
-                          <div className="font-medium text-foreground">{item.base_model_id}</div>
+                          <div className="flex items-center gap-1.5 font-medium text-foreground">
+                            {item.base_model_id}
+                            {!item.base_model_active && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                模型已停用
+                              </Badge>
+                            )}
+                          </div>
                           <div className="font-mono text-[11px] text-muted-foreground">
                             → {item.upstream_model}
                           </div>
@@ -556,16 +786,14 @@ export function AdminMerchantsPage() {
                             <span
                               className={cn(
                                 "size-2 rounded-full",
-                                channel?.status === "active"
+                                item.channel_status === "active"
                                   ? "bg-success"
-                                  : channel?.status === "unhealthy"
+                                  : item.channel_status === "unhealthy"
                                     ? "bg-destructive"
                                     : "bg-muted-foreground",
                               )}
                             />
-                            <span className="font-mono text-[11px]">
-                              {channel?.name ?? item.channel_id}
-                            </span>
+                            <span className="font-mono text-[11px]">{item.channel_name}</span>
                           </div>
                         </td>
 
@@ -574,16 +802,16 @@ export function AdminMerchantsPage() {
                             <Badge variant="success" className="font-mono">
                               {formatMultiplierFromBps(item.multiplier_bps)}
                             </Badge>
-                            {effIn !== null && effOut !== null && (
-                              <span className="font-mono text-[11px] text-muted-foreground">
-                                {formatUnitPrice(effIn)} / {formatUnitPrice(effOut)}
-                              </span>
-                            )}
+                            <span className="font-mono text-[11px] text-success">
+                              实得 {formatMultiplierFromBps(netMultiplierBps(item.multiplier_bps, item.fee_bps))}
+                            </span>
+                          </div>
+                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                            {formatUnitPrice(effIn)} / {formatUnitPrice(effOut)}
                           </div>
                         </td>
 
                         <td className="px-4 py-3.5 font-mono text-[11px]">
-                          <div>权重 {item.weight}</div>
                           <div className="text-muted-foreground">
                             {item.rpm_limit ? `${item.rpm_limit} RPM` : "不限 RPM"}
                           </div>
@@ -592,7 +820,7 @@ export function AdminMerchantsPage() {
                         <td className="px-4 py-3.5 font-mono">
                           <div>{item.today_requests.toLocaleString("en-US")}</div>
                           <div className="text-[11px] text-muted-foreground">
-                            {item.avg_ttft_ms}ms
+                            {item.avg_ttft_ms !== null ? `${item.avg_ttft_ms}ms` : "—"}
                           </div>
                         </td>
 
@@ -600,7 +828,14 @@ export function AdminMerchantsPage() {
                           {item.status === "active" && <Badge variant="success">在售</Badge>}
                           {item.status === "paused" && <Badge variant="secondary">商户暂停</Badge>}
                           {item.status === "banned" && (
-                            <Badge variant="destructive">平台下架</Badge>
+                            <div className="space-y-1">
+                              <Badge variant="destructive">平台下架</Badge>
+                              {item.ban_reason && (
+                                <div className="max-w-48 text-[11px] text-destructive">
+                                  {item.ban_reason}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
 
@@ -609,7 +844,10 @@ export function AdminMerchantsPage() {
                             <Button
                               size="xs"
                               variant="destructive"
-                              onClick={() => setBanListingTarget({ listing: item, ban: true })}
+                              onClick={() => {
+                                setBanTarget(item)
+                                setBanReason("")
+                              }}
                             >
                               <BanIcon />
                               强制下架
@@ -618,7 +856,9 @@ export function AdminMerchantsPage() {
                             <Button
                               size="xs"
                               variant="outline"
-                              onClick={() => setBanListingTarget({ listing: item, ban: false })}
+                              disabled={item.merchant_status !== "approved"}
+                              title={item.merchant_status !== "approved" ? "商户已被封禁，需先解封商户" : undefined}
+                              onClick={() => setUnbanTarget(item)}
                             >
                               <Undo2Icon />
                               解除下架
@@ -634,6 +874,8 @@ export function AdminMerchantsPage() {
           </div>
         </div>
       )}
+
+      {tab === "tiers" && <ChannelTiersPanel search={search} />}
 
       {/* Tab 3: 上游渠道巡检 */}
       {tab === "channels" && (
@@ -664,10 +906,21 @@ export function AdminMerchantsPage() {
               ))}
             </div>
 
-            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-              <ShieldCheckIcon className="size-3.5 text-success" />
-              上游密钥均以 AES-256-GCM 密文存储，管理后台仅展示脱敏前缀
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <ShieldCheckIcon className="size-3.5 text-success" />
+                上游密钥均以 AES-256-GCM 密文存储，管理后台仅展示脱敏前缀
+              </span>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={channelsLoading}
+                onClick={() => void refreshChannels()}
+              >
+                <RefreshCwIcon className={cn(channelsLoading && "animate-spin")} />
+                刷新
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
@@ -685,14 +938,39 @@ export function AdminMerchantsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
+                  {filteredChannels.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-10 text-center text-muted-foreground">
+                        {channelsLoading ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Loader2Icon className="size-4 animate-spin" />
+                            正在加载上游渠道…
+                          </span>
+                        ) : channelsError ? (
+                          <span className="text-destructive">{channelsError}</span>
+                        ) : channels.length === 0 ? (
+                          "还没有商户接入上游渠道"
+                        ) : (
+                          "没有符合筛选条件的渠道"
+                        )}
+                      </td>
+                    </tr>
+                  )}
                   {filteredChannels.map((ch) => {
-                    const merchant = merchantMap.get(ch.merchant_id)
                     return (
                       <tr key={ch.id} className="transition-colors hover:bg-muted/30">
                         <td className="px-5 py-3.5">
-                          <div className="font-mono font-semibold text-foreground">{ch.name}</div>
+                          <div className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
+                            <ProviderIcon
+                              provider={ch.tier_vendor ?? ch.protocol}
+                              className="size-3.5 shrink-0"
+                            />
+                            <span>{ch.name}</span>
+                          </div>
                           <div className="mt-0.5 text-[11px] text-muted-foreground">
-                            {merchant?.name ?? "未知商户"} ({merchant?.slug}/)
+                            {ch.merchant_name}
+                            {ch.merchant_slug ? ` (${ch.merchant_slug}/)` : ""}
+                            <span className="ml-1">· 在售 {ch.active_listing_count} / {ch.listing_count}</span>
                           </div>
                         </td>
 
@@ -748,7 +1026,7 @@ export function AdminMerchantsPage() {
                             {ch.last_latency_ms !== null ? `${ch.last_latency_ms}ms` : "—"}
                           </div>
                           <div className="text-[11px] text-muted-foreground">
-                            {ch.last_checked_at}
+                            {formatCheckedAt(ch.last_checked_at_ms)}
                           </div>
                         </td>
 
@@ -756,13 +1034,14 @@ export function AdminMerchantsPage() {
                           <Button
                             size="xs"
                             variant="outline"
-                            disabled={ch.status === "disabled"}
-                            onClick={() => {
-                              probeChannel(ch.id)
-                              toast.success(`渠道「${ch.name}」连通性探针检测正常`, "测速完成")
-                            }}
+                            disabled={ch.status === "disabled" || probingId === ch.id}
+                            onClick={() => void handleProbe(ch)}
                           >
-                            <RefreshCwIcon />
+                            {probingId === ch.id ? (
+                              <Loader2Icon className="animate-spin" />
+                            ) : (
+                              <RefreshCwIcon />
+                            )}
                             立即测速
                           </Button>
                         </td>
@@ -794,12 +1073,43 @@ export function AdminMerchantsPage() {
                 </DialogTitle>
                 <DialogDescription>
                   {feeModalTarget.mode === "approve"
-                    ? `通过后该商户即可使用前缀 ${feeModalTarget.merchant.slug}/ 配置上游渠道并上架模型报价。`
+                    ? "为该商户分配唯一调用前缀并核定平台抽成比例，通过后即可配置上游渠道并上架模型报价。"
                     : "修改后对新产生的网关请求立即生效，已结算的历史账单不受影响。"}
                 </DialogDescription>
               </div>
 
               <form onSubmit={handleFeeSubmit} className="mt-4 space-y-4">
+                {feeModalTarget.mode === "approve" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="approve-slug">
+                      分配唯一调用前缀（Slug） <span className="text-destructive">*</span>
+                    </Label>
+                    <Input
+                      id="approve-slug"
+                      value={slugInput}
+                      onChange={(e) => setSlugInput(e.target.value.replace(/[^A-Za-z0-9-]/g, ""))}
+                      placeholder="例如：S001"
+                      maxLength={32}
+                      aria-invalid={!slugFormatValid}
+                      className="h-9 font-mono text-xs"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      {!slugFormatValid ? (
+                        <span className="text-destructive">
+                          需为 3 ~ 32 位字母、数字或连字符（如 S001），且首尾不能为连字符
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          自主申请默认按 S001、S002 顺序分配，也可自定义
+                        </span>
+                      )}
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                        {trimmedSlugInput || "S001"}/claude-3-7-sonnet
+                      </span>
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <Label htmlFor="fee-pct">平台抽成比例 (%)</Label>
                   <Input
@@ -809,7 +1119,13 @@ export function AdminMerchantsPage() {
                     className="h-9 font-mono text-xs"
                   />
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>平台默认标准抽成为 5.00% (500 bps)</span>
+                    <span>
+                      平台抽成{" "}
+                      {platformFeeBps === null
+                        ? "—"
+                        : `${formatPercentFromBps(platformFeeBps)} (${platformFeeBps} bps)`}
+                      ，修改平台抽成时会被统一覆盖
+                    </span>
                     <span className="font-mono">
                       {previewFeeBps !== null ? `= ${previewFeeBps} bps` : "比例无效"}
                     </span>
@@ -817,7 +1133,7 @@ export function AdminMerchantsPage() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {["3.00", "4.00", "5.00", "8.00"].map((preset) => (
+                  {["5.00", "8.00", "10.00", "15.00"].map((preset) => (
                     <button
                       key={preset}
                       type="button"
@@ -837,13 +1153,59 @@ export function AdminMerchantsPage() {
                   >
                     取消
                   </Button>
-                  <Button type="submit">
+                  <Button type="submit" disabled={submitting}>
                     {feeModalTarget.mode === "approve" ? "确认通过入驻" : "保存抽成比例"}
                   </Button>
                 </div>
               </form>
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* 修改平台抽成弹窗 */}
+      <Dialog
+        open={platformFeeOpen}
+        onOpenChange={(open) => {
+          if (!open) setPlatformFeeOpen(false)
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <div className="space-y-1 pr-6">
+            <DialogTitle>修改平台抽成</DialogTitle>
+            <DialogDescription>
+              保存后所有商户（含单独调整过抽成的商户）将统一改为该比例，新提交的入驻申请也按此比例；已结算的历史账单不受影响。
+            </DialogDescription>
+          </div>
+
+          <form onSubmit={(e) => void handlePlatformFeeSubmit(e)} className="mt-4 space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="platform-fee-pct">平台抽成比例 (%)</Label>
+              <Input
+                id="platform-fee-pct"
+                value={platformFeeInput}
+                onChange={(e) => setPlatformFeeInput(e.target.value)}
+                className="h-9 font-mono text-xs"
+              />
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>将影响 {merchants.length} 家商户</span>
+                <span className="font-mono">
+                  {percentInputToBps(platformFeeInput) !== null
+                    ? `= ${percentInputToBps(platformFeeInput)} bps`
+                    : "比例无效"}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setPlatformFeeOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" variant="destructive" disabled={submitting}>
+                确认统一修改
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 
@@ -897,7 +1259,7 @@ export function AdminMerchantsPage() {
                   <Button type="button" variant="outline" onClick={() => setRejectTarget(null)}>
                     取消
                   </Button>
-                  <Button type="submit" variant="destructive">
+                  <Button type="submit" variant="destructive" disabled={submitting}>
                     确认驳回
                   </Button>
                 </div>
@@ -927,47 +1289,86 @@ export function AdminMerchantsPage() {
         tone={suspendTarget?.suspend ? "destructive" : "default"}
         onConfirm={() => {
           if (!suspendTarget) return
-          setMerchantSuspended(
-            suspendTarget.merchant.id,
-            suspendTarget.suspend,
-            suspendTarget.suspend ? "管理员后台人工执行合规封禁" : undefined,
-          )
-          toast.success(
-            suspendTarget.suspend
-              ? `已封禁商户「${suspendTarget.merchant.name}」并下架其在售报价`
-              : `已解除商户「${suspendTarget.merchant.name}」的封禁状态`,
-            suspendTarget.suspend ? "商户已封禁" : "商户已恢复",
-          )
+          void handleSuspendConfirm(suspendTarget)
         }}
       />
 
-      {/* 强制下架/解除下架报价确认弹框 */}
-      <ConfirmDialog
-        open={Boolean(banListingTarget)}
+      <Dialog
+        open={Boolean(banTarget)}
         onOpenChange={(open) => {
-          if (!open) setBanListingTarget(null)
+          if (!open) setBanTarget(null)
         }}
-        title={
-          banListingTarget?.ban
-            ? "确认强制下架该模型报价？"
-            : "确认解除该模型报价的平台下架限制？"
-        }
+      >
+        <DialogContent className="max-w-md">
+          {banTarget && (
+            <>
+              <div className="space-y-1 pr-6">
+                <DialogTitle>强制下架报价 · {banTarget.base_model_id}</DialogTitle>
+                <DialogDescription>
+                  「{banTarget.merchant_name}」在渠道 {banTarget.channel_name} 上的该报价将立即移出网关选路池，商户无法自行恢复；下架原因会展示在商户端。
+                </DialogDescription>
+              </div>
+
+              <form onSubmit={handleBanSubmit} className="mt-4 space-y-3.5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ban-reason">下架原因 *</Label>
+                  <textarea
+                    id="ban-reason"
+                    rows={3}
+                    maxLength={200}
+                    value={banReason}
+                    onChange={(e) => setBanReason(e.target.value)}
+                    placeholder="请说明下架原因，商户会看到…"
+                    className="w-full rounded-xl border border-input bg-background p-3 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-[11px] text-muted-foreground">常用下架原因：</div>
+                  <div className="space-y-1.5">
+                    {BAN_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setBanReason(preset)}
+                        className="block w-full rounded-lg border bg-muted/40 px-2.5 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="outline" onClick={() => setBanTarget(null)}>
+                    取消
+                  </Button>
+                  <Button type="submit" variant="destructive" disabled={submitting}>
+                    {submitting && <Loader2Icon className="animate-spin" />}
+                    确认下架
+                  </Button>
+                </div>
+              </form>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(unbanTarget)}
+        onOpenChange={(open) => {
+          if (!open) setUnbanTarget(null)
+        }}
+        title="确认解除该模型报价的平台下架？"
         description={
-          banListingTarget?.ban
-            ? `强制下架后，该商户的 ${banListingTarget.listing.base_model_id} 报价将标记为 banned 并立即移出网关选路池，商户无法自行恢复。`
-            : "解除平台下架后，报价将回到「商户暂停」状态，由商户确认渠道正常后重新开启在售。"
+          unbanTarget
+            ? `解除后「${unbanTarget.merchant_name}」的 ${unbanTarget.base_model_id} 报价将回到「商户暂停」状态，由商户确认渠道正常后重新开启在售。`
+            : ""
         }
-        confirmLabel={banListingTarget?.ban ? "强制下架" : "解除下架"}
-        tone={banListingTarget?.ban ? "destructive" : "default"}
+        confirmLabel="解除下架"
         onConfirm={() => {
-          if (!banListingTarget) return
-          setListingBanned(banListingTarget.listing.id, banListingTarget.ban)
-          toast.success(
-            banListingTarget.ban
-              ? `已强制下架 ${banListingTarget.listing.base_model_id} 报价`
-              : `已解除 ${banListingTarget.listing.base_model_id} 的下架限制`,
-            banListingTarget.ban ? "报价已强制下架" : "已解除下架",
-          )
+          if (!unbanTarget) return
+          void handleUnbanConfirm(unbanTarget)
         }}
       />
     </div>

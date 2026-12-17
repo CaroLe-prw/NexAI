@@ -1,0 +1,975 @@
+import {
+  CheckSquareIcon,
+  Loader2Icon,
+  PlusIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  SquareIcon,
+  Trash2Icon,
+} from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { errorMessage } from "@/lib/api"
+import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
+import {
+  bpsToMultiplierInput,
+  computeEffectiveAndNetMicros,
+  createChannel,
+  DEFAULT_MULTIPLIER_BPS,
+  discoverChannelModels,
+  netMultiplierBps,
+  listMerchantBaseModels,
+  parseValidMultiplierBps,
+  pickSuggestedUpstreams,
+  PROTOCOL_META,
+  updateChannel,
+  type BaseModelOption,
+  type ChannelInput,
+  type ChannelProtocol,
+  type ListingInput,
+  type MerchantChannel,
+} from "@/lib/channels"
+import { formatMultiplierFromBps, formatPercentFromBps, formatUnitPrice } from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { useToast } from "@/providers/toast-context"
+
+type DraftModelRow = {
+  id: string
+  selected: boolean
+  base_model_id: string
+  upstream_model: string
+  multiplier_input: string
+  rpm_input: string
+  status: "active" | "paused"
+  source: "listing" | "upstream" | "manual"
+}
+
+type RowFilter = "all" | "selected" | "unmapped"
+
+const MULTIPLIER_PRESETS = [0.75, 0.85, 1.0, 1.2, 1.5] as const
+
+let draftSeq = 0
+
+function nextDraftId() {
+  draftSeq += 1
+  return `draft-${draftSeq}`
+}
+
+function buildDraftRowsFromChannel(channel: MerchantChannel): DraftModelRow[] {
+  return channel.models.filter((m) => m.status !== "banned").map((m) => ({
+    id: m.id,
+    selected: true,
+    base_model_id: m.base_model_id,
+    upstream_model: m.upstream_model,
+    multiplier_input: bpsToMultiplierInput(m.multiplier_bps),
+    rpm_input: m.rpm_limit !== null ? String(m.rpm_limit) : "",
+    status: m.status === "paused" ? "paused" : "active",
+    source: "listing",
+  }))
+}
+
+export function ChannelFormDialog({
+  open,
+  onOpenChange,
+  editingChannel,
+  autoDiscover,
+  baseModels,
+  platformFeeBps,
+  onSaved,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  editingChannel: MerchantChannel | null
+  autoDiscover: boolean
+  baseModels: BaseModelOption[]
+  platformFeeBps: number
+  onSaved: (channel: MerchantChannel, isEdit: boolean) => void
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
+        {open && (
+          <ChannelFormBody
+            key={editingChannel?.id ?? "new"}
+            editingChannel={editingChannel}
+            autoDiscover={autoDiscover}
+            baseModels={baseModels}
+            platformFeeBps={platformFeeBps}
+            onClose={() => onOpenChange(false)}
+            onSaved={onSaved}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ChannelFormBody({
+  editingChannel,
+  autoDiscover,
+  baseModels,
+  platformFeeBps,
+  onClose,
+  onSaved,
+}: {
+  editingChannel: MerchantChannel | null
+  autoDiscover: boolean
+  baseModels: BaseModelOption[]
+  platformFeeBps: number
+  onClose: () => void
+  onSaved: (channel: MerchantChannel, isEdit: boolean) => void
+}) {
+  const { toast } = useToast()
+  const [baseModelList, setBaseModelList] = useState<BaseModelOption[]>(baseModels)
+  const baseModelMap = useMemo(
+    () => new Map(baseModelList.map((m) => [m.id, m])),
+    [baseModelList],
+  )
+  const listingMap = useMemo(
+    () => new Map((editingChannel?.models ?? []).map((m) => [m.base_model_id, m])),
+    [editingChannel],
+  )
+  const bannedCount = editingChannel?.models.filter((m) => m.status === "banned").length ?? 0
+
+  const [tierId, setTierId] = useState(() => editingChannel?.tier_id ?? "")
+  const [tiers, setTiers] = useState<ChannelTierOption[]>([])
+  const [tiersLoaded, setTiersLoaded] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listMerchantChannelTiers(controller.signal)
+      .then((result) => {
+        setTiers(result.items)
+        setTiersLoaded(true)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setTiersLoaded(true)
+        toast.error(errorMessage(error, "渠道类型加载失败"), "加载失败")
+      })
+    return () => controller.abort()
+  }, [toast])
+
+  const selectedTier = tiers.find((t) => t.id === tierId)
+  const keepsInactiveTier =
+    Boolean(editingChannel?.tier_id) && tierId === editingChannel?.tier_id && !selectedTier
+  const [protocol, setProtocol] = useState<ChannelProtocol>(
+    () => editingChannel?.protocol ?? "openai",
+  )
+  const [baseUrl, setBaseUrl] = useState(
+    () => editingChannel?.base_url ?? PROTOCOL_META.openai.defaultBaseUrl,
+  )
+  const [apiKey, setApiKey] = useState("")
+  const [channelRpmInput, setChannelRpmInput] = useState(() =>
+    editingChannel?.rpm_limit !== null && editingChannel?.rpm_limit !== undefined
+      ? String(editingChannel.rpm_limit)
+      : "",
+  )
+  const [rows, setRows] = useState<DraftModelRow[]>(() =>
+    editingChannel ? buildDraftRowsFromChannel(editingChannel) : [],
+  )
+  const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
+    const first = editingChannel?.models.find((m) => m.status !== "banned")
+    return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
+  })
+  const [fetchingModels, setFetchingModels] = useState(false)
+  const [hasFetched, setHasFetched] = useState(() => Boolean(editingChannel))
+  const [saving, setSaving] = useState(false)
+  const [upstreamOptions, setUpstreamOptions] = useState<string[]>([])
+  const autoDiscoverStarted = useRef(false)
+
+  const [rowQuery, setRowQuery] = useState("")
+  const [rowFilter, setRowFilter] = useState<RowFilter>("all")
+
+  const selectedCount = rows.filter((r) => r.selected).length
+  const batchPreviewBps = parseValidMultiplierBps(batchMultiplierInput)
+  const unifiedMultiplierInput = bpsToMultiplierInput(batchPreviewBps ?? DEFAULT_MULTIPLIER_BPS)
+  const unmappedCount = rows.filter((r) => r.selected && !r.base_model_id).length
+  const visibleRows = useMemo(() => {
+    const q = rowQuery.trim().toLowerCase()
+    return rows.filter((r) => {
+      if (rowFilter === "selected" && !r.selected) return false
+      if (rowFilter === "unmapped" && (!r.selected || r.base_model_id)) return false
+      if (!q) return true
+      return r.upstream_model.toLowerCase().includes(q) || r.base_model_id.toLowerCase().includes(q)
+    })
+  }, [rows, rowQuery, rowFilter])
+
+  function handleProtocolChange(next: ChannelProtocol | null) {
+    if (!next) return
+    const prevDefault = PROTOCOL_META[protocol].defaultBaseUrl
+    setProtocol(next)
+    if (!baseUrl.trim() || baseUrl.trim() === prevDefault) {
+      setBaseUrl(PROTOCOL_META[next].defaultBaseUrl)
+    }
+  }
+
+  async function handleDiscoverModels() {
+    if (!baseUrl.trim()) {
+      toast.error("请先填写上游接口地址 Base URL", "无法读取模型")
+      return
+    }
+    if (!editingChannel && !apiKey.trim()) {
+      toast.error("请先填写上游 API Key 再读取可用模型", "无法读取模型")
+      return
+    }
+
+    setFetchingModels(true)
+    try {
+      const [result, freshBaseModels] = await Promise.all([
+        discoverChannelModels({
+          protocol,
+          base_url: baseUrl.trim(),
+          api_key: apiKey.trim() || undefined,
+          channel_id: editingChannel?.id,
+        }),
+        listMerchantBaseModels(),
+      ])
+      setBaseModelList(freshBaseModels)
+      const freshIds = new Set(freshBaseModels.map((m) => m.id))
+      const suggested = pickSuggestedUpstreams(result.models)
+      const suggestionByUpstream = new Map(
+        result.models.map((m) => [m.upstream_model.toLowerCase(), m.suggested_base_model_id]),
+      )
+      setUpstreamOptions(result.models.map((m) => m.upstream_model))
+
+      const usedBaseIds = new Set(rows.filter((r) => r.base_model_id).map((r) => r.base_model_id))
+      const canAutoMap = (upstream: string, suggestion: string | null): suggestion is string =>
+        suggestion !== null &&
+        freshIds.has(suggestion) &&
+        suggested.get(suggestion) === upstream &&
+        !usedBaseIds.has(suggestion)
+
+      let filledCount = 0
+      const updatedRows = rows.map((r) => {
+        if (r.base_model_id || r.source !== "upstream") return r
+        const suggestion = suggestionByUpstream.get(r.upstream_model.toLowerCase()) ?? null
+        if (!canAutoMap(r.upstream_model, suggestion)) return r
+        usedBaseIds.add(suggestion)
+        filledCount += 1
+        return { ...r, base_model_id: suggestion }
+      })
+
+      const knownUpstreams = new Set(rows.map((r) => r.upstream_model.trim().toLowerCase()))
+      const matched: DraftModelRow[] = []
+      const unmapped: DraftModelRow[] = []
+      for (const model of result.models) {
+        if (knownUpstreams.has(model.upstream_model.toLowerCase())) continue
+        const suggestion = model.suggested_base_model_id
+        const autoMap = canAutoMap(model.upstream_model, suggestion)
+        if (autoMap) usedBaseIds.add(suggestion)
+        const row: DraftModelRow = {
+          id: nextDraftId(),
+          selected: false,
+          base_model_id: autoMap ? suggestion : "",
+          upstream_model: model.upstream_model,
+          multiplier_input: unifiedMultiplierInput,
+          rpm_input: "",
+          status: "active",
+          source: "upstream",
+        }
+        if (autoMap) matched.push(row)
+        else unmapped.push(row)
+      }
+      const additions = [...matched, ...unmapped]
+      setRows([...updatedRows, ...additions])
+      setHasFetched(true)
+
+      if (additions.length > 0) {
+        toast.success(
+          `上游共 ${result.models.length} 个模型，新增 ${additions.length} 行（${matched.length} 个已自动匹配标准模型），默认未上架，请打开需要上架的模型（延迟 ${result.latency_ms} ms）`,
+          "模型读取成功",
+        )
+      } else {
+        toast(
+          filledCount > 0
+            ? `上游共 ${result.models.length} 个模型，已为 ${filledCount} 个已列出的模型补上标准模型`
+            : `上游共 ${result.models.length} 个模型，均已在列表中`,
+          "读取完成",
+        )
+      }
+    } catch (error) {
+      toast.error(errorMessage(error, "读取上游模型失败，请稍后重试"), "读取失败")
+    } finally {
+      setFetchingModels(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!autoDiscover || autoDiscoverStarted.current) return
+    autoDiscoverStarted.current = true
+    void handleDiscoverModels()
+  })
+
+  function changeUnifiedMultiplier(valueStr: string) {
+    setBatchMultiplierInput(valueStr)
+    const bps = parseValidMultiplierBps(valueStr)
+    if (bps === null) return
+    const formatted = bpsToMultiplierInput(bps)
+    setRows((prev) => prev.map((r) => ({ ...r, multiplier_input: formatted })))
+  }
+
+  function handleAddManualRow() {
+    const usedIds = new Set(rows.map((r) => r.base_model_id))
+    const fallback = baseModelList.find((m) => !usedIds.has(m.id)) ?? baseModelList[0]
+    if (!fallback) {
+      toast.error("平台暂无可上架的标准模型，请联系管理员", "无法添加")
+      return
+    }
+
+    setRows((prev) => [
+      ...prev,
+      {
+        id: nextDraftId(),
+        selected: true,
+        base_model_id: fallback.id,
+        upstream_model: fallback.id,
+        multiplier_input: unifiedMultiplierInput,
+        rpm_input: "",
+        status: "active",
+        source: "manual",
+      },
+    ])
+    setHasFetched(true)
+  }
+
+  function toggleAll(checked: boolean) {
+    const visibleIds = new Set(visibleRows.map((r) => r.id))
+    setRows((prev) => prev.map((r) => (visibleIds.has(r.id) ? { ...r, selected: checked } : r)))
+  }
+
+  function updateRow(id: string, patch: Partial<DraftModelRow>) {
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  }
+
+  function removeRow(id: string) {
+    setRows((prev) => prev.filter((r) => r.id !== id))
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (saving) return
+
+    if (!tierId) {
+      toast.error("请选择渠道类型", "表单校验")
+      return
+    }
+
+    const trimmedUrl = baseUrl.trim().replace(/\/+$/, "")
+    if (!/^https:\/\/.+/.test(trimmedUrl)) {
+      toast.error("请填写合法的 https:// 接口地址", "表单校验")
+      return
+    }
+
+    if (!editingChannel && !apiKey.trim()) {
+      toast.error("新增渠道时必须填写上游 API Key", "表单校验")
+      return
+    }
+
+    let parsedChannelRpm: number | null = null
+    if (channelRpmInput.trim()) {
+      const n = Number(channelRpmInput.trim())
+      if (!Number.isInteger(n) || n <= 0) {
+        toast.error("渠道 RPM 上限必须为正整数，或留空表示不限", "表单校验")
+        return
+      }
+      parsedChannelRpm = n
+    }
+
+    const selectedRows = rows.filter((r) => r.selected)
+    if (!editingChannel && selectedRows.length === 0) {
+      toast.error("请至少勾选 1 个模型并设置倍率后再保存", "未选择模型")
+      return
+    }
+
+    const unmappedRows = selectedRows.filter((r) => !r.base_model_id)
+    if (unmappedRows.length > 0) {
+      setRowFilter("unmapped")
+      setRowQuery("")
+      toast.error(
+        `还有 ${unmappedRows.length} 个已勾选的上游模型未选择标准模型（如 ${unmappedRows[0].upstream_model}），请选择标准模型或取消勾选`,
+        "未选择标准模型",
+      )
+      return
+    }
+
+    const seenBaseModels = new Set<string>()
+    const nextModels: ListingInput[] = []
+
+    for (const row of selectedRows) {
+      const baseId = row.base_model_id.trim()
+      const upstream = row.upstream_model.trim()
+      if (!baseId || !upstream) {
+        toast.error("已勾选模型的标准模型与上游映射名不能为空", "表单校验")
+        return
+      }
+      if (/\s/.test(upstream)) {
+        toast.error(`模型 ${baseId} 的上游模型名不能包含空格`, "表单校验")
+        return
+      }
+      if (seenBaseModels.has(baseId)) {
+        toast.error(`同一渠道下标准模型「${baseId}」不能重复上架`, "模型重复")
+        return
+      }
+      seenBaseModels.add(baseId)
+
+      const multiplierBps = parseValidMultiplierBps(row.multiplier_input)
+      if (multiplierBps === null) {
+        toast.error(`模型 ${baseId} 的倍率必须在 0.001x ~ 5.00x 之间`, "倍率无效")
+        return
+      }
+
+      let modelRpm: number | null = null
+      if (row.rpm_input.trim()) {
+        const rpmVal = Number(row.rpm_input.trim())
+        if (!Number.isInteger(rpmVal) || rpmVal <= 0) {
+          toast.error(`模型 ${baseId} 的 RPM 上限须为正整数`, "限流无效")
+          return
+        }
+        modelRpm = rpmVal
+      }
+
+      nextModels.push({
+        base_model_id: baseId,
+        upstream_model: upstream,
+        multiplier_bps: multiplierBps,
+        rpm_limit: modelRpm,
+        status: row.status,
+      })
+    }
+
+    const payload: ChannelInput = {
+      tier_id: tierId,
+      protocol,
+      base_url: trimmedUrl,
+      api_key: apiKey.trim() || undefined,
+      rpm_limit: parsedChannelRpm,
+      models: nextModels,
+    }
+
+    setSaving(true)
+    try {
+      const saved = editingChannel
+        ? await updateChannel(editingChannel.id, payload)
+        : await createChannel(payload)
+      onSaved(saved, Boolean(editingChannel))
+      onClose()
+    } catch (error) {
+      toast.error(errorMessage(error, "保存渠道失败，请稍后重试"), "保存失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="shrink-0 border-b px-6 py-4 pr-12">
+        <DialogTitle>{editingChannel ? "编辑渠道与模型倍率" : "接入上游渠道并设置倍率"}</DialogTitle>
+        <DialogDescription className="mt-1">
+          配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并设置 0.001x ~ 5.00x 倍率即可上架。
+        </DialogDescription>
+      </div>
+
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            {/* Step 1: 渠道连接信息 */}
+            <section className="space-y-3 rounded-2xl border bg-muted/20 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">1. 上游渠道连接信息</span>
+                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <ShieldCheckIcon className="size-3.5 text-success" />
+                  密钥使用 AES-256-GCM 加密入库，不会明文返回
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="space-y-1.5 sm:col-span-5">
+                  <Label>渠道类型 *</Label>
+                  <Select
+                    value={tierId || null}
+                    onValueChange={(next) => {
+                      if (next) setTierId(next)
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue
+                        placeholder={
+                          !tiersLoaded
+                            ? "加载中…"
+                            : tiers.length === 0
+                              ? "平台暂未配置渠道类型"
+                              : "请选择渠道类型"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {keepsInactiveTier && editingChannel?.tier_id && (
+                        <SelectItem value={editingChannel.tier_id}>
+                          {editingChannel.tier_vendor ? `${editingChannel.tier_vendor} · ` : ""}
+                          {editingChannel.tier_name ?? editingChannel.tier_id}（已停用，可保持不变）
+                        </SelectItem>
+                      )}
+                      {tiers.map((t) => (
+                        <SelectItem key={t.id} value={t.id}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <ProviderIcon provider={t.vendor} className="size-3.5 shrink-0" />
+                            <span>
+                              {t.vendor} · {t.name}
+                            </span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    {selectedTier?.description
+                      ? selectedTier.description
+                      : tiersLoaded && tiers.length === 0
+                        ? "请联系平台管理员先配置渠道类型"
+                        : editingChannel && tierId === editingChannel.tier_id
+                          ? `当前显示为「${editingChannel.name}」`
+                          : "保存后按「商户前缀 - 类型」自动命名，同类型多条时自动编号（如「S001 - Pro-1」）"}
+                  </p>
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-3">
+                  <Label>上游协议 *</Label>
+                  <Select value={protocol} onValueChange={handleProtocolChange}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="openai">OpenAI 协议</SelectItem>
+                      <SelectItem value="anthropic">Anthropic 协议</SelectItem>
+                      <SelectItem value="gemini">Gemini 协议</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-4">
+                  <Label htmlFor="channel-rpm">渠道 RPM 上限（可选）</Label>
+                  <Input
+                    id="channel-rpm"
+                    type="number"
+                    min={1}
+                    placeholder="留空表示不限"
+                    value={channelRpmInput}
+                    onChange={(e) => setChannelRpmInput(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className="space-y-1.5 sm:col-span-6">
+                  <Label htmlFor="channel-url">接口地址 Base URL *</Label>
+                  <Input
+                    id="channel-url"
+                    placeholder={PROTOCOL_META[protocol].defaultBaseUrl}
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-6">
+                  <Label htmlFor="channel-key">
+                    上游 API Key {editingChannel ? "（留空保持原密钥不变）" : "*"}
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="channel-key"
+                      type="password"
+                      autoComplete="off"
+                      placeholder={
+                        editingChannel
+                          ? `当前：${editingChannel.api_key_hint}`
+                          : PROTOCOL_META[protocol].keyPlaceholder
+                      }
+                      value={apiKey}
+                      onChange={(e) => setApiKey(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-9 shrink-0"
+                      disabled={fetchingModels}
+                      onClick={() => void handleDiscoverModels()}
+                    >
+                      {fetchingModels ? (
+                        <Loader2Icon className="size-3.5 animate-spin" />
+                      ) : (
+                        <RefreshCwIcon className="size-3.5" />
+                      )}
+                      {fetchingModels ? "读取中..." : "读取可用模型"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Step 2: 模型列表与倍率设置 */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-foreground">2. 选择模型并设置倍率</span>
+                  <Badge variant="outline" className="font-mono">
+                    已选 {selectedCount} / {rows.length}
+                  </Badge>
+                  {unmappedCount > 0 && (
+                    <Badge variant="destructive">{unmappedCount} 个待选标准模型</Badge>
+                  )}
+                  <span className="text-[11px] text-muted-foreground">
+                    平台抽成 {formatPercentFromBps(platformFeeBps)} · 实得{" "}
+                    {formatPercentFromBps(10_000 - platformFeeBps)}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {rows.length > 0 && (
+                    <>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => toggleAll(true)}
+                      >
+                        <CheckSquareIcon />
+                        全选
+                      </Button>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => toggleAll(false)}
+                      >
+                        <SquareIcon />
+                        清空
+                      </Button>
+                    </>
+                  )}
+                  <Button type="button" size="xs" variant="outline" onClick={handleAddManualRow}>
+                    <PlusIcon />
+                    手动添加一行
+                  </Button>
+                </div>
+              </div>
+
+              {rows.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-muted-foreground">
+                      统一用户倍率（自动应用到全部模型）：
+                    </span>
+                    {MULTIPLIER_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => changeUnifiedMultiplier(preset.toFixed(2))}
+                        className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                      >
+                        {preset.toFixed(2)}x
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={batchMultiplierInput}
+                      onChange={(e) => changeUnifiedMultiplier(e.target.value)}
+                      aria-invalid={batchPreviewBps === null}
+                      className="h-7 w-20 rounded-lg px-2 font-mono text-xs"
+                      placeholder="1.00"
+                    />
+                    {batchPreviewBps !== null ? (
+                      <span className="font-mono text-[11px] text-success">
+                        实得 {formatMultiplierFromBps(netMultiplierBps(batchPreviewBps, platformFeeBps))}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-destructive">须在 0.001 ~ 5.00</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {bannedCount > 0 && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 text-[11px] text-destructive">
+                  该渠道有 {bannedCount} 个报价已被平台下架，不在此处编辑，保存时会原样保留。
+                </div>
+              )}
+
+              <datalist id="channel-upstream-models">
+                {upstreamOptions.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+
+              {rows.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={rowQuery}
+                    onChange={(e) => setRowQuery(e.target.value)}
+                    placeholder="搜索上游模型名或标准模型..."
+                    className="h-8 max-w-xs text-xs"
+                  />
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        ["all", "全部"],
+                        ["selected", "已勾选"],
+                        ["unmapped", "待选标准模型"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setRowFilter(key)}
+                        className={cn(
+                          "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          rowFilter === key
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    显示 {visibleRows.length} / {rows.length}，全选 / 清空只作用于当前显示的行
+                  </span>
+                </div>
+              )}
+
+              {rows.length === 0 ? (
+                <div className="rounded-2xl border border-dashed bg-muted/15 px-6 py-10 text-center">
+                  <SparklesIcon className="mx-auto size-6 text-primary/70" />
+                  <p className="mt-2.5 text-xs font-medium text-foreground">
+                    {hasFetched
+                      ? "未读取到可用模型，请检查上游地址或点击右上角「手动添加一行」"
+                      : "填好上游地址与 API Key 后，点击「读取可用模型」"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    系统会自动识别该渠道支持的标准模型，在下方直接设置倍率即可一键上架。
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border bg-card">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b bg-muted/40 text-muted-foreground">
+                          <th className="w-12 px-3 py-2.5 text-center font-medium">上架</th>
+                          <th className="px-3 py-2.5 font-medium">标准模型 / 上游模型名</th>
+                          <th className="w-32 px-3 py-2.5 font-medium">用户倍率 / 商户实得</th>
+                          <th className="px-3 py-2.5 font-medium">用户价 / 预计实得 (1M)</th>
+                          <th className="w-12 px-2 py-2.5 text-right font-medium" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {visibleRows.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
+                              没有符合条件的模型
+                            </td>
+                          </tr>
+                        )}
+                        {visibleRows.map((row) => {
+                          const refModel = baseModelMap.get(row.base_model_id) ?? listingMap.get(row.base_model_id)
+                          const refVendor =
+                            refModel && "vendor" in refModel ? refModel.vendor : refModel?.base_model_vendor
+                          const parsedBps = parseValidMultiplierBps(row.multiplier_input)
+                          const invalidMultiplier = row.selected && parsedBps === null
+                          const missingBase = row.selected && !row.base_model_id
+
+                          const inPreview =
+                            refModel && parsedBps !== null
+                              ? computeEffectiveAndNetMicros(
+                                  refModel.input_price_micros,
+                                  parsedBps,
+                                  platformFeeBps,
+                                )
+                              : null
+                          const outPreview =
+                            refModel && parsedBps !== null
+                              ? computeEffectiveAndNetMicros(
+                                  refModel.output_price_micros,
+                                  parsedBps,
+                                  platformFeeBps,
+                                )
+                              : null
+
+                          return (
+                            <tr
+                              key={row.id}
+                              className={cn(
+                                "transition-colors",
+                                row.selected ? "bg-card" : "bg-muted/20 opacity-60",
+                              )}
+                            >
+                              <td className="px-3 py-2.5 text-center">
+                                <Switch
+                                  checked={row.selected}
+                                  onCheckedChange={(checked) => updateRow(row.id, { selected: checked })}
+                                  aria-label={`上架 ${row.upstream_model || row.base_model_id}`}
+                                />
+                              </td>
+
+                              <td className="px-3 py-2.5">
+                                <div className="flex items-center gap-2">
+                                  <ProviderIcon
+                                    provider={refVendor ?? protocol}
+                                    className="size-4"
+                                  />
+                                  <Select
+                                    value={row.base_model_id || null}
+                                    onValueChange={(nextId) => {
+                                      if (!nextId) return
+                                      updateRow(row.id, {
+                                        base_model_id: nextId,
+                                        upstream_model:
+                                          row.source !== "upstream" &&
+                                          (!row.upstream_model.trim() || row.upstream_model === row.base_model_id)
+                                            ? nextId
+                                            : row.upstream_model,
+                                      })
+                                    }}
+                                  >
+                                    <SelectTrigger
+                                      aria-invalid={missingBase}
+                                      className={cn(
+                                        "h-7 w-44 rounded-lg px-2 font-mono text-xs",
+                                        missingBase && "border-destructive text-destructive",
+                                      )}
+                                    >
+                                      <SelectValue placeholder="请选择标准模型" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {row.base_model_id && !baseModelMap.has(row.base_model_id) && (
+                                        <SelectItem value={row.base_model_id} className="font-mono" disabled>
+                                          <span>{row.base_model_id}（已停用）</span>
+                                        </SelectItem>
+                                      )}
+                                      {baseModelList.map((m) => (
+                                        <SelectItem key={m.id} value={m.id} className="font-mono">
+                                          <ProviderIcon provider={m.vendor} className="size-3.5" />
+                                          <span>{m.id}</span>
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <Input
+                                  value={row.upstream_model}
+                                  onChange={(e) =>
+                                    updateRow(row.id, { upstream_model: e.target.value })
+                                  }
+                                  placeholder="上游真实模型名"
+                                  list="channel-upstream-models"
+                                  readOnly={row.source === "upstream"}
+                                  title={row.source === "upstream" ? "从上游读取的模型名" : undefined}
+                                  className="mt-1.5 h-7 rounded-lg px-2 font-mono text-[11px] text-muted-foreground"
+                                />
+                              </td>
+
+                              <td className="px-3 py-2.5">
+                                <div
+                                  className={cn(
+                                    "inline-flex h-8 min-w-20 items-center rounded-lg border bg-muted/40 px-2.5 font-mono text-xs font-semibold",
+                                    invalidMultiplier && "border-destructive text-destructive",
+                                  )}
+                                  title="用上方「统一用户倍率」修改"
+                                >
+                                  {parsedBps !== null ? formatMultiplierFromBps(parsedBps) : `${row.multiplier_input}x`}
+                                </div>
+                                {invalidMultiplier && (
+                                  <div className="mt-1 text-[10px] text-destructive">
+                                    须在 0.001 ~ 5.00
+                                  </div>
+                                )}
+                                {parsedBps !== null && (
+                                  <div className="mt-1 font-mono text-[10px] text-success">
+                                    实得 {formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps))}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-3 py-2.5 font-mono text-[11px]">
+                                {inPreview && outPreview ? (
+                                  <div className="space-y-0.5">
+                                    <div className="text-muted-foreground">
+                                      用户 {formatUnitPrice(inPreview.userPriceMicros)} /{" "}
+                                      {formatUnitPrice(outPreview.userPriceMicros)}
+                                    </div>
+                                    <div className="font-medium text-success">
+                                      实得 {formatUnitPrice(inPreview.netEarningMicros)} /{" "}
+                                      {formatUnitPrice(outPreview.netEarningMicros)}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="text-muted-foreground">—</span>
+                                )}
+                              </td>
+
+                              <td className="px-2 py-2.5 text-right">
+                                <Button
+                                  type="button"
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  onClick={() => removeRow(row.id)}
+                                  aria-label={`移除 ${row.base_model_id}`}
+                                >
+                                  <Trash2Icon className="text-muted-foreground" />
+                                </Button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-muted/20 px-6 py-3.5">
+            <span className="text-[11px] text-muted-foreground">
+              {unmappedCount > 0
+                ? `还有 ${unmappedCount} 个已勾选模型未选择标准模型`
+                : editingChannel
+                ? `将保存 ${selectedCount} 个模型报价，未勾选的已有报价会被移除`
+                : selectedCount > 0
+                  ? `将随渠道保存 ${selectedCount} 个模型报价`
+                  : "请至少勾选 1 个模型并设置倍率"}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+                取消
+              </Button>
+              <Button type="submit" disabled={saving || fetchingModels}>
+                {saving && <Loader2Icon className="animate-spin" />}
+                {editingChannel ? "保存更改" : "保存渠道并上架模型"}
+              </Button>
+            </div>
+          </div>
+        </form>
+    </>
+  )
+}

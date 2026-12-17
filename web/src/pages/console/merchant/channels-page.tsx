@@ -1,0 +1,839 @@
+import {
+  ActivityIcon,
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  GaugeIcon,
+  Loader2Icon,
+  NetworkIcon,
+  PencilIcon,
+  PlusIcon,
+  PowerIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ShieldAlertIcon,
+  StoreIcon,
+  Trash2Icon,
+} from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { Link } from "react-router"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/ui/confirm-dialog"
+import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
+import { errorMessage } from "@/lib/api"
+import {
+  computeEffectiveAndNetMicros,
+  deleteChannel,
+  deleteListing,
+  formatCheckedAt,
+  listChannels,
+  netMultiplierBps,
+  listMerchantBaseModels,
+  probeChannel,
+  PROTOCOL_META,
+  setChannelStatus,
+  updateListing,
+  type BaseModelOption,
+  type ChannelListing,
+  type ChannelProtocol,
+  type ChannelStatus,
+  type MerchantChannel,
+} from "@/lib/channels"
+import {
+  formatMultiplierFromBps,
+  formatPercentFromBps,
+  formatUnitPrice,
+} from "@/lib/format"
+import { cn } from "@/lib/utils"
+import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
+import { useToast } from "@/providers/toast-context"
+
+import { ChannelFormDialog } from "./channel-form-dialog"
+
+const CHANNEL_STATUS_META: Record<
+  ChannelStatus,
+  { label: string; variant: "success" | "secondary" | "destructive" }
+> = {
+  active: { label: "健康在线", variant: "success" },
+  disabled: { label: "已停用", variant: "secondary" },
+  unhealthy: { label: "自动熔断", variant: "destructive" },
+}
+
+export function MerchantChannelsPage() {
+  const { toast } = useToast()
+  const { myMerchant, myMerchantLoaded } = useAdminMock()
+
+  const [channels, setChannels] = useState<MerchantChannel[]>([])
+  const [baseModels, setBaseModels] = useState<BaseModelOption[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [autoDiscover, setAutoDiscover] = useState(false)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [search, setSearch] = useState("")
+  const [protocolFilter, setProtocolFilter] = useState<"all" | ChannelProtocol>("all")
+  const [statusFilter, setStatusFilter] = useState<"all" | ChannelStatus>("all")
+
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingChannel, setEditingChannel] = useState<MerchantChannel | null>(null)
+  const [probingId, setProbingId] = useState<string | null>(null)
+
+
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: "channel"; channel: MerchantChannel }
+    | { kind: "model"; channelId: string; channelName: string; modelId: string; baseModelId: string }
+    | null
+  >(null)
+
+  const platformFeeBps = myMerchant?.fee_bps ?? 1000
+  const isSuspended = myMerchant?.status === "suspended"
+  const canLoad =
+    myMerchantLoaded && (myMerchant?.status === "approved" || myMerchant?.status === "suspended")
+
+  useEffect(() => {
+    if (!canLoad) return
+    const controller = new AbortController()
+    Promise.all([listChannels(controller.signal), listMerchantBaseModels(controller.signal)])
+      .then(([nextChannels, nextBaseModels]) => {
+        setChannels(nextChannels)
+        setBaseModels(nextBaseModels)
+        setLoadError(null)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setLoadError(errorMessage(error, "加载渠道失败，请稍后重试"))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [canLoad, reloadToken])
+
+  function handleReload() {
+    setLoading(true)
+    setLoadError(null)
+    setReloadToken((n) => n + 1)
+  }
+
+  function replaceChannel(next: MerchantChannel) {
+    setChannels((prev) => prev.map((c) => (c.id === next.id ? next : c)))
+  }
+
+  function replaceListing(next: ChannelListing) {
+    setChannels((prev) =>
+      prev.map((c) =>
+        c.id !== next.channel_id
+          ? c
+          : { ...c, models: c.models.map((m) => (m.id === next.id ? next : m)) },
+      ),
+    )
+  }
+
+  const filteredChannels = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return channels.filter((ch) => {
+      if (protocolFilter !== "all" && ch.protocol !== protocolFilter) return false
+      if (statusFilter !== "all" && ch.status !== statusFilter) return false
+      if (!q) return true
+      return (
+        ch.name.toLowerCase().includes(q) ||
+        ch.base_url.toLowerCase().includes(q) ||
+        ch.models.some(
+          (m) =>
+            m.base_model_id.toLowerCase().includes(q) ||
+            m.upstream_model.toLowerCase().includes(q),
+        )
+      )
+    })
+  }, [channels, search, protocolFilter, statusFilter])
+
+  const stats = useMemo(() => {
+    const activeChannels = channels.filter((c) => c.status === "active").length
+    const allModels = channels.flatMap((c) => c.models)
+    const activeModels = channels
+      .filter((c) => c.status === "active")
+      .flatMap((c) => c.models)
+      .filter((m) => m.status === "active" && !isSuspended).length
+    const latencies = channels
+      .map((c) => c.last_latency_ms)
+      .filter((v): v is number => v !== null)
+    const avgLatency =
+      latencies.length > 0
+        ? Math.round(latencies.reduce((acc, cur) => acc + cur, 0) / latencies.length)
+        : null
+
+    return {
+      totalChannels: channels.length,
+      activeChannels,
+      totalModels: allModels.length,
+      activeModels,
+      avgLatency,
+    }
+  }, [channels, isSuspended])
+
+  if (!myMerchantLoaded) {
+    return (
+      <div className="flex min-h-72 items-center justify-center">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          正在加载商户资质...
+        </div>
+      </div>
+    )
+  }
+
+  if (!myMerchant || (myMerchant.status !== "approved" && myMerchant.status !== "suspended")) {
+    return (
+      <div className="mx-auto max-w-xl py-10">
+        <div className="rounded-2xl border bg-card p-6 text-center shadow-2xs sm:p-8">
+          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <StoreIcon className="size-5" />
+          </div>
+          <h1 className="mt-4 text-lg font-bold tracking-tight">需先通过商户入驻认证</h1>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+            完成商户入驻申请并由平台审核通过后，即可在此接入上游渠道、读取模型并设置价格倍率。
+          </p>
+          <div className="mt-5">
+            <Link
+              to="/console/merchant/apply"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+            >
+              前往商户入驻
+              <ArrowRightIcon className="size-3.5" />
+            </Link>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function openCreateDialog() {
+    if (isSuspended) {
+      toast.error("商户资格已被封禁，暂无法新增渠道", "操作受限")
+      return
+    }
+    setEditingChannel(null)
+    setAutoDiscover(false)
+    setFormOpen(true)
+  }
+
+  function openEditDialog(channel: MerchantChannel, discover = false) {
+    if (isSuspended) {
+      toast.error("商户资格已被封禁，暂无法编辑渠道与报价", "操作受限")
+      return
+    }
+    setEditingChannel(channel)
+    setAutoDiscover(discover)
+    setFormOpen(true)
+  }
+
+  function handleSaveChannel(saved: MerchantChannel, isEdit: boolean) {
+    setChannels((prev) =>
+      isEdit ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved],
+    )
+    toast.success(
+      isEdit
+        ? `渠道「${saved.name}」及 ${saved.models.length} 个模型报价已更新`
+        : `渠道「${saved.name}」已创建并配置 ${saved.models.length} 个模型报价`,
+      isEdit ? "保存成功" : "渠道已接入",
+    )
+  }
+
+  async function handleProbe(channel: MerchantChannel) {
+    setProbingId(channel.id)
+    try {
+      const next = await probeChannel(channel.id)
+      replaceChannel(next)
+      if (next.last_error) {
+        toast.error(next.last_error, `渠道「${channel.name}」测速失败`)
+      } else {
+        toast.success(`渠道「${channel.name}」连通正常，延迟 ${next.last_latency_ms ?? "—"} ms`, "测速完成")
+      }
+    } catch (error) {
+      toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败")
+    } finally {
+      setProbingId(null)
+    }
+  }
+
+  function handleSyncModels(channel: MerchantChannel) {
+    openEditDialog(channel, true)
+  }
+
+  async function handleToggleChannelStatus(channel: MerchantChannel) {
+    if (isSuspended) {
+      toast.error("商户资格已被封禁，暂无法启用渠道", "操作受限")
+      return
+    }
+    const nextStatus = channel.status === "disabled" ? "active" : "disabled"
+    setBusyKey(`channel:${channel.id}`)
+    try {
+      replaceChannel(await setChannelStatus(channel.id, nextStatus))
+      toast.success(
+        nextStatus === "active"
+          ? `渠道「${channel.name}」已启用，建议测速确认连通性`
+          : `渠道「${channel.name}」已停用，旗下模型暂停参与路由`,
+        "状态已更新",
+      )
+    } catch (error) {
+      toast.error(errorMessage(error), "操作失败")
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  async function handleToggleModelStatus(model: ChannelListing, active: boolean) {
+    if (isSuspended) {
+      toast.error("商户资格已被封禁，无法重新上架模型", "操作受限")
+      return
+    }
+    setBusyKey(`listing:${model.id}`)
+    try {
+      replaceListing(await updateListing(model.id, { status: active ? "active" : "paused" }))
+      toast.success(active ? "模型报价已上架在售" : "模型报价已暂停路由", "状态已更新")
+    } catch (error) {
+      toast.error(errorMessage(error), "操作失败")
+    } finally {
+      setBusyKey(null)
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return
+    const target = deleteTarget
+    try {
+      if (target.kind === "channel") {
+        await deleteChannel(target.channel.id)
+        setChannels((prev) => prev.filter((c) => c.id !== target.channel.id))
+        toast.success(`已删除上游渠道「${target.channel.name}」`, "删除成功")
+      } else {
+        await deleteListing(target.modelId)
+        setChannels((prev) =>
+          prev.map((ch) =>
+            ch.id !== target.channelId
+              ? ch
+              : { ...ch, models: ch.models.filter((m) => m.id !== target.modelId) },
+          ),
+        )
+        toast.success(`已从「${target.channelName}」移除模型 ${target.baseModelId}`, "移除成功")
+      }
+    } catch (error) {
+      toast.error(errorMessage(error), "删除失败")
+    } finally {
+      setDeleteTarget(null)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* 标题与主操作 */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold tracking-tight">渠道与报价</h1>
+            {myMerchant.slug && (
+              <Badge variant="outline" className="font-mono">
+                前缀 {myMerchant.slug}/
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            接入上游渠道后自动读取可用模型，直接在渠道下勾选模型并设置 0.001x ~ 5.00x 价格倍率即可参与网关路由。
+          </p>
+        </div>
+
+        <Button onClick={openCreateDialog} disabled={isSuspended}>
+          <PlusIcon />
+          接入渠道与报价
+        </Button>
+      </div>
+
+      {/* 封禁提示 / 原型预览提示 */}
+      {isSuspended ? (
+        <div className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/8 p-4 text-xs">
+          <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+          <div>
+            <div className="font-semibold text-destructive">商户资格已被平台封禁</div>
+            <p className="mt-0.5 text-muted-foreground">
+              {myMerchant.reject_reason ?? "当前商户所有在售模型已强制下架，渠道与报价暂处于只读状态。"}
+            </p>
+          </div>
+        </div>
+      ) : loadError ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-xs text-destructive">
+          <span>{loadError}</span>
+          <Button size="xs" variant="outline" onClick={handleReload}>
+            <RefreshCwIcon />
+            重新加载
+          </Button>
+        </div>
+      ) : null}
+
+      {/* 顶部概览卡片 */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>已接入渠道</span>
+            <NetworkIcon className="size-3.5" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+            {stats.totalChannels}
+          </div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground">
+            其中 {stats.activeChannels} 条健康在线
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>在售模型报价</span>
+            <ActivityIcon className="size-3.5" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+            {stats.activeModels}
+          </div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground">
+            共配置 {stats.totalModels} 个模型映射
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>平台抽成 / 商户实得</span>
+            <StoreIcon className="size-3.5" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+            {formatPercentFromBps(10_000 - platformFeeBps)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground">
+            平台抽成 {formatPercentFromBps(platformFeeBps)}（{platformFeeBps} bps）
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>平均探测延迟</span>
+            <GaugeIcon className="size-3.5" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
+            {stats.avgLatency !== null ? `${stats.avgLatency} ms` : "—"}
+          </div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground">
+            支持一键连通性测速
+          </div>
+        </div>
+      </div>
+
+      {/* 搜索与筛选 */}
+      <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-sm">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="搜索渠道名、接口地址或模型 ID..."
+            className="h-9 pl-8 text-xs"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ["all", "全部协议"],
+                ["openai", "OpenAI"],
+                ["anthropic", "Anthropic"],
+                ["gemini", "Gemini"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setProtocolFilter(key)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                  protocolFilter === key
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <span className="hidden h-4 w-px bg-border sm:inline-block" />
+
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ["all", "全部状态"],
+                ["active", "在线"],
+                ["disabled", "已停用"],
+                ["unhealthy", "异常"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setStatusFilter(key)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                  statusFilter === key
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "bg-background text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 渠道 + 模型倍率卡片列表 */}
+      {loading && channels.length === 0 ? (
+        <div className="flex min-h-40 items-center justify-center rounded-2xl border bg-card">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" />
+            正在加载渠道与报价...
+          </div>
+        </div>
+      ) : filteredChannels.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
+          <NetworkIcon className="mx-auto size-7 text-muted-foreground/60" />
+          <div className="mt-3 text-sm font-semibold">
+            {channels.length === 0 ? "还没有接入任何上游渠道" : "没有匹配当前筛选条件的渠道"}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {channels.length === 0
+              ? "点击右上方「接入渠道与报价」，填好接口地址与 API Key 即可读取模型并设置倍率。"
+              : "尝试清空搜索关键词或切换协议/状态筛选。"}
+          </p>
+          {channels.length === 0 && !isSuspended && (
+            <Button className="mt-4" onClick={openCreateDialog}>
+              <PlusIcon />
+              接入第一条渠道
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filteredChannels.map((channel) => {
+            const statusMeta = CHANNEL_STATUS_META[channel.status]
+            const protocolMeta = PROTOCOL_META[channel.protocol]
+            const activeCount = channel.models.filter(
+              (m) => m.status === "active" && !isSuspended,
+            ).length
+
+            return (
+              <div
+                key={channel.id}
+                className="overflow-hidden rounded-2xl border bg-card shadow-2xs"
+              >
+                {/* 渠道头部 */}
+                <div className="flex flex-col gap-3 border-b bg-muted/20 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ProviderIcon
+                        provider={channel.tier_vendor ?? channel.protocol}
+                        className="size-4.5"
+                      />
+                      <span className="font-mono text-sm font-bold text-foreground">
+                        {channel.name}
+                      </span>
+                      {channel.tier_vendor && (
+                        <Badge variant="secondary" className="text-[11px]">
+                          {channel.tier_vendor}
+                        </Badge>
+                      )}
+                      {!channel.tier_id && (
+                        <Badge variant="warning" className="text-[11px]">
+                          未分类，请编辑选择渠道类型
+                        </Badge>
+                      )}
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {protocolMeta.label}
+                      </Badge>
+                      <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                      <span className="text-[11px] text-muted-foreground">
+                        {activeCount}/{channel.models.length} 个模型在售
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                      <span className="truncate">{channel.base_url}</span>
+                      <span>Key: {channel.api_key_hint}</span>
+                      <span>
+                        {channel.rpm_limit ? `上限 ${channel.rpm_limit.toLocaleString("en-US")} RPM` : "不限 RPM"}
+                      </span>
+                      <span>
+                        延迟 {channel.last_latency_ms !== null ? `${channel.last_latency_ms} ms` : "—"} ·{" "}
+                        {formatCheckedAt(channel.last_checked_at_ms)}
+                      </span>
+                    </div>
+
+                    {channel.status === "unhealthy" && channel.last_error && (
+                      <div className="flex items-center gap-1.5 text-[11px] text-destructive">
+                        <AlertTriangleIcon className="size-3.5 shrink-0" />
+                        <span>{channel.last_error}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isSuspended}
+                      onClick={() => handleSyncModels(channel)}
+                    >
+                      <RefreshCwIcon />
+                      读取模型
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={probingId === channel.id || isSuspended}
+                      onClick={() => void handleProbe(channel)}
+                    >
+                      {probingId === channel.id ? (
+                        <Loader2Icon className="animate-spin" />
+                      ) : (
+                        <GaugeIcon />
+                      )}
+                      测速
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isSuspended || busyKey === `channel:${channel.id}`}
+                      onClick={() => void handleToggleChannelStatus(channel)}
+                    >
+                      <PowerIcon />
+                      {channel.status === "disabled" ? "启用" : "停用"}
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isSuspended}
+                      onClick={() => openEditDialog(channel)}
+                    >
+                      <PencilIcon />
+                      编辑
+                    </Button>
+
+                    <Button
+                      size="xs"
+                      variant="destructive"
+                      disabled={isSuspended}
+                      onClick={() => setDeleteTarget({ kind: "channel", channel })}
+                    >
+                      <Trash2Icon />
+                      删除
+                    </Button>
+                  </div>
+                </div>
+
+                {/* 渠道下挂的模型与倍率列表 */}
+                {channel.models.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center gap-2 px-5 py-6 text-center text-xs text-muted-foreground">
+                    <span>该渠道尚未配置任何模型报价</span>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={isSuspended}
+                      onClick={() => openEditDialog(channel)}
+                    >
+                      <PlusIcon />
+                      去选择模型并设置倍率
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b bg-muted/30 text-muted-foreground">
+                          <th className="px-5 py-2.5 font-medium">标准模型 / 上游映射</th>
+                          <th className="px-4 py-2.5 font-medium">用户倍率 / 商户实得</th>
+                          <th className="px-4 py-2.5 font-medium">折算用户价 / 预计实得 (1M)</th>
+                          <th className="px-4 py-2.5 font-medium">限流</th>
+                          <th className="px-4 py-2.5 font-medium">上架状态</th>
+                          <th className="px-5 py-2.5 text-right font-medium">操作</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {channel.models.map((model) => {
+                          const rowBusy = busyKey === `listing:${model.id}`
+
+                          const effectiveStatus = isSuspended ? "banned" : model.status
+                          const inCalc = computeEffectiveAndNetMicros(
+                            model.input_price_micros,
+                            model.multiplier_bps,
+                            platformFeeBps,
+                          )
+                          const outCalc = computeEffectiveAndNetMicros(
+                            model.output_price_micros,
+                            model.multiplier_bps,
+                            platformFeeBps,
+                          )
+
+                          return (
+                            <tr
+                              key={model.id}
+                              className={cn(
+                                "transition-colors hover:bg-muted/25",
+                                effectiveStatus !== "active" && "opacity-75",
+                              )}
+                            >
+                              <td className="px-5 py-3">
+                                <div className="flex items-center gap-2">
+                                  <ProviderIcon
+                                    provider={model.base_model_vendor || channel.protocol}
+                                    className="size-4"
+                                  />
+                                  <div>
+                                    <div className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
+                                      {model.base_model_id}
+                                      {!model.base_model_active && (
+                                        <Badge variant="secondary" className="text-[10px]">
+                                          平台已停用
+                                        </Badge>
+                                      )}
+                                    </div>
+                                    <div className="font-mono text-[11px] text-muted-foreground">
+                                      → {model.upstream_model}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3">
+                                <div className="inline-flex items-center rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs font-semibold text-foreground">
+                                  {formatMultiplierFromBps(model.multiplier_bps)}
+                                </div>
+                                <div className="mt-1 font-mono text-[10px] text-success">
+                                  实得 {formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps))}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3 font-mono text-[11px]">
+                                <div>
+                                  <div className="text-muted-foreground">
+                                    用户 {formatUnitPrice(inCalc.userPriceMicros)} /{" "}
+                                    {formatUnitPrice(outCalc.userPriceMicros)}
+                                  </div>
+                                  <div className="font-medium text-success">
+                                    实得 {formatUnitPrice(inCalc.netEarningMicros)} /{" "}
+                                    {formatUnitPrice(outCalc.netEarningMicros)}
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3 font-mono text-[11px]">
+                                <div className="text-muted-foreground">
+                                  {model.rpm_limit
+                                    ? `${model.rpm_limit.toLocaleString("en-US")} RPM`
+                                    : "跟随渠道"}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-2">
+                                  <Switch
+                                    checked={effectiveStatus === "active"}
+                                    disabled={isSuspended || model.status === "banned" || rowBusy}
+                                    onCheckedChange={(checked) =>
+                                      void handleToggleModelStatus(model, checked)
+                                    }
+                                    aria-label={`切换 ${model.base_model_id} 上架状态`}
+                                  />
+                                  {effectiveStatus === "active" && (
+                                    <Badge variant="success">在售</Badge>
+                                  )}
+                                  {effectiveStatus === "paused" && (
+                                    <Badge variant="secondary">已暂停</Badge>
+                                  )}
+                                  {effectiveStatus === "banned" && (
+                                    <Badge variant="destructive">平台下架</Badge>
+                                  )}
+                                </div>
+                                {model.status === "banned" && model.ban_reason && (
+                                  <div className="mt-1 max-w-56 text-[11px] text-destructive">
+                                    下架原因：{model.ban_reason}
+                                  </div>
+                                )}
+                              </td>
+
+                              <td className="px-5 py-3 text-right">
+                                <Button
+                                  size="icon-xs"
+                                  variant="ghost"
+                                  disabled={isSuspended || model.status === "banned"}
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      kind: "model",
+                                      channelId: channel.id,
+                                      channelName: channel.name,
+                                      modelId: model.id,
+                                      baseModelId: model.base_model_id,
+                                    })
+                                  }
+                                  aria-label={`移除 ${model.base_model_id}`}
+                                >
+                                  <Trash2Icon className="text-muted-foreground" />
+                                </Button>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* 统一的添加 / 编辑渠道与模型倍率弹窗 */}
+      <ChannelFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editingChannel={editingChannel}
+        autoDiscover={autoDiscover}
+        baseModels={baseModels}
+        platformFeeBps={platformFeeBps}
+        onSaved={handleSaveChannel}
+      />
+
+      {/* 删除确认弹窗 */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null)
+        }}
+        title={
+          deleteTarget?.kind === "channel" ? "确认删除上游渠道" : "确认移除该模型报价"
+        }
+        description={
+          deleteTarget?.kind === "channel"
+            ? `删除渠道「${deleteTarget.channel.name}」后，该渠道下所有在售模型（共 ${deleteTarget.channel.models.length} 个）都会同步下线。`
+            : deleteTarget?.kind === "model"
+              ? `确认从渠道「${deleteTarget.channelName}」移除模型 ${deleteTarget.baseModelId} 吗？`
+              : ""
+        }
+        confirmLabel="确认删除"
+        tone="destructive"
+        onConfirm={() => void handleConfirmDelete()}
+      />
+    </div>
+  )
+}

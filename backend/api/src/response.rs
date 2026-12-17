@@ -66,6 +66,35 @@ pub enum ApiError {
     TimePriceInvalid,
     TimePriceOverlap,
     TimePriceTimezoneMismatch,
+    MerchantNotFound,
+    MerchantInvalid,
+    MerchantSlugInvalid,
+    MerchantSlugTaken,
+    MerchantFeeInvalid,
+    MerchantReasonInvalid,
+    MerchantStatusConflict,
+    MerchantAlreadyActive,
+    PlatformSettingsInvalid,
+    MerchantNotApproved,
+    MerchantReadOnly,
+    ChannelNotFound,
+    ChannelInvalid,
+    ChannelUrlInvalid,
+    ChannelKeyRequired,
+    ChannelTierExists,
+    ChannelTierNotFound,
+    ChannelTierInvalid,
+    ChannelTierInUse,
+    ChannelTierUnavailable,
+    ChannelUpstreamAuthFailed,
+    ChannelUpstreamUnreachable,
+    ChannelUpstreamFailed,
+    ListingNotFound,
+    ListingInvalid,
+    ListingModelUnavailable,
+    ListingModelTaken,
+    ListingBanned,
+    ListingNotBanned,
     BadRequest,
     Unauthorized,
     Forbidden,
@@ -96,6 +125,35 @@ impl ApiError {
             Self::TimePriceInvalid => 32002,
             Self::TimePriceOverlap => 32003,
             Self::TimePriceTimezoneMismatch => 32004,
+            Self::MerchantNotFound => 33001,
+            Self::MerchantInvalid => 33002,
+            Self::MerchantSlugInvalid => 33003,
+            Self::MerchantSlugTaken => 33004,
+            Self::MerchantFeeInvalid => 33005,
+            Self::MerchantReasonInvalid => 33006,
+            Self::MerchantStatusConflict => 33007,
+            Self::MerchantAlreadyActive => 33008,
+            Self::PlatformSettingsInvalid => 34001,
+            Self::MerchantNotApproved => 35001,
+            Self::MerchantReadOnly => 35002,
+            Self::ChannelNotFound => 35101,
+            Self::ChannelInvalid => 35102,
+            Self::ChannelUrlInvalid => 35103,
+            Self::ChannelKeyRequired => 35104,
+            Self::ChannelTierExists => 37001,
+            Self::ChannelTierNotFound => 37002,
+            Self::ChannelTierInvalid => 37003,
+            Self::ChannelTierInUse => 37004,
+            Self::ChannelTierUnavailable => 37005,
+            Self::ChannelUpstreamAuthFailed => 35106,
+            Self::ChannelUpstreamUnreachable => 35107,
+            Self::ChannelUpstreamFailed => 35108,
+            Self::ListingNotFound => 36001,
+            Self::ListingInvalid => 36002,
+            Self::ListingModelUnavailable => 36003,
+            Self::ListingModelTaken => 36004,
+            Self::ListingBanned => 36005,
+            Self::ListingNotBanned => 36006,
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
             Self::Forbidden => 40300,
@@ -113,9 +171,27 @@ impl ApiError {
             | Self::ModelInvalid
             | Self::ModelTagNotFound
             | Self::TimePriceInvalid
+            | Self::MerchantInvalid
+            | Self::MerchantSlugInvalid
+            | Self::MerchantFeeInvalid
+            | Self::MerchantReasonInvalid
+            | Self::PlatformSettingsInvalid
+            | Self::ChannelInvalid
+            | Self::ChannelTierInvalid
+            | Self::ChannelTierUnavailable
+            | Self::ChannelUrlInvalid
+            | Self::ChannelKeyRequired
+            | Self::ListingInvalid
+            | Self::ListingModelUnavailable
             | Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::AccountDisabled | Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::AccountDisabled
+            | Self::Forbidden
+            | Self::MerchantNotApproved
+            | Self::MerchantReadOnly => StatusCode::FORBIDDEN,
+            Self::ChannelUpstreamAuthFailed
+            | Self::ChannelUpstreamUnreachable
+            | Self::ChannelUpstreamFailed => StatusCode::BAD_GATEWAY,
             Self::CatalogSyncRunning => StatusCode::CONFLICT,
             Self::CatalogSyncFailed => StatusCode::INTERNAL_SERVER_ERROR,
             Self::EmailTaken
@@ -123,10 +199,23 @@ impl ApiError {
             | Self::ModelExists
             | Self::ModelHasListings
             | Self::TimePriceOverlap
-            | Self::TimePriceTimezoneMismatch => StatusCode::CONFLICT,
-            Self::NotFound | Self::TagNotFound | Self::ModelNotFound | Self::TimePriceNotFound => {
-                StatusCode::NOT_FOUND
-            }
+            | Self::TimePriceTimezoneMismatch
+            | Self::MerchantSlugTaken
+            | Self::MerchantStatusConflict
+            | Self::MerchantAlreadyActive
+            | Self::ChannelTierExists
+            | Self::ChannelTierInUse
+            | Self::ListingModelTaken
+            | Self::ListingBanned
+            | Self::ListingNotBanned => StatusCode::CONFLICT,
+            Self::NotFound
+            | Self::TagNotFound
+            | Self::ModelNotFound
+            | Self::TimePriceNotFound
+            | Self::MerchantNotFound
+            | Self::ChannelNotFound
+            | Self::ChannelTierNotFound
+            | Self::ListingNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -160,6 +249,47 @@ impl ApiError {
             }
             Self::TimePriceOverlap => "与该模型已启用的其他时段重叠，请调整时间或先停用冲突时段",
             Self::TimePriceTimezoneMismatch => "同一模型的启用时段必须使用相同时区",
+            Self::MerchantNotFound => "商户不存在或已被删除",
+            Self::MerchantInvalid => {
+                "入驻申请参数不合法：商户名称 2-40 字，简介 10-1000 字，联系邮箱需有效"
+            }
+            Self::MerchantSlugInvalid => {
+                "调用前缀需为 3-32 位字母、数字或连字符（如 S001），且首尾不能为连字符"
+            }
+            Self::MerchantSlugTaken => "该调用前缀已被其他商户占用",
+            Self::MerchantFeeInvalid => "平台抽成需在 0-10000 bps（0%-100%）之间",
+            Self::MerchantReasonInvalid => "原因不能为空且不超过 200 字",
+            Self::MerchantStatusConflict => "商户当前状态不允许该操作，请刷新后重试",
+            Self::MerchantAlreadyActive => "商户已开通或已封禁，无法重新提交入驻申请",
+            Self::PlatformSettingsInvalid => "平台抽成需在 0-10000 bps（0%-100%）之间",
+            Self::MerchantNotApproved => "商户尚未通过入驻审核，暂不能配置渠道",
+            Self::MerchantReadOnly => "商户已被封禁，渠道与报价仅可查看",
+            Self::ChannelNotFound => "渠道不存在或已被删除",
+            Self::ChannelInvalid => {
+                "渠道参数不合法：协议为 OpenAI / Anthropic / Gemini，RPM 上限 1-1000000"
+            }
+            Self::ChannelUrlInvalid => {
+                "接口地址需为 https 公网地址，不能包含账号密码、查询参数，且不能指向内网或本机"
+            }
+            Self::ChannelKeyRequired => "请填写有效的上游 API Key（8-512 个字符，不含空白）",
+            Self::ChannelTierExists => "该厂商下已存在同名渠道类型",
+            Self::ChannelTierNotFound => "渠道类型不存在或已被删除",
+            Self::ChannelTierInvalid => {
+                "渠道类型参数不合法：模型厂商和标识需为 1-32 字，说明不超过 200 字，排序值 0-99999"
+            }
+            Self::ChannelTierInUse => "该渠道类型已被商户渠道使用，无法删除，可改为停用",
+            Self::ChannelTierUnavailable => "请选择有效的渠道类型（所选类型不存在或已停用）",
+            Self::ChannelUpstreamAuthFailed => "上游鉴权失败，请检查 API Key 是否正确或已过期",
+            Self::ChannelUpstreamUnreachable => "无法连接上游接口，请检查接口地址或稍后重试",
+            Self::ChannelUpstreamFailed => "上游返回异常，未能读取模型列表",
+            Self::ListingNotFound => "模型报价不存在或已被删除",
+            Self::ListingInvalid => {
+                "模型报价参数不合法：倍率 0.001x-5.00x，上游模型名 1-128 字且不含空白，同一渠道不能重复上架同一模型"
+            }
+            Self::ListingModelUnavailable => "所选标准模型不存在或已停用，请刷新后重试",
+            Self::ListingModelTaken => "该渠道已上架此模型",
+            Self::ListingBanned => "该报价已被平台下架，无法修改",
+            Self::ListingNotBanned => "该报价未被平台下架，无需解除",
             Self::NotFound => "接口不存在",
             Self::TooManyRequests => "请求较多，请稍后重试",
             Self::Internal => "服务器繁忙，请稍后重试",

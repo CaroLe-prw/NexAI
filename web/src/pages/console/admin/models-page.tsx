@@ -51,6 +51,7 @@ import {
   type ModelTimePrice,
   type TagCategory,
 } from "./admin-mock-context"
+import { CatalogBatchImportDialog } from "./catalog-batch-import-dialog"
 import { ModelFormDialog } from "./model-form-dialog"
 
 type PageTab = "models" | "time-prices" | "tags"
@@ -166,6 +167,7 @@ export function AdminModelsPage() {
     baseModelsLoading,
     baseModelsError,
     refreshBaseModels,
+    refreshListings,
     createBaseModel,
     updateBaseModel,
     setBaseModelActive,
@@ -192,6 +194,7 @@ export function AdminModelsPage() {
 
   // 标准模型编辑弹窗
   const [modelDialogOpen, setModelDialogOpen] = useState(false)
+  const [batchImportOpen, setBatchImportOpen] = useState(false)
   const [editingModel, setEditingModel] = useState<BaseModel | null>(null)
   const [deletingModel, setDeletingModel] = useState<BaseModel | null>(null)
   const [pendingModelIds, setPendingModelIds] = useState<Set<string>>(() => new Set())
@@ -230,8 +233,9 @@ export function AdminModelsPage() {
     void refreshTags(controller.signal)
     void refreshBaseModels(controller.signal)
     void refreshTimePrices(controller.signal)
+    void refreshListings(controller.signal)
     return () => controller.abort()
-  }, [refreshTags, refreshBaseModels, refreshTimePrices])
+  }, [refreshTags, refreshBaseModels, refreshTimePrices, refreshListings])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -674,16 +678,22 @@ export function AdminModelsPage() {
 
         <div>
           {tab === "models" && (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingModel(null)
-                setModelDialogOpen(true)
-              }}
-            >
-              <PlusIcon data-icon="inline-start" />
-              新增标准模型
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setBatchImportOpen(true)}>
+                <DatabaseZapIcon data-icon="inline-start" />
+                从价格库批量导入
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingModel(null)
+                  setModelDialogOpen(true)
+                }}
+              >
+                <PlusIcon data-icon="inline-start" />
+                新增标准模型
+              </Button>
+            </div>
           )}
           {tab === "time-prices" && (
             <Button
@@ -1393,6 +1403,14 @@ export function AdminModelsPage() {
         existingIds={baseModels.map((m) => m.id)}
         tags={tags}
         onSave={handleSaveModel}
+      />
+
+      <CatalogBatchImportDialog
+        open={batchImportOpen}
+        onOpenChange={setBatchImportOpen}
+        existingIds={baseModels.map((m) => m.id)}
+        availableTagIds={tags.map((t) => t.id)}
+        onImported={() => void refreshBaseModels()}
       />
 
       {/* 新增/编辑分时定价弹窗 */}

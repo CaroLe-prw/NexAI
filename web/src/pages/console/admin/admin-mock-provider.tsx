@@ -11,6 +11,26 @@ import {
   type BaseModelInput,
 } from "@/lib/base-models"
 import {
+  approveMerchant as approveMerchantRequest,
+  getMyMerchantApplication,
+  listMerchants,
+  rejectMerchant as rejectMerchantRequest,
+  setMerchantSuspended as setMerchantSuspendedRequest,
+  submitMerchantApplication as submitMerchantApplicationRequest,
+  updateMerchantFee as updateMerchantFeeRequest,
+} from "@/lib/merchants"
+import {
+  getPlatformSettings,
+  updatePlatformSettings,
+  type PlatformSettings,
+} from "@/lib/platform-settings"
+import {
+  listAdminChannels,
+  listAdminListings,
+  probeAdminChannel,
+  setAdminListingBan,
+} from "@/lib/supervision"
+import {
   createTag as createTagRequest,
   deleteTag as deleteTagRequest,
   listTags,
@@ -28,19 +48,22 @@ import {
 
 import {
   AdminMockContext,
-  INITIAL_CHANNELS,
-  INITIAL_LISTINGS,
-  INITIAL_MERCHANTS,
   PENDING_WITHDRAWALS,
   type BaseModel,
+  type ChannelRecord,
+  type ListingRecord,
+  type MerchantApplicationInput,
+  type MerchantRecord,
   type ModelTag,
   type ModelTimePrice,
 } from "./admin-mock-context"
 
-function nowTimestamp(): string {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+function sortMerchants(list: MerchantRecord[]): MerchantRecord[] {
+  return [...list].sort(
+    (a, b) =>
+      Number(b.status === "pending") - Number(a.status === "pending") ||
+      b.created_at_ms - a.created_at_ms,
+  )
 }
 
 function toModelTag({ id, name, category, sort_order }: ModelTag): ModelTag {
@@ -61,7 +84,6 @@ function sortTags(list: ModelTag[]): ModelTag[] {
 }
 
 export function AdminMockProvider({ children }: { children: ReactNode }) {
-  const [previewAsAdmin, setPreviewAsAdmin] = useState<boolean>(() => import.meta.env.DEV)
   const [baseModels, setBaseModels] = useState<BaseModel[]>([])
   const [baseModelsLoading, setBaseModelsLoading] = useState(false)
   const [baseModelsError, setBaseModelsError] = useState<string | null>(null)
@@ -71,9 +93,46 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
   const [timePrices, setTimePrices] = useState<ModelTimePrice[]>([])
   const [timePricesLoading, setTimePricesLoading] = useState(false)
   const [timePricesError, setTimePricesError] = useState<string | null>(null)
-  const [merchants, setMerchants] = useState(INITIAL_MERCHANTS)
-  const [channels, setChannels] = useState(INITIAL_CHANNELS)
-  const [listings, setListings] = useState(INITIAL_LISTINGS)
+  const [merchants, setMerchants] = useState<MerchantRecord[]>([])
+  const [merchantsLoading, setMerchantsLoading] = useState(false)
+  const [merchantsError, setMerchantsError] = useState<string | null>(null)
+  const [myMerchant, setMyMerchant] = useState<MerchantRecord | null>(null)
+  const [myMerchantLoaded, setMyMerchantLoaded] = useState(false)
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null)
+  const [channels, setChannels] = useState<ChannelRecord[]>([])
+  const [channelsLoading, setChannelsLoading] = useState(false)
+  const [channelsError, setChannelsError] = useState<string | null>(null)
+  const [listings, setListings] = useState<ListingRecord[]>([])
+  const [listingsLoading, setListingsLoading] = useState(false)
+  const [listingsError, setListingsError] = useState<string | null>(null)
+
+  const refreshChannels = useCallback(async (signal?: AbortSignal) => {
+    setChannelsLoading(true)
+    try {
+      const { items } = await listAdminChannels(signal)
+      setChannels(items)
+      setChannelsError(null)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setChannelsError(errorMessage(error, "上游渠道加载失败"))
+    } finally {
+      if (!signal?.aborted) setChannelsLoading(false)
+    }
+  }, [])
+
+  const refreshListings = useCallback(async (signal?: AbortSignal) => {
+    setListingsLoading(true)
+    try {
+      const { items } = await listAdminListings(signal)
+      setListings(items)
+      setListingsError(null)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setListingsError(errorMessage(error, "在售报价加载失败"))
+    } finally {
+      if (!signal?.aborted) setListingsLoading(false)
+    }
+  }, [])
 
   const refreshBaseModels = useCallback(async (signal?: AbortSignal) => {
     setBaseModelsLoading(true)
@@ -210,93 +269,146 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
-  const approveMerchant = useCallback((id: string, feeBps: number) => {
-    setMerchants((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: "approved",
-              fee_bps: feeBps,
-              reject_reason: null,
-              reviewed_at: nowTimestamp(),
-            }
-          : m,
-      ),
-    )
-  }, [])
-
-  const rejectMerchant = useCallback((id: string, reason: string) => {
-    setMerchants((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: "rejected",
-              reject_reason: reason,
-              reviewed_at: nowTimestamp(),
-            }
-          : m,
-      ),
-    )
-  }, [])
-
-  const updateMerchantFee = useCallback((id: string, feeBps: number) => {
-    setMerchants((prev) => prev.map((m) => (m.id === id ? { ...m, fee_bps: feeBps } : m)))
-  }, [])
-
-  const setMerchantSuspended = useCallback((id: string, suspended: boolean, reason?: string) => {
-    setMerchants((prev) =>
-      prev.map((m) =>
-        m.id === id
-          ? {
-              ...m,
-              status: suspended ? "suspended" : "approved",
-              reject_reason: suspended ? (reason ?? m.reject_reason) : null,
-              reviewed_at: nowTimestamp(),
-            }
-          : m,
-      ),
-    )
-    if (suspended) {
-      setListings((prev) =>
-        prev.map((l) => (l.merchant_id === id && l.status === "active" ? { ...l, status: "banned" } : l)),
-      )
+  const refreshMerchants = useCallback(async (signal?: AbortSignal) => {
+    setMerchantsLoading(true)
+    try {
+      const { items } = await listMerchants(signal)
+      setMerchants(sortMerchants(items))
+      setMerchantsError(null)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setMerchantsError(errorMessage(error, "商户列表加载失败"))
+    } finally {
+      if (!signal?.aborted) setMerchantsLoading(false)
     }
   }, [])
 
-  const setListingBanned = useCallback((id: string, banned: boolean) => {
-    setListings((prev) =>
-      prev.map((l) => (l.id === id ? { ...l, status: banned ? "banned" : "paused" } : l)),
-    )
+  const refreshMyMerchant = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setMyMerchant(await getMyMerchantApplication(signal))
+      setMyMerchantLoaded(true)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setMyMerchant(null)
+      setMyMerchantLoaded(true)
+    }
   }, [])
 
-  const probeChannel = useCallback((id: string) => {
-    setChannels((prev) =>
-      prev.map((ch) => {
-        if (ch.id !== id) return ch
-        const recovered = ch.status === "unhealthy"
-        return {
-          ...ch,
-          status: recovered ? "active" : ch.status,
-          last_latency_ms: recovered ? 295 : Math.max(110, (ch.last_latency_ms ?? 240) - 18),
-          last_checked_at: "刚刚",
-          last_error: recovered ? undefined : ch.last_error,
-        }
-      }),
+  const refreshPlatformSettings = useCallback(async (signal?: AbortSignal) => {
+    try {
+      setPlatformSettings(await getPlatformSettings(signal))
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setPlatformSettings(null)
+    }
+  }, [])
+
+  const updateDefaultMerchantFee = useCallback(async (feeBps: number) => {
+    const saved = await updatePlatformSettings(feeBps)
+    setPlatformSettings({
+      default_merchant_fee_bps: saved.default_merchant_fee_bps,
+      updated_at_ms: saved.updated_at_ms,
+    })
+    setMerchants((prev) => prev.map((m) => ({ ...m, fee_bps: saved.default_merchant_fee_bps })))
+    setMyMerchant((prev) => (prev ? { ...prev, fee_bps: saved.default_merchant_fee_bps } : prev))
+    return saved
+  }, [])
+
+  const replaceMerchant = useCallback((saved: MerchantRecord) => {
+    setMerchants((prev) => sortMerchants([...prev.filter((m) => m.id !== saved.id), saved]))
+    setMyMerchant((prev) => (prev?.id === saved.id ? saved : prev))
+  }, [])
+
+  const approveMerchant = useCallback(
+    async (id: string, slug: string, feeBps: number) => {
+      const saved = await approveMerchantRequest(id, slug.trim(), feeBps)
+      replaceMerchant(saved)
+      return saved
+    },
+    [replaceMerchant],
+  )
+
+  const rejectMerchant = useCallback(
+    async (id: string, reason: string) => {
+      const saved = await rejectMerchantRequest(id, reason.trim())
+      replaceMerchant(saved)
+      return saved
+    },
+    [replaceMerchant],
+  )
+
+  const updateMerchantFee = useCallback(
+    async (id: string, feeBps: number) => {
+      const saved = await updateMerchantFeeRequest(id, feeBps)
+      replaceMerchant(saved)
+      return saved
+    },
+    [replaceMerchant],
+  )
+
+  const setMerchantSuspended = useCallback(
+    async (id: string, suspended: boolean, reason?: string) => {
+      const saved = await setMerchantSuspendedRequest(id, suspended, reason)
+      replaceMerchant(saved)
+      void refreshListings()
+      return saved
+    },
+    [replaceMerchant, refreshListings],
+  )
+
+  const submitMerchantApplication = useCallback(
+    async (input: MerchantApplicationInput) => {
+      const saved = await submitMerchantApplicationRequest({
+        name: input.name.trim(),
+        description: input.description.trim(),
+        contact_email: input.contact_email.trim(),
+      })
+      replaceMerchant(saved)
+      setMyMerchant(saved)
+      setMyMerchantLoaded(true)
+      return saved
+    },
+    [replaceMerchant],
+  )
+
+  const setListingBanned = useCallback(async (id: string, banned: boolean, reason?: string) => {
+    const saved = await setAdminListingBan(id, banned, reason)
+    setListings((prev) => prev.map((l) => (l.id === id ? saved : l)))
+    return saved
+  }, [])
+
+  const probeChannel = useCallback(async (id: string) => {
+    const saved = await probeAdminChannel(id)
+    setChannels((prev) => prev.map((ch) => (ch.id === id ? saved : ch)))
+    setListings((prev) =>
+      prev.map((l) => (l.channel_id === id ? { ...l, channel_status: saved.status } : l)),
     )
+    return saved
   }, [])
 
   const value = useMemo(
     () => ({
-      previewAsAdmin,
-      setPreviewAsAdmin,
       baseModels,
       tags,
       timePrices,
       merchants,
+      merchantsLoading,
+      merchantsError,
+      refreshMerchants,
+      myMerchant,
+      myMerchantLoaded,
+      refreshMyMerchant,
+      platformSettings,
+      refreshPlatformSettings,
+      updateDefaultMerchantFee,
       channels,
+      channelsLoading,
+      channelsError,
+      refreshChannels,
       listings,
+      listingsLoading,
+      listingsError,
+      refreshListings,
       withdrawals: PENDING_WITHDRAWALS,
       baseModelsLoading,
       baseModelsError,
@@ -322,17 +434,32 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       rejectMerchant,
       updateMerchantFee,
       setMerchantSuspended,
+      submitMerchantApplication,
       setListingBanned,
       probeChannel,
     }),
     [
-      previewAsAdmin,
       baseModels,
       tags,
       timePrices,
       merchants,
+      merchantsLoading,
+      merchantsError,
+      refreshMerchants,
+      myMerchant,
+      myMerchantLoaded,
+      refreshMyMerchant,
+      platformSettings,
+      refreshPlatformSettings,
+      updateDefaultMerchantFee,
       channels,
+      channelsLoading,
+      channelsError,
+      refreshChannels,
       listings,
+      listingsLoading,
+      listingsError,
+      refreshListings,
       baseModelsLoading,
       baseModelsError,
       refreshBaseModels,
@@ -357,6 +484,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       rejectMerchant,
       updateMerchantFee,
       setMerchantSuspended,
+      submitMerchantApplication,
       setListingBanned,
       probeChannel,
     ],

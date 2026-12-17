@@ -1,7 +1,10 @@
 mod auth;
 mod base_models;
 mod catalog;
+mod channel_tiers;
+mod merchants;
 mod response;
+mod settings;
 mod state;
 mod tags;
 mod time_prices;
@@ -18,6 +21,7 @@ use axum::{
 use common::{
     cache,
     config::{DatabaseConfig, RedisConfig},
+    crypto::SecretCipher,
     db,
 };
 use serde_json::{Value, json};
@@ -44,6 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let redis = cache::connect(&RedisConfig::from_env()?).await?;
 
+    let cipher = SecretCipher::from_env()?;
     let catalog_cfg = catalog::CatalogConfig::from_env()?;
     let http = catalog::sync::build_http_client(&catalog_cfg);
 
@@ -52,6 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis,
         http,
         catalog: Arc::new(catalog_cfg),
+        cipher: Arc::new(cipher),
     };
 
     let catalog_scheduler = catalog::sync::spawn_scheduler(state.clone());
@@ -65,6 +71,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protected = Router::new()
         .route("/api/auth/logout", post(auth::login::logout))
         .route("/api/auth/me", get(auth::login::me))
+        .route("/api/platform-settings", get(settings::get))
+        .route(
+            "/api/merchant/application",
+            get(merchants::apply::mine).post(merchants::apply::submit),
+        )
+        .route(
+            "/api/merchant/base-models",
+            get(merchants::channels::base_models),
+        )
+        .route(
+            "/api/merchant/channel-tiers",
+            get(channel_tiers::list_options),
+        )
+        .route(
+            "/api/merchant/channels",
+            get(merchants::channels::list).post(merchants::channels::create),
+        )
+        .route(
+            "/api/merchant/channels/discover",
+            post(merchants::channels::discover),
+        )
+        .route(
+            "/api/merchant/channels/{id}",
+            put(merchants::channels::update).delete(merchants::channels::delete),
+        )
+        .route(
+            "/api/merchant/channels/{id}/status",
+            patch(merchants::channels::set_status),
+        )
+        .route(
+            "/api/merchant/channels/{id}/probe",
+            post(merchants::channels::probe),
+        )
+        .route(
+            "/api/merchant/listings/{id}",
+            patch(merchants::listings::update).delete(merchants::listings::delete),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,
@@ -93,6 +136,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(base_models::list).post(base_models::create),
         )
         .route(
+            "/api/admin/base-models/batch",
+            post(base_models::batch_create),
+        )
+        .route(
             "/api/admin/base-models/{id}",
             put(base_models::update).delete(base_models::delete),
         )
@@ -116,6 +163,56 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/admin/time-prices/{id}/active",
             patch(time_prices::set_active),
+        )
+        .route("/api/admin/platform-settings", put(settings::update))
+        .route("/api/admin/merchants", get(merchants::admin::list))
+        .route(
+            "/api/admin/merchants/next-slug",
+            get(merchants::admin::next_slug),
+        )
+        .route(
+            "/api/admin/merchants/{id}/approve",
+            post(merchants::admin::approve),
+        )
+        .route(
+            "/api/admin/merchants/{id}/reject",
+            post(merchants::admin::reject),
+        )
+        .route(
+            "/api/admin/merchants/{id}/fee",
+            patch(merchants::admin::update_fee),
+        )
+        .route(
+            "/api/admin/merchants/{id}/suspension",
+            patch(merchants::admin::set_suspension),
+        )
+        .route(
+            "/api/admin/channel-tiers",
+            get(channel_tiers::list).post(channel_tiers::create),
+        )
+        .route(
+            "/api/admin/channel-tiers/{id}",
+            put(channel_tiers::update).delete(channel_tiers::delete),
+        )
+        .route(
+            "/api/admin/channel-tiers/{id}/active",
+            patch(channel_tiers::set_active),
+        )
+        .route(
+            "/api/admin/listings",
+            get(merchants::supervision::list_listings),
+        )
+        .route(
+            "/api/admin/listings/{id}/ban",
+            patch(merchants::supervision::set_listing_ban),
+        )
+        .route(
+            "/api/admin/channels",
+            get(merchants::supervision::list_channels),
+        )
+        .route(
+            "/api/admin/channels/{id}/probe",
+            post(merchants::supervision::probe_channel),
         )
         .route_layer(middleware::from_fn(auth::require_admin))
         .route_layer(middleware::from_fn_with_state(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use common::{PgPool, RedisPool};
+use common::{PgPool, RedisPool, crypto::SecretCipher};
 
 use crate::catalog::CatalogConfig;
 
@@ -12,4 +12,5 @@ pub struct AppState {
     pub redis: RedisPool,
     pub http: reqwest::Client,
     pub catalog: Arc<CatalogConfig>,
+    pub cipher: Arc<SecretCipher>,
 }

@@ -16,13 +16,12 @@ import {
   SlidersHorizontalIcon,
   StoreIcon,
   SunIcon,
-  TagIcon,
   UsersIcon,
   WalletIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/brand/logo"
@@ -39,8 +38,8 @@ type NavItem = {
   label: string
   icon: LucideIcon
   end?: boolean
-  badge?: number
-  badgeTone?: "warning" | "destructive" | "secondary"
+  badge?: number | string
+  badgeTone?: "success" | "warning" | "destructive" | "secondary"
 }
 
 const DEVELOPER_ITEMS: NavItem[] = [
@@ -51,8 +50,7 @@ const DEVELOPER_ITEMS: NavItem[] = [
 ]
 
 const MERCHANT_ITEMS: NavItem[] = [
-  { to: "/console/merchant/channels", label: "上游渠道", icon: NetworkIcon },
-  { to: "/console/merchant/listings", label: "上架与倍率", icon: TagIcon },
+  { to: "/console/merchant/channels", label: "渠道与报价", icon: NetworkIcon },
   { to: "/console/merchant/settlements", label: "收益与提现", icon: BanknoteIcon },
 ]
 
@@ -60,18 +58,75 @@ export function ConsoleLayout() {
   const location = useLocation()
   const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
-  const { user, status, openAuthDialog, logout } = useAuth()
+  const { user, logout } = useAuth()
   const { toast } = useToast()
-  const { merchants, channels, withdrawals, previewAsAdmin, setPreviewAsAdmin } = useAdminMock()
+  const {
+    merchants,
+    refreshMerchants,
+    myMerchant,
+    refreshMyMerchant,
+    channels,
+    withdrawals,
+  } = useAdminMock()
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const isDark = theme === "dark"
   const isRealAdmin = user?.role === "admin"
-  const isEffectiveAdmin = isRealAdmin || (import.meta.env.DEV && previewAsAdmin)
+  const userId = user?.id
+
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    void refreshMyMerchant(controller.signal)
+    return () => controller.abort()
+  }, [userId, refreshMyMerchant])
+
+  useEffect(() => {
+    if (!isRealAdmin) return
+    const controller = new AbortController()
+    void refreshMerchants(controller.signal)
+    return () => controller.abort()
+  }, [isRealAdmin, refreshMerchants])
+
+  const isMerchantActive = myMerchant?.status === "approved" || myMerchant?.status === "suspended"
 
   const pendingMerchantsCount = merchants.filter((m) => m.status === "pending").length
   const unhealthyChannelsCount = channels.filter((c) => c.status === "unhealthy").length
   const pendingWithdrawalsCount = withdrawals.length
+
+  const developerItems: NavItem[] = isMerchantActive
+    ? DEVELOPER_ITEMS
+    : [
+        ...DEVELOPER_ITEMS,
+        {
+          to: "/console/merchant/apply",
+          label: "商户入驻申请",
+          icon: StoreIcon,
+          badge:
+            myMerchant?.status === "pending"
+              ? "待审核"
+              : myMerchant?.status === "rejected"
+                ? "已驳回"
+                : undefined,
+          badgeTone: myMerchant?.status === "pending" ? "warning" : "destructive",
+        },
+      ]
+
+  const merchantItems: NavItem[] = [
+    ...MERCHANT_ITEMS,
+    {
+      to: "/console/merchant/apply",
+      label: "商户资质",
+      icon: StoreIcon,
+      badge:
+        myMerchant?.status === "suspended"
+          ? "已封禁"
+          : myMerchant?.status === "approved"
+            ? "已认证"
+            : undefined,
+      badgeTone: myMerchant?.status === "suspended" ? "destructive" : "success",
+    },
+  ]
 
   const adminItems: NavItem[] = [
     { to: "/console/admin", label: "运营总览", icon: LayoutDashboardIcon, end: true },
@@ -96,9 +151,9 @@ export function ConsoleLayout() {
   ]
 
   const allGroups = [
-    { title: "开发者", items: DEVELOPER_ITEMS, adminOnly: false },
-    { title: "商户中心", items: MERCHANT_ITEMS, adminOnly: false },
-    ...(isEffectiveAdmin ? [{ title: "平台管理", items: adminItems, adminOnly: true }] : []),
+    { title: "开发者", items: developerItems, adminOnly: false },
+    ...(isMerchantActive ? [{ title: "商户中心", items: merchantItems, adminOnly: false }] : []),
+    ...(isRealAdmin ? [{ title: "平台管理", items: adminItems, adminOnly: true }] : []),
   ]
 
   let currentSection = "控制台"
@@ -116,9 +171,6 @@ export function ConsoleLayout() {
   }
 
   const isOnAdminRoute = location.pathname.startsWith("/console/admin")
-
-  // 生产环境下要求已登录才能访问控制台；开发环境下即使未登录也可直接预览 UI
-  const requireLoginBlock = !import.meta.env.DEV && status === "ready" && !user
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -179,10 +231,13 @@ export function ConsoleLayout() {
                       <Icon className="size-4 shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </span>
-                    {item.badge !== undefined && item.badge > 0 && (
+                    {item.badge !== undefined && item.badge !== 0 && item.badge !== "" && (
                       <Badge
                         variant={item.badgeTone ?? "secondary"}
-                        className="h-4.5 min-w-5 justify-center px-1.5 font-mono text-[10px]"
+                        className={cn(
+                          "h-4.5 min-w-5 justify-center px-1.5 text-[10px]",
+                          typeof item.badge === "number" && "font-mono",
+                        )}
                       >
                         {item.badge}
                       </Badge>
@@ -196,52 +251,7 @@ export function ConsoleLayout() {
       </nav>
 
       <div className="shrink-0 space-y-2.5 border-t border-sidebar-border p-3">
-        {import.meta.env.DEV && !isRealAdmin && (
-          <div className="rounded-xl border border-dashed bg-muted/50 p-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium text-foreground">侧边栏角色预览</span>
-              <span className="font-mono text-[10px] text-muted-foreground">DEV</span>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-background p-0.5 border">
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewAsAdmin(true)
-                  if (!location.pathname.startsWith("/console/admin")) {
-                    navigate("/console/admin")
-                  }
-                }}
-                className={cn(
-                  "rounded-md py-1 text-[11px] font-medium transition-colors",
-                  previewAsAdmin
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                Admin 视角
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewAsAdmin(false)
-                  if (location.pathname.startsWith("/console/admin")) {
-                    navigate("/console/keys")
-                  }
-                }}
-                className={cn(
-                  "rounded-md py-1 text-[11px] font-medium transition-colors",
-                  !previewAsAdmin
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                普通用户
-              </button>
-            </div>
-          </div>
-        )}
-
-        {user ? (
+        {user && (
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-2.5 py-2">
             <div className="min-w-0">
               <div className="truncate text-xs font-medium text-foreground">{user.email}</div>
@@ -263,15 +273,6 @@ export function ConsoleLayout() {
               <LogOutIcon className="size-3.5 text-muted-foreground" />
             </Button>
           </div>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full justify-center text-xs"
-            onClick={() => openAuthDialog("login")}
-          >
-            登录真实账号
-          </Button>
         )}
       </div>
     </div>
@@ -342,21 +343,11 @@ export function ConsoleLayout() {
         </header>
 
         <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6 lg:p-7">
-          {requireLoginBlock ? (
-            <div className="mx-auto my-16 max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
-              <div className="text-base font-bold">请先登录控制台</div>
-              <p className="mt-1.5 text-xs text-muted-foreground">
-                登录后可管理 API 密钥、商户渠道或进入平台管理后台。
-              </p>
-              <Button className="mt-4" onClick={() => openAuthDialog("login")}>
-                立即登录
-              </Button>
-            </div>
-          ) : isOnAdminRoute && !isEffectiveAdmin ? (
+          {isOnAdminRoute && !isRealAdmin ? (
             <div className="mx-auto my-16 max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
               <div className="text-base font-bold">无平台管理权限</div>
               <p className="mt-1.5 text-xs text-muted-foreground">
-                当前视角为普通用户，侧边栏已自动隐藏「平台管理」分组。
+                当前账号不是平台管理员，无法访问平台管理页面。
               </p>
               <Button variant="outline" className="mt-4" onClick={() => navigate("/console/keys")}>
                 前往开发者工作台

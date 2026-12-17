@@ -1,0 +1,1027 @@
+pub mod upstream;
+
+use std::collections::{HashMap, HashSet};
+
+use axum::{
+    Json,
+    extract::{Path, State, rejection::JsonRejection},
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use self::upstream::Protocol;
+use super::OwnedMerchant;
+use crate::{
+    auth::middleware::CurrentUser,
+    response::{ApiError, ApiResponse, internal},
+    state::AppState,
+};
+
+const MAX_TIER_ID_LEN: usize = 64;
+const MIN_API_KEY_LEN: usize = 8;
+const MAX_API_KEY_LEN: usize = 512;
+const MAX_RPM_LIMIT: i32 = 1_000_000;
+const MAX_LISTINGS_PER_CHANNEL: usize = 500;
+const MAX_LAST_ERROR_CHARS: usize = 300;
+const MAX_BASE_MODEL_ID_CHARS: usize = 128;
+const MAX_UPSTREAM_MODEL_CHARS: usize = 128;
+pub(super) const MIN_MULTIPLIER_BPS: i32 = 10;
+pub(super) const MAX_MULTIPLIER_BPS: i32 = 50_000;
+const LISTING_UNIQUE: &str = "listings_channel_id_base_model_id_key";
+
+macro_rules! channel_display_name_sql {
+    () => {
+        "CASE
+            WHEN t.id IS NULL THEN c.name
+            ELSE COALESCE(NULLIF(m.slug, '') || ' - ', '') ||
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM channels c2
+                        WHERE c2.merchant_id = c.merchant_id
+                          AND c2.tier_id = c.tier_id
+                          AND c2.id <> c.id
+                    ) THEN t.name || '-' || c.tier_seq
+                    ELSE t.name
+                END
+         END"
+    };
+}
+
+pub(super) use channel_display_name_sql;
+
+macro_rules! select_channels {
+    ($tail:literal) => {
+        concat!(
+            "SELECT c.id, ",
+            channel_display_name_sql!(),
+            " AS name,
+                c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
+                c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.status,
+                c.last_latency_ms, c.last_error,
+                (EXTRACT(EPOCH FROM c.last_checked_at) * 1000)::bigint AS last_checked_at_ms,
+                (EXTRACT(EPOCH FROM c.created_at) * 1000)::bigint AS created_at_ms,
+                (EXTRACT(EPOCH FROM c.updated_at) * 1000)::bigint AS updated_at_ms
+             FROM channels c
+             JOIN merchants m ON m.id = c.merchant_id
+             LEFT JOIN channel_tiers t ON t.id = c.tier_id ",
+            $tail
+        )
+    };
+}
+
+macro_rules! select_listings {
+    ($tail:literal) => {
+        concat!(
+            "SELECT l.id, l.channel_id, l.base_model_id, b.display_name AS base_model_name,
+                b.vendor AS base_model_vendor, b.is_active AS base_model_active,
+                l.upstream_model, l.multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
+                (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
+                b.input_price_micros, b.output_price_micros
+             FROM listings l
+             JOIN base_models b ON b.id = l.base_model_id ",
+            $tail
+        )
+    };
+}
+
+pub(super) use select_listings;
+
+#[derive(Serialize, sqlx::FromRow)]
+struct ChannelRow {
+    id: Uuid,
+    name: String,
+    tier_id: Option<String>,
+    tier_vendor: Option<String>,
+    tier_name: Option<String>,
+    protocol: String,
+    base_url: String,
+    api_key_hint: String,
+    rpm_limit: Option<i32>,
+    status: String,
+    last_latency_ms: Option<i32>,
+    last_error: Option<String>,
+    last_checked_at_ms: Option<i64>,
+    created_at_ms: i64,
+    updated_at_ms: i64,
+}
+
+#[derive(Serialize)]
+pub struct ChannelView {
+    #[serde(flatten)]
+    channel: ChannelRow,
+    models: Vec<ListingView>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct ListingView {
+    id: Uuid,
+    channel_id: Uuid,
+    base_model_id: String,
+    base_model_name: String,
+    base_model_vendor: String,
+    base_model_active: bool,
+    upstream_model: String,
+    multiplier_bps: i32,
+    rpm_limit: Option<i32>,
+    status: String,
+    ban_reason: Option<String>,
+    banned_at_ms: Option<i64>,
+    input_price_micros: i64,
+    output_price_micros: i64,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct BaseModelOption {
+    id: String,
+    display_name: String,
+    vendor: String,
+    input_price_micros: i64,
+    output_price_micros: i64,
+}
+
+#[derive(Serialize)]
+pub struct DeletedChannel {
+    id: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct DiscoveredModel {
+    upstream_model: String,
+    suggested_base_model_id: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct DiscoverView {
+    latency_ms: i32,
+    models: Vec<DiscoveredModel>,
+}
+
+#[derive(Deserialize)]
+pub struct ChannelInput {
+    tier_id: String,
+    protocol: String,
+    base_url: String,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    rpm_limit: Option<i32>,
+    #[serde(default)]
+    models: Vec<ListingInput>,
+}
+
+#[derive(Deserialize)]
+pub struct ListingInput {
+    base_model_id: String,
+    upstream_model: String,
+    multiplier_bps: i32,
+    #[serde(default)]
+    rpm_limit: Option<i32>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct StatusInput {
+    status: String,
+}
+
+#[derive(Deserialize)]
+pub struct DiscoverInput {
+    protocol: String,
+    base_url: String,
+    #[serde(default)]
+    api_key: Option<String>,
+    #[serde(default)]
+    channel_id: Option<Uuid>,
+}
+
+struct ChannelFields {
+    tier_id: String,
+    protocol: Protocol,
+    base_url: String,
+    api_key: Option<String>,
+    rpm_limit: Option<i32>,
+    models: Vec<ListingFields>,
+}
+
+struct ListingFields {
+    base_model_id: String,
+    upstream_model: String,
+    multiplier_bps: i32,
+    rpm_limit: Option<i32>,
+    status: &'static str,
+}
+
+struct SealedKey {
+    ciphertext: Vec<u8>,
+    nonce: Vec<u8>,
+    hint: String,
+}
+
+pub async fn base_models(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<ApiResponse<Vec<BaseModelOption>>, ApiError> {
+    OwnedMerchant::load(&state.db, current.user_id).await?;
+    let models: Vec<BaseModelOption> = sqlx::query_as(
+        "SELECT id, display_name, vendor, input_price_micros, output_price_micros
+         FROM base_models
+         WHERE is_active
+         ORDER BY vendor, id",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("list merchant base models"))?;
+    Ok(ApiResponse::ok(models))
+}
+
+pub async fn list(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<ApiResponse<Vec<ChannelView>>, ApiError> {
+    let merchant = OwnedMerchant::load(&state.db, current.user_id).await?;
+    let channels: Vec<ChannelRow> = sqlx::query_as(select_channels!(
+        "WHERE c.merchant_id = $1 ORDER BY c.created_at, c.id"
+    ))
+    .bind(merchant.id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("list channels"))?;
+    let listings: Vec<ListingView> = sqlx::query_as(select_listings!(
+        "WHERE l.merchant_id = $1 ORDER BY l.created_at, l.base_model_id"
+    ))
+    .bind(merchant.id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("list listings"))?;
+    Ok(ApiResponse::ok(assemble(channels, listings)))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    payload: Result<Json<ChannelInput>, JsonRejection>,
+) -> Result<ApiResponse<ChannelView>, ApiError> {
+    let Json(input) = payload?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let fields = validate_channel(input)?;
+    if fields.models.is_empty() {
+        return Err(ApiError::ListingInvalid);
+    }
+    let api_key = fields
+        .api_key
+        .as_deref()
+        .ok_or(ApiError::ChannelKeyRequired)?;
+    let sealed = seal_key(&state, api_key)?;
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin create channel"))?;
+    ensure_models_available(&mut tx, &fields.models, &HashSet::new()).await?;
+    let (name, tier_seq) = assign_tier(&mut tx, merchant.id, &fields.tier_id).await?;
+    let channel_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO channels
+            (merchant_id, name, tier_id, tier_seq, protocol, base_url,
+             api_key_ciphertext, api_key_nonce, api_key_hint, rpm_limit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING id",
+    )
+    .bind(merchant.id)
+    .bind(&name)
+    .bind(&fields.tier_id)
+    .bind(tier_seq)
+    .bind(fields.protocol.as_str())
+    .bind(&fields.base_url)
+    .bind(&sealed.ciphertext)
+    .bind(&sealed.nonce)
+    .bind(&sealed.hint)
+    .bind(fields.rpm_limit)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(write_error("create channel"))?;
+    let new_models: Vec<&ListingFields> = fields.models.iter().collect();
+    insert_listings(&mut tx, merchant.id, channel_id, &new_models).await?;
+    tx.commit()
+        .await
+        .map_err(internal("commit create channel"))?;
+
+    let view = fetch_view(&state.db, merchant.id, channel_id).await?;
+    Ok(ApiResponse::created(view))
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+    payload: Result<Json<ChannelInput>, JsonRejection>,
+) -> Result<ApiResponse<ChannelView>, ApiError> {
+    let Json(input) = payload?;
+    let channel_id = parse_channel_id(&id)?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let fields = validate_channel(input)?;
+    let sealed = fields
+        .api_key
+        .as_deref()
+        .map(|key| seal_key(&state, key))
+        .transpose()?;
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin update channel"))?;
+    let locked: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT tier_id FROM channels WHERE id = $1 AND merchant_id = $2 FOR UPDATE",
+    )
+    .bind(channel_id)
+    .bind(merchant.id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal("lock channel"))?;
+    let Some((current_tier,)) = locked else {
+        return Err(ApiError::ChannelNotFound);
+    };
+    let retier = if current_tier.as_deref() == Some(fields.tier_id.as_str()) {
+        None
+    } else {
+        Some(assign_tier(&mut tx, merchant.id, &fields.tier_id).await?)
+    };
+
+    sqlx::query(
+        "UPDATE channels
+         SET name = COALESCE($8, name), tier_id = $9, tier_seq = COALESCE($10, tier_seq),
+             protocol = $2, base_url = $3, rpm_limit = $4,
+             api_key_ciphertext = COALESCE($5, api_key_ciphertext),
+             api_key_nonce = COALESCE($6, api_key_nonce),
+             api_key_hint = COALESCE($7, api_key_hint)
+         WHERE id = $1",
+    )
+    .bind(channel_id)
+    .bind(fields.protocol.as_str())
+    .bind(&fields.base_url)
+    .bind(fields.rpm_limit)
+    .bind(sealed.as_ref().map(|s| s.ciphertext.as_slice()))
+    .bind(sealed.as_ref().map(|s| s.nonce.as_slice()))
+    .bind(sealed.as_ref().map(|s| s.hint.as_str()))
+    .bind(retier.as_ref().map(|(name, _)| name.as_str()))
+    .bind(&fields.tier_id)
+    .bind(retier.as_ref().map(|(_, seq)| *seq))
+    .execute(&mut *tx)
+    .await
+    .map_err(write_error("update channel"))?;
+
+    let existing: Vec<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, base_model_id, status FROM listings WHERE channel_id = $1")
+            .bind(channel_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(internal("fetch channel listings"))?;
+    let existing: HashMap<String, (Uuid, bool)> = existing
+        .into_iter()
+        .map(|(id, base_model_id, status)| (base_model_id, (id, status == "banned")))
+        .collect();
+    let known: HashSet<String> = existing.keys().cloned().collect();
+    ensure_models_available(&mut tx, &fields.models, &known).await?;
+
+    let wanted: HashSet<&str> = fields
+        .models
+        .iter()
+        .map(|m| m.base_model_id.as_str())
+        .collect();
+    let removed: Vec<Uuid> = existing
+        .iter()
+        .filter(|(base_model_id, (_, banned))| !banned && !wanted.contains(base_model_id.as_str()))
+        .map(|(_, (id, _))| *id)
+        .collect();
+    let mut changed: Vec<(Uuid, &ListingFields)> = Vec::new();
+    let mut added: Vec<&ListingFields> = Vec::new();
+    for model in &fields.models {
+        match existing.get(&model.base_model_id) {
+            Some((_, true)) => {}
+            Some((id, false)) => changed.push((*id, model)),
+            None => added.push(model),
+        }
+    }
+
+    if !removed.is_empty() {
+        sqlx::query("DELETE FROM listings WHERE id = ANY($1)")
+            .bind(&removed)
+            .execute(&mut *tx)
+            .await
+            .map_err(internal("delete removed listings"))?;
+    }
+    update_listings(&mut tx, &changed).await?;
+    insert_listings(&mut tx, merchant.id, channel_id, &added).await?;
+    tx.commit()
+        .await
+        .map_err(internal("commit update channel"))?;
+
+    let view = fetch_view(&state.db, merchant.id, channel_id).await?;
+    Ok(ApiResponse::ok(view))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<ApiResponse<DeletedChannel>, ApiError> {
+    let channel_id = parse_channel_id(&id)?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin delete channel"))?;
+    sqlx::query("DELETE FROM listings WHERE channel_id = $1 AND merchant_id = $2")
+        .bind(channel_id)
+        .bind(merchant.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("delete channel listings"))?;
+    let result = sqlx::query("DELETE FROM channels WHERE id = $1 AND merchant_id = $2")
+        .bind(channel_id)
+        .bind(merchant.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("delete channel"))?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::ChannelNotFound);
+    }
+    tx.commit()
+        .await
+        .map_err(internal("commit delete channel"))?;
+    Ok(ApiResponse::ok(DeletedChannel { id: channel_id }))
+}
+
+pub async fn set_status(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+    payload: Result<Json<StatusInput>, JsonRejection>,
+) -> Result<ApiResponse<ChannelView>, ApiError> {
+    let Json(input) = payload?;
+    let channel_id = parse_channel_id(&id)?;
+    let status = match input.status.trim() {
+        "active" => "active",
+        "disabled" => "disabled",
+        _ => return Err(ApiError::ChannelInvalid),
+    };
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let updated: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE channels SET status = $3 WHERE id = $1 AND merchant_id = $2 RETURNING id",
+    )
+    .bind(channel_id)
+    .bind(merchant.id)
+    .bind(status)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("update channel status"))?;
+    if updated.is_none() {
+        return Err(ApiError::ChannelNotFound);
+    }
+    let view = fetch_view(&state.db, merchant.id, channel_id).await?;
+    Ok(ApiResponse::ok(view))
+}
+
+pub async fn probe(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<ApiResponse<ChannelView>, ApiError> {
+    let channel_id = parse_channel_id(&id)?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    run_probe(&state, Some(merchant.id), channel_id).await?;
+
+    let view = fetch_view(&state.db, merchant.id, channel_id).await?;
+    Ok(ApiResponse::ok(view))
+}
+
+pub async fn discover(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    payload: Result<Json<DiscoverInput>, JsonRejection>,
+) -> Result<ApiResponse<DiscoverView>, ApiError> {
+    let Json(input) = payload?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let protocol = Protocol::parse(&input.protocol).ok_or(ApiError::ChannelInvalid)?;
+    let base_url = upstream::normalize_base_url(&input.base_url)?;
+    let typed_key = input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty());
+    let api_key = match (typed_key, input.channel_id) {
+        (Some(key), _) => validate_api_key(key)?,
+        (None, Some(channel_id)) => {
+            load_channel_secret(&state, Some(merchant.id), channel_id)
+                .await?
+                .2
+        }
+        (None, None) => return Err(ApiError::ChannelKeyRequired),
+    };
+
+    let outcome = upstream::list_models(protocol, &base_url, &api_key)
+        .await
+        .map_err(|failure| {
+            tracing::info!(detail = %failure.detail, "upstream model discovery failed");
+            failure.kind
+        })?;
+
+    let base_ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM base_models WHERE is_active ORDER BY id")
+            .fetch_all(&state.db)
+            .await
+            .map_err(internal("list base model ids"))?;
+    let models = outcome
+        .models
+        .into_iter()
+        .map(|upstream_model| DiscoveredModel {
+            suggested_base_model_id: upstream::suggest_base_model(&upstream_model, &base_ids)
+                .map(str::to_owned),
+            upstream_model,
+        })
+        .collect();
+    Ok(ApiResponse::ok(DiscoverView {
+        latency_ms: outcome.latency_ms,
+        models,
+    }))
+}
+
+fn assemble(channels: Vec<ChannelRow>, listings: Vec<ListingView>) -> Vec<ChannelView> {
+    let mut grouped: HashMap<Uuid, Vec<ListingView>> = HashMap::new();
+    for listing in listings {
+        grouped.entry(listing.channel_id).or_default().push(listing);
+    }
+    channels
+        .into_iter()
+        .map(|channel| ChannelView {
+            models: grouped.remove(&channel.id).unwrap_or_default(),
+            channel,
+        })
+        .collect()
+}
+
+async fn fetch_view(
+    db: &PgPool,
+    merchant_id: Uuid,
+    channel_id: Uuid,
+) -> Result<ChannelView, ApiError> {
+    let channel: Option<ChannelRow> =
+        sqlx::query_as(select_channels!("WHERE c.id = $1 AND c.merchant_id = $2"))
+            .bind(channel_id)
+            .bind(merchant_id)
+            .fetch_optional(db)
+            .await
+            .map_err(internal("fetch channel"))?;
+    let channel = channel.ok_or(ApiError::ChannelNotFound)?;
+    let models: Vec<ListingView> = sqlx::query_as(select_listings!(
+        "WHERE l.channel_id = $1 ORDER BY l.created_at, l.base_model_id"
+    ))
+    .bind(channel_id)
+    .fetch_all(db)
+    .await
+    .map_err(internal("fetch channel listings"))?;
+    Ok(ChannelView { channel, models })
+}
+
+pub(super) async fn run_probe(
+    state: &AppState,
+    merchant_id: Option<Uuid>,
+    channel_id: Uuid,
+) -> Result<(), ApiError> {
+    let (protocol, base_url, api_key) = load_channel_secret(state, merchant_id, channel_id).await?;
+    let outcome = upstream::list_models(protocol, &base_url, &api_key).await;
+    let (latency_ms, last_error, healthy) = match outcome {
+        Ok(result) => (Some(result.latency_ms), None, true),
+        Err(failure) => {
+            tracing::info!(%channel_id, detail = %failure.detail, "channel probe failed");
+            let detail: String = failure.detail.chars().take(MAX_LAST_ERROR_CHARS).collect();
+            (None, Some(detail), false)
+        }
+    };
+    sqlx::query(
+        "UPDATE channels
+         SET last_latency_ms = $2, last_error = $3, last_checked_at = now(),
+             status = CASE WHEN status = 'disabled' THEN status
+                           WHEN $4 THEN 'active' ELSE 'unhealthy' END
+         WHERE id = $1",
+    )
+    .bind(channel_id)
+    .bind(latency_ms)
+    .bind(last_error)
+    .bind(healthy)
+    .execute(&state.db)
+    .await
+    .map_err(internal("save channel probe"))?;
+    Ok(())
+}
+
+async fn load_channel_secret(
+    state: &AppState,
+    merchant_id: Option<Uuid>,
+    channel_id: Uuid,
+) -> Result<(Protocol, String, String), ApiError> {
+    let row: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT protocol, base_url, api_key_ciphertext, api_key_nonce
+         FROM channels WHERE id = $1 AND ($2::uuid IS NULL OR merchant_id = $2)",
+    )
+    .bind(channel_id)
+    .bind(merchant_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("fetch channel secret"))?;
+    let (protocol, base_url, ciphertext, nonce) = row.ok_or(ApiError::ChannelNotFound)?;
+    let protocol = Protocol::parse(&protocol).ok_or(ApiError::Internal)?;
+    let plain = state
+        .cipher
+        .decrypt(&ciphertext, &nonce)
+        .map_err(internal("decrypt channel key"))?;
+    let api_key = String::from_utf8(plain).map_err(internal("decode channel key"))?;
+    Ok((protocol, base_url, api_key))
+}
+
+async fn ensure_models_available(
+    conn: &mut PgConnection,
+    models: &[ListingFields],
+    known: &HashSet<String>,
+) -> Result<(), ApiError> {
+    let ids: Vec<&str> = models
+        .iter()
+        .map(|m| m.base_model_id.as_str())
+        .filter(|id| !known.contains(*id))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let available: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM base_models WHERE id = ANY($1) AND is_active")
+            .bind(&ids)
+            .fetch_one(conn)
+            .await
+            .map_err(internal("check base models"))?;
+    if available == ids.len() as i64 {
+        Ok(())
+    } else {
+        Err(ApiError::ListingModelUnavailable)
+    }
+}
+
+async fn insert_listings(
+    conn: &mut PgConnection,
+    merchant_id: Uuid,
+    channel_id: Uuid,
+    models: &[&ListingFields],
+) -> Result<(), ApiError> {
+    if models.is_empty() {
+        return Ok(());
+    }
+    let base_model_ids: Vec<&str> = models.iter().map(|m| m.base_model_id.as_str()).collect();
+    let upstream_models: Vec<&str> = models.iter().map(|m| m.upstream_model.as_str()).collect();
+    let multipliers: Vec<i32> = models.iter().map(|m| m.multiplier_bps).collect();
+    let rpm_limits: Vec<Option<i32>> = models.iter().map(|m| m.rpm_limit).collect();
+    let statuses: Vec<&str> = models.iter().map(|m| m.status).collect();
+    sqlx::query(
+        "INSERT INTO listings
+            (merchant_id, channel_id, base_model_id, upstream_model, multiplier_bps, rpm_limit, status)
+         SELECT $1, $2, v.base_model_id, v.upstream_model, v.multiplier_bps, v.rpm_limit, v.status
+         FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[])
+              AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status)",
+    )
+    .bind(merchant_id)
+    .bind(channel_id)
+    .bind(&base_model_ids)
+    .bind(&upstream_models)
+    .bind(&multipliers)
+    .bind(&rpm_limits)
+    .bind(&statuses)
+    .execute(conn)
+    .await
+    .map_err(write_error("insert listings"))?;
+    Ok(())
+}
+
+async fn update_listings(
+    conn: &mut PgConnection,
+    changes: &[(Uuid, &ListingFields)],
+) -> Result<(), ApiError> {
+    if changes.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<Uuid> = changes.iter().map(|(id, _)| *id).collect();
+    let upstream_models: Vec<&str> = changes
+        .iter()
+        .map(|(_, m)| m.upstream_model.as_str())
+        .collect();
+    let multipliers: Vec<i32> = changes.iter().map(|(_, m)| m.multiplier_bps).collect();
+    let rpm_limits: Vec<Option<i32>> = changes.iter().map(|(_, m)| m.rpm_limit).collect();
+    let statuses: Vec<&str> = changes.iter().map(|(_, m)| m.status).collect();
+    sqlx::query(
+        "UPDATE listings l
+         SET upstream_model = v.upstream_model, multiplier_bps = v.multiplier_bps,
+             rpm_limit = v.rpm_limit, status = v.status
+         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::int[], $5::text[])
+              AS v(id, upstream_model, multiplier_bps, rpm_limit, status)
+         WHERE l.id = v.id AND l.status <> 'banned'",
+    )
+    .bind(&ids)
+    .bind(&upstream_models)
+    .bind(&multipliers)
+    .bind(&rpm_limits)
+    .bind(&statuses)
+    .execute(conn)
+    .await
+    .map_err(internal("update listings"))?;
+    Ok(())
+}
+
+fn seal_key(state: &AppState, api_key: &str) -> Result<SealedKey, ApiError> {
+    let sealed = state
+        .cipher
+        .encrypt(api_key.as_bytes())
+        .map_err(internal("encrypt channel key"))?;
+    Ok(SealedKey {
+        ciphertext: sealed.ciphertext,
+        nonce: sealed.nonce,
+        hint: mask_api_key(api_key),
+    })
+}
+
+fn write_error(context: &'static str) -> impl FnOnce(sqlx::Error) -> ApiError {
+    move |error| match &error {
+        sqlx::Error::Database(db) if db.is_unique_violation() => match db.constraint() {
+            Some(LISTING_UNIQUE) => ApiError::ListingModelTaken,
+            _ => internal(context)(error),
+        },
+        _ => internal(context)(error),
+    }
+}
+
+async fn assign_tier(
+    conn: &mut PgConnection,
+    merchant_id: Uuid,
+    tier_id: &str,
+) -> Result<(String, i32), ApiError> {
+    let tier_name: Option<String> =
+        sqlx::query_scalar("SELECT name FROM channel_tiers WHERE id = $1 AND is_active")
+            .bind(tier_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(internal("fetch channel tier"))?;
+    let tier_name = tier_name.ok_or(ApiError::ChannelTierUnavailable)?;
+    let slug: Option<String> =
+        sqlx::query_scalar("SELECT slug FROM merchants WHERE id = $1 FOR UPDATE")
+            .bind(merchant_id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(internal("lock merchant for tier seq"))?;
+    let seq: i32 = sqlx::query_scalar(
+        "SELECT COALESCE(max(tier_seq), 0) + 1 FROM channels WHERE merchant_id = $1 AND tier_id = $2",
+    )
+    .bind(merchant_id)
+    .bind(tier_id)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(internal("next tier seq"))?;
+    let base = if seq == 1 {
+        tier_name
+    } else {
+        format!("{tier_name}-{seq}")
+    };
+    let name = match slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(prefix) => format!("{prefix} - {base}"),
+        None => base,
+    };
+    Ok((name, seq))
+}
+
+fn parse_channel_id(raw: &str) -> Result<Uuid, ApiError> {
+    Uuid::parse_str(raw).map_err(|_| ApiError::ChannelNotFound)
+}
+
+fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
+    let tier_id = input.tier_id.trim();
+    if !(1..=MAX_TIER_ID_LEN).contains(&tier_id.len()) {
+        return Err(ApiError::ChannelTierUnavailable);
+    }
+    let protocol = Protocol::parse(&input.protocol).ok_or(ApiError::ChannelInvalid)?;
+    let base_url = upstream::normalize_base_url(&input.base_url)?;
+    let api_key = input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(validate_api_key)
+        .transpose()?;
+    let rpm_limit = validate_rpm(input.rpm_limit).ok_or(ApiError::ChannelInvalid)?;
+    if input.models.len() > MAX_LISTINGS_PER_CHANNEL {
+        return Err(ApiError::ListingInvalid);
+    }
+    let mut seen = HashSet::new();
+    let mut models = Vec::with_capacity(input.models.len());
+    for raw in input.models {
+        let listing = validate_listing(raw)?;
+        if !seen.insert(listing.base_model_id.clone()) {
+            return Err(ApiError::ListingInvalid);
+        }
+        models.push(listing);
+    }
+    Ok(ChannelFields {
+        tier_id: tier_id.to_owned(),
+        protocol,
+        base_url,
+        api_key,
+        rpm_limit,
+        models,
+    })
+}
+
+fn validate_listing(input: ListingInput) -> Result<ListingFields, ApiError> {
+    let base_model_id = input.base_model_id.trim();
+    let upstream_model = input.upstream_model.trim();
+    let valid_name = |value: &str, max: usize| {
+        (1..=max).contains(&value.chars().count()) && !value.chars().any(char::is_whitespace)
+    };
+    if !valid_name(base_model_id, MAX_BASE_MODEL_ID_CHARS)
+        || !valid_name(upstream_model, MAX_UPSTREAM_MODEL_CHARS)
+    {
+        return Err(ApiError::ListingInvalid);
+    }
+    Ok(ListingFields {
+        base_model_id: base_model_id.to_owned(),
+        upstream_model: upstream_model.to_owned(),
+        multiplier_bps: validate_multiplier(input.multiplier_bps)?,
+        rpm_limit: validate_rpm(input.rpm_limit).ok_or(ApiError::ListingInvalid)?,
+        status: validate_listing_status(input.status.as_deref().unwrap_or("active"))?,
+    })
+}
+
+fn validate_api_key(raw: &str) -> Result<String, ApiError> {
+    let key = raw.trim();
+    if (MIN_API_KEY_LEN..=MAX_API_KEY_LEN).contains(&key.len())
+        && key.bytes().all(|b| b.is_ascii_graphic())
+    {
+        Ok(key.to_owned())
+    } else {
+        Err(ApiError::ChannelKeyRequired)
+    }
+}
+
+fn validate_rpm(rpm_limit: Option<i32>) -> Option<Option<i32>> {
+    match rpm_limit {
+        None => Some(None),
+        Some(value) if (1..=MAX_RPM_LIMIT).contains(&value) => Some(Some(value)),
+        Some(_) => None,
+    }
+}
+
+pub(super) fn validate_multiplier(bps: i32) -> Result<i32, ApiError> {
+    if (MIN_MULTIPLIER_BPS..=MAX_MULTIPLIER_BPS).contains(&bps) {
+        Ok(bps)
+    } else {
+        Err(ApiError::ListingInvalid)
+    }
+}
+
+pub(super) fn validate_listing_status(raw: &str) -> Result<&'static str, ApiError> {
+    match raw.trim() {
+        "active" => Ok("active"),
+        "paused" => Ok("paused"),
+        _ => Err(ApiError::ListingInvalid),
+    }
+}
+
+fn mask_api_key(key: &str) -> String {
+    let len = key.len();
+    if len < 12 {
+        return format!("***{}", &key[len.saturating_sub(2)..]);
+    }
+    let prefix = if len >= 24 { 7 } else { 3 };
+    format!("{}***{}", &key[..prefix], &key[len - 4..])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn listing(base: &str, bps: i32) -> ListingInput {
+        ListingInput {
+            base_model_id: base.into(),
+            upstream_model: format!("{base}-2025-01-01"),
+            multiplier_bps: bps,
+            rpm_limit: None,
+            status: None,
+        }
+    }
+
+    fn channel(models: Vec<ListingInput>) -> ChannelInput {
+        ChannelInput {
+            tier_id: " pro ".into(),
+            protocol: "openai".into(),
+            base_url: "https://api.openai.com/v1/".into(),
+            api_key: Some(" sk-proj-abcdefghijklmnopqrstuvwxyz ".into()),
+            rpm_limit: Some(5000),
+            models,
+        }
+    }
+
+    #[test]
+    fn validate_channel_normalizes() {
+        let fields = validate_channel(channel(vec![listing("gpt-4o", 8500)])).unwrap();
+        assert_eq!(fields.tier_id, "pro");
+        assert_eq!(fields.base_url, "https://api.openai.com/v1");
+        assert_eq!(
+            fields.api_key.as_deref(),
+            Some("sk-proj-abcdefghijklmnopqrstuvwxyz")
+        );
+        assert_eq!(fields.models[0].status, "active");
+    }
+
+    #[test]
+    fn validate_channel_rejects_bad_input() {
+        let mut input = channel(vec![]);
+        input.tier_id = "  ".into();
+        assert_eq!(
+            validate_channel(input).err(),
+            Some(ApiError::ChannelTierUnavailable)
+        );
+
+        let mut input = channel(vec![]);
+        input.protocol = "azure".into();
+        assert_eq!(
+            validate_channel(input).err(),
+            Some(ApiError::ChannelInvalid)
+        );
+
+        let mut input = channel(vec![]);
+        input.rpm_limit = Some(0);
+        assert_eq!(
+            validate_channel(input).err(),
+            Some(ApiError::ChannelInvalid)
+        );
+
+        let mut input = channel(vec![]);
+        input.api_key = Some("short".into());
+        assert_eq!(
+            validate_channel(input).err(),
+            Some(ApiError::ChannelKeyRequired)
+        );
+
+        let mut input = channel(vec![]);
+        input.base_url = "https://127.0.0.1".into();
+        assert_eq!(
+            validate_channel(input).err(),
+            Some(ApiError::ChannelUrlInvalid)
+        );
+
+        let dup = channel(vec![listing("gpt-4o", 9000), listing("gpt-4o", 9500)]);
+        assert_eq!(validate_channel(dup).err(), Some(ApiError::ListingInvalid));
+    }
+
+    #[test]
+    fn empty_api_key_means_keep() {
+        let mut input = channel(vec![]);
+        input.api_key = Some("   ".into());
+        assert!(validate_channel(input).unwrap().api_key.is_none());
+    }
+
+    #[test]
+    fn validate_listing_bounds() {
+        assert!(validate_listing(listing("gpt-4o", 10)).is_ok());
+        assert!(validate_listing(listing("gpt-4o", 1_300)).is_ok());
+        assert!(validate_listing(listing("gpt-4o", 50_000)).is_ok());
+        assert!(validate_listing(listing("gpt-4o", 9)).is_err());
+        assert!(validate_listing(listing("gpt-4o", 0)).is_err());
+        assert!(validate_listing(listing("gpt-4o", 50_001)).is_err());
+        let mut bad = listing("gpt-4o", 10_000);
+        bad.upstream_model = "gpt 4o".into();
+        assert!(validate_listing(bad).is_err());
+        let mut bad = listing("gpt-4o", 10_000);
+        bad.status = Some("banned".into());
+        assert!(validate_listing(bad).is_err());
+    }
+
+    #[test]
+    fn mask_api_key_hides_middle() {
+        assert_eq!(
+            mask_api_key("sk-proj-abcdefghijklmnop4c81"),
+            "sk-proj***4c81"
+        );
+        assert_eq!(mask_api_key("abcdefghijklmnop"), "abc***mnop");
+        assert_eq!(mask_api_key("abcdefgh"), "***gh");
+    }
+}
