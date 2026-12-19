@@ -28,3 +28,4 @@
 - 克隆后执行一次 `git config core.hooksPath .githooks` 启用本地 hook：`commit-msg` 校验格式；`pre-commit` 在暂存区涉及 `backend/` 时跑 `cargo fmt --check` + `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`，涉及 `web/` 时跑 lint（`oxlint --deny-warnings`，warning 也会拦截）。
 - 提交前必须保证 clippy 零 warning；CI（`.github/workflows/ci.yml`）会再次校验提交信息、fmt、clippy、前端 lint 与 build。
 - 提交信息末尾不要加 `Co-Authored-By` 等署名行。
+- 项目处于初始阶段，直接提交到 `main`，不要另建功能分支。
