@@ -320,10 +320,6 @@ export function ConsoleLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Badge variant="outline" className="hidden sm:inline-flex">
-              <span className="size-1.5 rounded-full bg-primary" />
-              UI 原型预览（静态数据）
-            </Badge>
             <Link
               to="/"
               className="inline-flex h-7 items-center gap-1 rounded-lg border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
