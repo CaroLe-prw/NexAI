@@ -37,7 +37,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
-import { GATEWAY_BASE_URL } from "./api-keys-mock"
+import { GATEWAY_BASE_URL } from "./api-keys-shared"
 import { merchantPlaceholderRating } from "./market-mock"
 
 const HEALTH_META: Record<
@@ -384,7 +384,7 @@ resp = client.chat.completions.create(
             关闭
           </Button>
           <Link
-            to={`/console/keys?merchant=${encodeURIComponent(merchant.merchant_id)}`}
+            to={`/console/keys?merchant=${encodeURIComponent(merchant.id)}`}
             onClick={onClose}
             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
           >

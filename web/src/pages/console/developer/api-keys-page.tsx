@@ -7,17 +7,19 @@ import {
   CopyIcon,
   GlobeIcon,
   KeyRoundIcon,
+  Loader2Icon,
   NetworkIcon,
   PencilIcon,
   PlusIcon,
-  RotateCcwIcon,
+  RefreshCwIcon,
   SearchIcon,
+  ShieldBanIcon,
   ShieldCheckIcon,
   SparklesIcon,
   TerminalIcon,
   Trash2Icon,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
@@ -27,21 +29,28 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { errorMessage } from "@/lib/api"
+import {
+  createApiKey,
+  deleteApiKey,
+  listApiKeys,
+  listModelOptions,
+  revokeApiKey,
+  setApiKeyStatus,
+  updateApiKey,
+} from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
+import { getMarket, type MarketMerchant } from "@/lib/market"
 import { cn } from "@/lib/utils"
-import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useToast } from "@/providers/toast-context"
 
 import { ApiKeyFormDialog } from "./api-key-form-dialog"
 import { ApiKeySecretDialog } from "./api-key-secret-dialog"
 import {
   buildIntegrationSnippet,
-  createInitialApiKeys,
   formatExpiryDate,
   formatRelativeTime,
   GATEWAY_BASE_URL,
-  generateMockApiKey,
-  SAMPLE_MODELS,
   SMART_PRESETS,
   type ApiKeyDraft,
   type ApiKeyRecord,
@@ -49,8 +58,7 @@ import {
   type KeyRoutingMode,
   type SelectableModelOption,
   type SnippetProtocol,
-} from "./api-keys-mock"
-import { MARKET_MERCHANTS } from "./market-mock"
+} from "./api-keys-shared"
 
 type StatusFilter = "all" | ApiKeyStatus
 type PolicyFilter = "all" | "limited" | "whitelist"
@@ -85,14 +93,18 @@ function getExpiryBadge(
 
 export function ApiKeysPage() {
   const { toast } = useToast()
-  const { baseModels } = useAdminMock()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const paramMode = searchParams.get("mode")
   const paramMerchant = searchParams.get("merchant")
   const hasAutoOpenParams = paramMode === "smart" || Boolean(paramMerchant)
 
-  const [keys, setKeys] = useState<ApiKeyRecord[]>(() => createInitialApiKeys())
+  const [keys, setKeys] = useState<ApiKeyRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [models, setModels] = useState<SelectableModelOption[]>([])
+  const [channels, setChannels] = useState<MarketMerchant[]>([])
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [policyFilter, setPolicyFilter] = useState<PolicyFilter>("all")
@@ -119,19 +131,38 @@ export function ApiKeysPage() {
 
   const [nowMs, setNowMs] = useState(() => Date.now())
 
-  const merchantMap = useMemo(() => new Map(MARKET_MERCHANTS.map((m) => [m.id, m])), [])
+  useEffect(() => {
+    const controller = new AbortController()
+    listApiKeys(controller.signal)
+      .then((items) => {
+        setKeys(items)
+        setNowMs(Date.now())
+        setLoadError(null)
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setLoadError(errorMessage(error, "加载 API 密钥失败，请稍后重试"))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [reloadToken])
 
-  const selectableModels = useMemo<SelectableModelOption[]>(() => {
-    const activeAdminModels = baseModels.filter((m) => m.is_active)
-    if (activeAdminModels.length > 0) {
-      return activeAdminModels.map((m) => ({
-        id: m.id,
-        display_name: m.display_name,
-        vendor: m.vendor,
-      }))
-    }
-    return SAMPLE_MODELS
-  }, [baseModels])
+  useEffect(() => {
+    const controller = new AbortController()
+    listModelOptions(controller.signal)
+      .then(setModels)
+      .catch(() => {})
+    getMarket("24h", controller.signal)
+      .then((view) => setChannels(view.merchants))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  const merchantMap = useMemo(() => new Map(channels.map((m) => [m.id, m])), [channels])
+
+  const selectableModels = models
 
   const modelMetaById = useMemo(() => {
     const map = new Map<string, SelectableModelOption>()
@@ -212,82 +243,60 @@ export function ApiKeysPage() {
     }
   }
 
-  function handleSaveForm(draft: ApiKeyDraft) {
-    const now = Date.now()
-    setNowMs(now)
-    if (editingKey) {
-      setKeys((prev) =>
-        prev.map((item) =>
-          item.id === editingKey.id
-            ? {
-                ...item,
-                name: draft.name,
-                monthly_limit_micros: draft.monthly_limit_micros,
-                allowed_models: draft.allowed_models,
-                allow_balance_query: draft.allow_balance_query,
-                routing: draft.routing,
-                expires_at_ms: draft.expires_at_ms,
-                updated_at_ms: now,
-              }
-            : item,
-        ),
-      )
-      handleFormOpenChange(false)
-      toast.success(`已更新「${draft.name}」配置`)
-      return
-    }
-
-    const { plaintext, keyPrefix } = generateMockApiKey()
-    const created: ApiKeyRecord = {
-      id: `ak-${now}`,
-      name: draft.name,
-      key_prefix: keyPrefix,
-      monthly_limit_micros: draft.monthly_limit_micros,
-      monthly_spent_micros: 0,
-      monthly_requests: 0,
-      allowed_models: draft.allowed_models,
-      allow_balance_query: draft.allow_balance_query,
-      routing: draft.routing,
-      status: "active",
-      last_used_at_ms: null,
-      expires_at_ms: draft.expires_at_ms,
-      created_at_ms: now,
-      updated_at_ms: now,
-    }
-    setKeys((prev) => [created, ...prev])
-    handleFormOpenChange(false)
-    setRevealedSecret({ name: created.name, plaintext })
+  function replaceKey(next: ApiKeyRecord) {
+    setKeys((prev) => prev.map((item) => (item.id === next.id ? next : item)))
   }
 
-  function handleToggleStatus(key: ApiKeyRecord, enabled: boolean) {
+  async function handleSaveForm(draft: ApiKeyDraft) {
+    try {
+      if (editingKey) {
+        replaceKey(await updateApiKey(editingKey.id, draft))
+        handleFormOpenChange(false)
+        toast.success(`已更新「${draft.name}」配置`, "保存成功")
+        return
+      }
+      const { key, plaintext } = await createApiKey(draft)
+      setKeys((prev) => [key, ...prev])
+      setNowMs(Date.now())
+      handleFormOpenChange(false)
+      setRevealedSecret({ name: key.name, plaintext })
+    } catch (error) {
+      toast.error(errorMessage(error), editingKey ? "保存失败" : "创建失败")
+    }
+  }
+
+  async function handleToggleStatus(key: ApiKeyRecord, enabled: boolean) {
     if (key.status === "revoked") return
     const nextStatus: ApiKeyStatus = enabled ? "active" : "disabled"
-    setKeys((prev) =>
-      prev.map((item) =>
-        item.id === key.id ? { ...item, status: nextStatus, updated_at_ms: Date.now() } : item,
-      ),
-    )
-    toast.success(`已${enabled ? "启用" : "禁用"}「${key.name}」`)
+    try {
+      replaceKey(await setApiKeyStatus(key.id, nextStatus))
+      toast.success(`已${enabled ? "启用" : "禁用"}「${key.name}」`)
+    } catch (error) {
+      toast.error(errorMessage(error), "操作失败")
+    }
   }
 
-  function handleConfirmRevoke() {
+  async function handleConfirmRevoke() {
     if (!revokingKey) return
     const target = revokingKey
-    setKeys((prev) =>
-      prev.map((item) =>
-        item.id === target.id
-          ? { ...item, status: "revoked", updated_at_ms: Date.now() }
-          : item,
-      ),
-    )
-    toast.success(`已永久吊销「${target.name}」`)
     setRevokingKey(null)
+    try {
+      replaceKey(await revokeApiKey(target.id))
+      toast.success(`已永久吊销「${target.name}」`)
+    } catch (error) {
+      toast.error(errorMessage(error), "吊销失败")
+    }
   }
 
-  function handleRemoveRevoked(key: ApiKeyRecord) {
+  async function handleRemoveRevoked(key: ApiKeyRecord) {
     if (key.status !== "revoked") return
-    setKeys((prev) => prev.filter((item) => item.id !== key.id))
-    toast.success(`已移除已吊销记录「${key.name}」`)
+    try {
+      await deleteApiKey(key.id)
+      setKeys((prev) => prev.filter((item) => item.id !== key.id))
+      toast.success(`已删除已吊销的密钥「${key.name}」`)
+    } catch (error) {
+      toast.error(errorMessage(error), "删除失败")
+    }
   }
 
   async function handleCopyText(text: string, onDone: () => void, successMsg: string) {
@@ -300,14 +309,10 @@ export function ApiKeysPage() {
     }
   }
 
-  function handleResetDemo() {
-    const now = Date.now()
-    setNowMs(now)
-    setKeys(createInitialApiKeys(now))
-    setSearch("")
-    setStatusFilter("all")
-    setPolicyFilter("all")
-    toast.success("已重置演示 API Key 数据")
+  function handleReload() {
+    setLoading(true)
+    setLoadError(null)
+    setReloadToken((t) => t + 1)
   }
 
   const guideSnippet = buildIntegrationSnippet(guideProtocol, "nx-live-YOUR_API_KEY")
@@ -323,7 +328,6 @@ export function ApiKeysPage() {
               <Badge variant="outline" className="font-mono">
                 nx-live-*
               </Badge>
-              <Badge variant="default">前端原型</Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整明文仅在创建时展示一次。
@@ -545,8 +549,22 @@ export function ApiKeysPage() {
           </div>
         </div>
 
+        {loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+            <span>{loadError}</span>
+            <Button size="xs" variant="outline" onClick={handleReload}>
+              重新加载
+            </Button>
+          </div>
+        )}
+
         {/* API Key 列表 */}
-        {filteredKeys.length === 0 ? (
+        {loading && keys.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-sm text-muted-foreground">
+            <Loader2Icon className="size-4 animate-spin" />
+            正在加载 API 密钥…
+          </div>
+        ) : filteredKeys.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
             <KeyRoundIcon className="mx-auto size-7 text-muted-foreground/60" />
             <div className="mt-3 text-sm font-semibold">
@@ -661,6 +679,62 @@ export function ApiKeysPage() {
                             {expiryBadge.label}
                           </Badge>
                         )}
+
+                        {item.ip_whitelist.length > 0 && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Badge variant="success" className="cursor-default">
+                                  <ShieldCheckIcon />
+                                  IP 白名单 {item.ip_whitelist.length}
+                                </Badge>
+                              }
+                            />
+                            <TooltipContent className="max-w-xs">
+                              <div className="space-y-1">
+                                <div className="font-semibold">仅允许以下 IP / 网段调用</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {item.ip_whitelist.map((rule) => (
+                                    <code
+                                      key={rule}
+                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                    >
+                                      {rule}
+                                    </code>
+                                  ))}
+                                </div>
+                              </div>
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+
+                        {item.ip_blacklist.length > 0 && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Badge variant="destructive" className="cursor-default">
+                                  <ShieldBanIcon />
+                                  IP 黑名单 {item.ip_blacklist.length}
+                                </Badge>
+                              }
+                            />
+                            <TooltipContent className="max-w-xs">
+                              <div className="space-y-1">
+                                <div className="font-semibold">禁止以下 IP / 网段调用</div>
+                                <div className="flex flex-wrap gap-1">
+                                  {item.ip_blacklist.map((rule) => (
+                                    <code
+                                      key={rule}
+                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                    >
+                                      {rule}
+                                    </code>
+                                  ))}
+                                </div>
+                              </div>
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
                     </div>
 
@@ -752,7 +826,10 @@ export function ApiKeysPage() {
                               {item.routing.merchants.bindings.length > 0
                                 ? item.routing.merchants.bindings
                                     .map((b) => {
-                                      const name = merchantMap.get(b.merchant_id)?.name ?? b.merchant_id
+                                      const channel = merchantMap.get(b.channel_id)
+                                      const name = channel
+                                        ? `${channel.name} · ${channel.channel_label}`
+                                        : "线路暂不可用"
                                       return item.routing.merchants.dispatch_strategy === "load_balance"
                                         ? `${name} (权重 ${b.weight})`
                                         : name
@@ -919,14 +996,13 @@ export function ApiKeysPage() {
           </div>
         )}
 
-        {/* 底部原型说明条 */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
           <span>
-            当前页面使用前端本地模拟数据（对应数据库表 <code className="font-mono">api_keys</code>），刷新页面后将恢复默认示例。
+            完整密钥仅在创建时显示一次，平台只保存哈希；本月花费与请求数来自网关调用日志。
           </span>
-          <Button size="xs" variant="ghost" onClick={handleResetDemo}>
-            <RotateCcwIcon />
-            重置示例数据
+          <Button size="xs" variant="ghost" onClick={handleReload} disabled={loading}>
+            <RefreshCwIcon className={cn(loading && "animate-spin")} />
+            刷新
           </Button>
         </div>
 
@@ -938,6 +1014,7 @@ export function ApiKeysPage() {
           initialMode={initialDialogMode}
           initialMerchantId={initialDialogMerchantId}
           models={selectableModels}
+          channels={channels}
           onSubmit={handleSaveForm}
         />
 

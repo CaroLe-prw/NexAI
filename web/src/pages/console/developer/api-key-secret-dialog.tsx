@@ -7,7 +7,13 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
-import { buildIntegrationSnippet, type SnippetProtocol } from "./api-keys-mock"
+import { buildIntegrationSnippet, type SnippetProtocol } from "./api-keys-shared"
+
+const PROTOCOL_LANG: Record<SnippetProtocol, string> = {
+  curl: "bash",
+  openai: "python",
+  anthropic: "shell",
+}
 
 export function ApiKeySecretDialog({
   open,
@@ -51,7 +57,7 @@ export function ApiKeySecretDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg space-y-4">
+      <DialogContent className="max-w-xl space-y-4">
         <div className="space-y-1.5 pr-6">
           <div className="flex items-center gap-2">
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -76,7 +82,7 @@ export function ApiKeySecretDialog({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-muted/40 p-2.5 pl-3.5">
-            <code className="min-w-0 flex-1 overflow-x-auto font-mono text-xs font-medium text-foreground select-all">
+            <code className="min-w-0 flex-1 break-all font-mono text-xs font-medium text-foreground select-all">
               {plaintextKey}
             </code>
             <Button size="sm" variant={copiedKey ? "secondary" : "default"} onClick={() => void handleCopyKey()}>
@@ -105,7 +111,7 @@ export function ApiKeySecretDialog({
                   type="button"
                   onClick={() => setProtocol(key)}
                   className={cn(
-                    "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    "cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
                     protocol === key
                       ? "border-primary bg-primary/10 text-primary"
                       : "bg-card text-muted-foreground hover:text-foreground",
@@ -117,20 +123,25 @@ export function ApiKeySecretDialog({
             </div>
           </div>
 
-          <div className="relative">
-            <pre className="overflow-x-auto rounded-lg border bg-muted/35 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+          <div className="overflow-hidden rounded-lg border bg-muted/35">
+            <div className="flex items-center justify-between border-b bg-muted/45 px-3 py-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                {PROTOCOL_LANG[protocol]}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="bg-card"
+                onClick={() => void handleCopySnippet()}
+              >
+                {copiedSnippet ? <CheckIcon /> : <CopyIcon />}
+                {copiedSnippet ? "已复制" : "复制"}
+              </Button>
+            </div>
+            <pre className="p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground">
               <code>{snippet}</code>
             </pre>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              className="absolute top-2 right-2 bg-card"
-              onClick={() => void handleCopySnippet()}
-            >
-              {copiedSnippet ? <CheckIcon /> : <CopyIcon />}
-              {copiedSnippet ? "已复制" : "复制"}
-            </Button>
           </div>
         </div>
 

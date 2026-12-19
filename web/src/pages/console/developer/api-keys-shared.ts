@@ -15,7 +15,7 @@ export type SmartRoutingConfig = {
 }
 
 export type MerchantBinding = {
-  merchant_id: string
+  channel_id: string
   weight: number
 }
 
@@ -41,6 +41,8 @@ export type ApiKeyRecord = {
   monthly_spent_micros: number
   monthly_requests: number
   allowed_models: string[] | null
+  ip_whitelist: string[]
+  ip_blacklist: string[]
   allow_balance_query: boolean
   routing: ApiKeyRouting
   status: ApiKeyStatus
@@ -54,6 +56,8 @@ export type ApiKeyDraft = {
   name: string
   monthly_limit_micros: number | null
   allowed_models: string[] | null
+  ip_whitelist: string[]
+  ip_blacklist: string[]
   allow_balance_query: boolean
   routing: ApiKeyRouting
   expires_at_ms: number | null
@@ -125,7 +129,7 @@ export const SMART_PRESETS: Record<
 
 export function createDefaultRouting(
   mode: KeyRoutingMode = "merchants",
-  initialMerchantIds: string[] = [],
+  initialChannelIds: string[] = [],
 ): ApiKeyRouting {
   return {
     mode,
@@ -134,7 +138,7 @@ export function createDefaultRouting(
       ...SMART_PRESETS.recommended.config,
     },
     merchants: {
-      bindings: initialMerchantIds.map((merchant_id) => ({ merchant_id, weight: 1 })),
+      bindings: initialChannelIds.map((channel_id) => ({ channel_id, weight: 1 })),
       dispatch_strategy: "session_first",
       max_acceptable_multiplier: 1.0,
       auto_fallback: false,
@@ -143,141 +147,9 @@ export function createDefaultRouting(
   }
 }
 
-export const SAMPLE_MODELS: SelectableModelOption[] = [
-  { id: "claude-sonnet-4-5", display_name: "Claude Sonnet 4.5", vendor: "Anthropic" },
-  { id: "gpt-4.1", display_name: "GPT-4.1", vendor: "OpenAI" },
-  { id: "gpt-4o", display_name: "GPT-4o", vendor: "OpenAI" },
-  { id: "o3-mini", display_name: "o3-mini", vendor: "OpenAI" },
-  { id: "gemini-2.5-pro", display_name: "Gemini 2.5 Pro", vendor: "Google" },
-  { id: "deepseek-reasoner", display_name: "DeepSeek R1", vendor: "DeepSeek" },
-  { id: "deepseek-chat", display_name: "DeepSeek V3", vendor: "DeepSeek" },
-  { id: "qwen-max", display_name: "Qwen Max", vendor: "Qwen" },
-]
-
 const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 const MIN_MS = 60 * 1000
-
-export function createInitialApiKeys(nowMs = Date.now()): ApiKeyRecord[] {
-  return [
-    {
-      id: "ak-prod-01",
-      name: "生产环境主力 Key",
-      key_prefix: "nx-live-8a9f",
-      monthly_limit_micros: 200_000_000,
-      monthly_spent_micros: 42_850_000,
-      monthly_requests: 12_480,
-      allowed_models: null,
-      allow_balance_query: true,
-      routing: createDefaultRouting("smart"),
-      status: "active",
-      last_used_at_ms: nowMs - 8 * MIN_MS,
-      expires_at_ms: null,
-      created_at_ms: nowMs - 45 * DAY_MS,
-      updated_at_ms: nowMs - 2 * DAY_MS,
-    },
-    {
-      id: "ak-cli-02",
-      name: "Claude Code CLI",
-      key_prefix: "nx-live-3c7d",
-      monthly_limit_micros: 25_000_000,
-      monthly_spent_micros: 21_500_000,
-      monthly_requests: 4_312,
-      allowed_models: ["claude-sonnet-4-5", "gpt-4.1"],
-      allow_balance_query: true,
-      routing: {
-        mode: "merchants",
-        smart: { preset: "recommended", ...SMART_PRESETS.recommended.config },
-        merchants: {
-          bindings: [
-            { merchant_id: "m-fast-cloud", weight: 1 },
-            { merchant_id: "m-harbor-node", weight: 1 },
-          ],
-          dispatch_strategy: "session_first",
-          max_acceptable_multiplier: 1.0,
-          auto_fallback: true,
-          fallback_min_multiplier: null,
-        },
-      },
-      status: "active",
-      last_used_at_ms: nowMs - 2 * HOUR_MS,
-      expires_at_ms: nowMs + 5 * DAY_MS,
-      created_at_ms: nowMs - 25 * DAY_MS,
-      updated_at_ms: nowMs - 5 * DAY_MS,
-    },
-    {
-      id: "ak-dev-03",
-      name: "本地调试脚本",
-      key_prefix: "nx-live-91e2",
-      monthly_limit_micros: null,
-      monthly_spent_micros: 3_450_000,
-      monthly_requests: 1_628,
-      allowed_models: ["deepseek-chat", "gpt-4o"],
-      allow_balance_query: false,
-      routing: {
-        mode: "merchants",
-        smart: { preset: "cheapest", ...SMART_PRESETS.cheapest.config },
-        merchants: {
-          bindings: [
-            { merchant_id: "m-whale-grid", weight: 2 },
-            { merchant_id: "m-fast-cloud", weight: 1 },
-          ],
-          dispatch_strategy: "load_balance",
-          max_acceptable_multiplier: 0.9,
-          auto_fallback: false,
-          fallback_min_multiplier: null,
-        },
-      },
-      status: "disabled",
-      last_used_at_ms: nowMs - 6 * DAY_MS,
-      expires_at_ms: null,
-      created_at_ms: nowMs - 18 * DAY_MS,
-      updated_at_ms: nowMs - 3 * DAY_MS,
-    },
-    {
-      id: "ak-ci-04",
-      name: "旧版 CI 流水线 Key",
-      key_prefix: "nx-live-04b1",
-      monthly_limit_micros: 100_000_000,
-      monthly_spent_micros: 64_200_000,
-      monthly_requests: 8_940,
-      allowed_models: ["gpt-4o", "claude-sonnet-4-5"],
-      allow_balance_query: false,
-      routing: {
-        mode: "smart",
-        smart: { preset: "cache", ...SMART_PRESETS.cache.config },
-        merchants: {
-          bindings: [],
-          dispatch_strategy: "session_first",
-          max_acceptable_multiplier: 1.0,
-          auto_fallback: false,
-          fallback_min_multiplier: null,
-        },
-      },
-      status: "revoked",
-      last_used_at_ms: nowMs - 21 * DAY_MS,
-      expires_at_ms: null,
-      created_at_ms: nowMs - 72 * DAY_MS,
-      updated_at_ms: nowMs - 20 * DAY_MS,
-    },
-  ]
-}
-
-const KEY_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-
-export function generateMockApiKey(): { plaintext: string; keyPrefix: string } {
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  let token = ""
-  for (const b of bytes) {
-    token += KEY_ALPHABET[b % KEY_ALPHABET.length]
-  }
-  const plaintext = `nx-live-${token}`
-  return {
-    plaintext,
-    keyPrefix: plaintext.slice(0, 12),
-  }
-}
 
 export function buildIntegrationSnippet(protocol: SnippetProtocol, apiKey: string): string {
   if (protocol === "curl") {
@@ -340,4 +212,63 @@ export function fromDateInputValueEndOfDay(dateStr: string): number | null {
   const [y, m, d] = dateStr.split("-").map(Number)
   if (!y || !m || !d) return null
   return new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+}
+
+const IPV4_PART = /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/
+
+function isValidIpv4(ip: string): boolean {
+  const parts = ip.split(".")
+  return parts.length === 4 && parts.every((part) => IPV4_PART.test(part))
+}
+
+function isValidIpv6(ip: string): boolean {
+  if (!ip || ip.includes(":::")) return false
+  const doubleColons = ip.split("::")
+  if (doubleColons.length > 2) return false
+  const isHexGroup = (g: string) => /^[0-9a-fA-F]{1,4}$/.test(g)
+  if (doubleColons.length === 1) {
+    const groups = ip.split(":")
+    return groups.length === 8 && groups.every(isHexGroup)
+  }
+  const left = doubleColons[0] ? doubleColons[0].split(":") : []
+  const right = doubleColons[1] ? doubleColons[1].split(":") : []
+  return left.length + right.length < 8 && left.every(isHexGroup) && right.every(isHexGroup)
+}
+
+export function isValidIpRule(raw: string): boolean {
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  const slashIdx = trimmed.indexOf("/")
+  if (slashIdx === -1) {
+    return isValidIpv4(trimmed) || isValidIpv6(trimmed)
+  }
+  const ip = trimmed.slice(0, slashIdx)
+  const prefixStr = trimmed.slice(slashIdx + 1)
+  if (!/^\d+$/.test(prefixStr)) return false
+  const prefix = Number(prefixStr)
+  if (isValidIpv4(ip)) return prefix >= 0 && prefix <= 32
+  if (isValidIpv6(ip)) return prefix >= 0 && prefix <= 128
+  return false
+}
+
+export function parseIpRulesInput(raw: string): { entries: string[]; invalid: string[] } {
+  const tokens = raw
+    .split(/[\s,，;；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const entries: string[] = []
+  const seen = new Set<string>()
+  const invalid: string[] = []
+  for (const token of tokens) {
+    if (!isValidIpRule(token)) {
+      invalid.push(token)
+      continue
+    }
+    const key = token.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      entries.push(token)
+    }
+  }
+  return { entries, invalid }
 }

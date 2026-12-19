@@ -98,6 +98,12 @@ pub enum ApiError {
     QualityRuleNotFound,
     QualityRuleInvalid,
     QualityRuleExists,
+    ApiKeyNotFound,
+    ApiKeyInvalid,
+    ApiKeyRevoked,
+    ApiKeyNotRevoked,
+    ApiKeyLimitReached,
+    ApiKeyChannelUnavailable,
     BadRequest,
     Unauthorized,
     Forbidden,
@@ -160,6 +166,12 @@ impl ApiError {
             Self::QualityRuleNotFound => 38001,
             Self::QualityRuleInvalid => 38002,
             Self::QualityRuleExists => 38003,
+            Self::ApiKeyNotFound => 39001,
+            Self::ApiKeyInvalid => 39002,
+            Self::ApiKeyRevoked => 39003,
+            Self::ApiKeyNotRevoked => 39004,
+            Self::ApiKeyLimitReached => 39005,
+            Self::ApiKeyChannelUnavailable => 39006,
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
             Self::Forbidden => 40300,
@@ -190,6 +202,8 @@ impl ApiError {
             | Self::ListingInvalid
             | Self::ListingModelUnavailable
             | Self::QualityRuleInvalid
+            | Self::ApiKeyInvalid
+            | Self::ApiKeyChannelUnavailable
             | Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
@@ -215,7 +229,10 @@ impl ApiError {
             | Self::ListingModelTaken
             | Self::ListingBanned
             | Self::ListingNotBanned
-            | Self::QualityRuleExists => StatusCode::CONFLICT,
+            | Self::QualityRuleExists
+            | Self::ApiKeyRevoked
+            | Self::ApiKeyNotRevoked
+            | Self::ApiKeyLimitReached => StatusCode::CONFLICT,
             Self::NotFound
             | Self::TagNotFound
             | Self::ModelNotFound
@@ -224,7 +241,8 @@ impl ApiError {
             | Self::ChannelNotFound
             | Self::ChannelTierNotFound
             | Self::ListingNotFound
-            | Self::QualityRuleNotFound => StatusCode::NOT_FOUND,
+            | Self::QualityRuleNotFound
+            | Self::ApiKeyNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -243,6 +261,14 @@ impl ApiError {
                 "质量检测规则不合法：请选择题型、1-20 个不重复且存在的标准模型，思考程度须为 none / minimal / low / medium / high / xhigh"
             }
             Self::QualityRuleExists => "该题型在所选分组下已有规则，请直接编辑",
+            Self::ApiKeyNotFound => "API 密钥不存在或已被删除",
+            Self::ApiKeyInvalid => {
+                "API 密钥参数不合法：请检查名称（1-64 字）、额度、模型白名单、IP 黑白名单、过期时间与路由配置"
+            }
+            Self::ApiKeyRevoked => "该 API 密钥已吊销，无法再修改或启用",
+            Self::ApiKeyNotRevoked => "只能删除已吊销的 API 密钥，请先吊销",
+            Self::ApiKeyLimitReached => "API 密钥数量已达上限，请先删除不再使用的密钥",
+            Self::ApiKeyChannelUnavailable => "绑定的线路不存在或已不可用，请重新选择",
             Self::Unauthorized => "未登录或登录已过期",
             Self::Forbidden => "没有权限执行该操作",
             Self::CatalogSyncRunning => "价格库正在同步中，请稍后再试",

@@ -1,3 +1,4 @@
+mod api_keys;
 mod auth;
 mod base_models;
 mod catalog;
@@ -74,6 +75,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/logout", post(auth::login::logout))
         .route("/api/auth/me", get(auth::login::me))
         .route("/api/platform-settings", get(settings::get))
+        .route("/api/models", get(api_keys::models))
+        .route("/api/keys", get(api_keys::list).post(api_keys::create))
+        .route(
+            "/api/keys/{id}",
+            put(api_keys::update).delete(api_keys::delete),
+        )
+        .route("/api/keys/{id}/status", patch(api_keys::set_status))
+        .route("/api/keys/{id}/revoke", post(api_keys::revoke))
         .route("/api/market/merchants", get(market::merchants))
         .route(
             "/api/market/channels/{id}/quality-probes",

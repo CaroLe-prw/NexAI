@@ -5,9 +5,12 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CoinsIcon,
+  Loader2Icon,
   PlusIcon,
   SearchIcon,
+  ShieldBanIcon,
   ShieldCheckIcon,
+  SlidersHorizontalIcon,
   SparklesIcon,
   StarIcon,
   XIcon,
@@ -29,12 +32,18 @@ import {
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { formatMultiplierFromBps, microsToUsdInput, usdInputToMicros } from "@/lib/format"
+import {
+  formatDurationMs,
+  formatMultiplierFromBps,
+  microsToUsdInput,
+  usdInputToMicros,
+} from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import {
   createDefaultRouting,
   fromDateInputValueEndOfDay,
+  parseIpRulesInput,
   SMART_PRESETS,
   toDateInputValue,
   type ApiKeyDraft,
@@ -44,13 +53,12 @@ import {
   type MerchantDispatchStrategy,
   type SelectableModelOption,
   type SmartRoutingPreset,
-} from "./api-keys-mock"
+} from "./api-keys-shared"
 import {
-  MARKET_MERCHANTS,
   merchantMultiplierRange,
   type MarketMerchant,
-  type TimelineSlotState,
-} from "./market-mock"
+  type MarketSlotState,
+} from "@/lib/market"
 
 type LimitMode = "unlimited" | "limited"
 type ModelScopeMode = "all" | "whitelist"
@@ -59,6 +67,7 @@ type MerchantSort = "recommended" | "multiplier" | "success" | "ttft" | "cache"
 
 const LIMIT_PRESETS_USD = ["10", "25", "50", "100", "500"] as const
 const DAY_MS = 24 * 60 * 60 * 1000
+const MAX_IP_RULES = 100
 
 const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = {
   recommended: "综合推荐",
@@ -68,10 +77,56 @@ const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = {
   cache: "最高缓存",
 }
 
-const SLOT_COLOR: Record<TimelineSlotState, string> = {
+const SLOT_COLOR: Record<MarketSlotState, string> = {
   ok: "bg-success",
   warn: "bg-warning",
   err: "bg-destructive",
+  none: "bg-muted",
+}
+
+function placeholderChannel(id: string): MarketMerchant {
+  return {
+    id,
+    merchant_id: "",
+    channel_label: "",
+    protocol: "openai",
+    name: "线路暂不可用",
+    slug: null,
+    description: "该线路已停用、熔断或下架，网关不会路由到它，建议移除",
+    primary_vendor: "",
+    tier_badges: [],
+    health: "unknown",
+    success_rate_pct: null,
+    cache_hit_pct: null,
+    avg_total_latency_ms: null,
+    avg_ttft_ms: null,
+    tps: null,
+    probe_passed: 0,
+    probe_total: 0,
+    recent_success_pct: null,
+    latest_round_passed: null,
+    latest_pelican: null,
+    timeline: [],
+    quality_timeline: [],
+    quality: [],
+    listings: [],
+  }
+}
+
+function channelTitle(m: MarketMerchant): string {
+  return m.channel_label ? `${m.name} · ${m.channel_label}` : m.name
+}
+
+function pct(value: number | null): string {
+  return value === null ? "—" : `${value.toFixed(1)}%`
+}
+
+function descNull(a: number | null, b: number | null): number {
+  return (b ?? -Infinity) - (a ?? -Infinity)
+}
+
+function ascNull(a: number | null, b: number | null): number {
+  return (a ?? Infinity) - (b ?? Infinity)
 }
 
 function computeExpiryFromPreset(
@@ -102,6 +157,7 @@ export function ApiKeyFormDialog({
   initialMode = "merchants",
   initialMerchantId,
   models,
+  channels,
   onSubmit,
 }: {
   open: boolean
@@ -110,7 +166,8 @@ export function ApiKeyFormDialog({
   initialMode?: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
-  onSubmit: (draft: ApiKeyDraft) => void
+  channels: MarketMerchant[]
+  onSubmit: (draft: ApiKeyDraft) => Promise<void> | void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -122,6 +179,7 @@ export function ApiKeyFormDialog({
             initialMode={initialMode}
             initialMerchantId={initialMerchantId}
             models={models}
+            channels={channels}
             onClose={() => onOpenChange(false)}
             onSubmit={onSubmit}
           />
@@ -136,6 +194,7 @@ function ApiKeyFormBody({
   initialMode,
   initialMerchantId,
   models,
+  channels,
   onClose,
   onSubmit,
 }: {
@@ -143,23 +202,32 @@ function ApiKeyFormBody({
   initialMode: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
+  channels: MarketMerchant[]
   onClose: () => void
-  onSubmit: (draft: ApiKeyDraft) => void
+  onSubmit: (draft: ApiKeyDraft) => Promise<void> | void
 }) {
   const isEditing = editingKey !== null
   const [openedAtMs] = useState(() => Date.now())
 
+  const [initialChannelIds] = useState<string[]>(() => {
+    if (!initialMerchantId) return []
+    const byChannel = channels.filter((m) => m.id === initialMerchantId)
+    if (byChannel.length > 0) return byChannel.map((m) => m.id)
+    return channels.filter((m) => m.merchant_id === initialMerchantId).map((m) => m.id)
+  })
+
   const baseRouting = useMemo(() => {
     if (editingKey) return editingKey.routing
-    if (initialMerchantId && MARKET_MERCHANTS.some((m) => m.id === initialMerchantId)) {
-      return createDefaultRouting("merchants", [initialMerchantId])
+    if (initialChannelIds.length > 0) {
+      return createDefaultRouting("merchants", initialChannelIds)
     }
     return createDefaultRouting(initialMode, [])
-  }, [editingKey, initialMode, initialMerchantId])
+  }, [editingKey, initialMode, initialChannelIds])
 
-  const initialMerchantObj = initialMerchantId
-    ? MARKET_MERCHANTS.find((m) => m.id === initialMerchantId)
-    : null
+  const initialMerchantObj =
+    initialChannelIds.length > 0
+      ? (channels.find((m) => m.id === initialChannelIds[0]) ?? null)
+      : null
 
   const [routingMode, setRoutingMode] = useState<KeyRoutingMode>(baseRouting.mode)
   const [name, setName] = useState(() =>
@@ -171,7 +239,7 @@ function ApiKeyFormBody({
   const [merchantSearch, setMerchantSearch] = useState("")
   const [merchantSort, setMerchantSort] = useState<MerchantSort>("recommended")
   const [onlyFavoriteMerchants, setOnlyFavoriteMerchants] = useState(false)
-  const [favoriteMerchantIds] = useState<string[]>(["m-fast-cloud", "m-harbor-node"])
+  const [favoriteMerchantIds] = useState<string[]>([])
   const [boundMerchantsList, setBoundMerchantsList] = useState<MerchantBinding[]>(
     () => baseRouting.merchants.bindings,
   )
@@ -234,45 +302,53 @@ function ApiKeyFormBody({
       ? toDateInputValue(editingKey.expires_at_ms)
       : toDateInputValue(openedAtMs + 30 * DAY_MS),
   )
+  const [ipWhitelistText, setIpWhitelistText] = useState(
+    () => editingKey?.ip_whitelist.join("\n") ?? "",
+  )
+  const [ipBlacklistText, setIpBlacklistText] = useState(
+    () => editingKey?.ip_blacklist.join("\n") ?? "",
+  )
 
   const [allowBalanceQuery, setAllowBalanceQuery] = useState(
     () => editingKey?.allow_balance_query ?? true,
   )
   const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
 
   const todayDateStr = toDateInputValue(openedAtMs)
-  const merchantById = useMemo(
-    () => new Map(MARKET_MERCHANTS.map((m) => [m.id, m])),
-    [],
-  )
+  const merchantById = useMemo(() => new Map(channels.map((m) => [m.id, m])), [channels])
   const favoriteSet = useMemo(() => new Set(favoriteMerchantIds), [favoriteMerchantIds])
   const boundSet = useMemo(
-    () => new Set(boundMerchantsList.map((b) => b.merchant_id)),
+    () => new Set(boundMerchantsList.map((b) => b.channel_id)),
     [boundMerchantsList],
   )
 
   const vendorCounts = useMemo(() => {
     const counts = new Map<string, number>()
-    for (const m of MARKET_MERCHANTS) {
+    for (const m of channels) {
       const seen = new Set<string>()
-      for (const l of m.listings) seen.add(l.tier_vendor)
+      for (const l of m.listings) seen.add(l.tier_vendor ?? l.vendor)
       for (const v of seen) counts.set(v, (counts.get(v) ?? 0) + 1)
     }
     return Array.from(counts.entries()).map(([vendor, count]) => ({ vendor, count }))
-  }, [])
+  }, [channels])
 
   const filteredMerchants = useMemo(() => {
     const q = merchantSearch.trim().toLowerCase()
-    const list = MARKET_MERCHANTS.filter((m) => {
+    const list = channels.filter((m) => {
       if (onlyFavoriteMerchants && !favoriteSet.has(m.id)) return false
-      if (vendorTab !== "all" && !m.listings.some((l) => l.tier_vendor === vendorTab)) {
+      if (
+        vendorTab !== "all" &&
+        !m.listings.some((l) => (l.tier_vendor ?? l.vendor) === vendorTab)
+      ) {
         return false
       }
       if (!q) return true
       return (
         m.name.toLowerCase().includes(q) ||
-        m.slug.toLowerCase().includes(q) ||
-        m.description.toLowerCase().includes(q) ||
+        m.channel_label.toLowerCase().includes(q) ||
+        (m.slug ?? "").toLowerCase().includes(q) ||
+        (m.description ?? "").toLowerCase().includes(q) ||
         m.listings.some((l) => l.base_model_id.toLowerCase().includes(q))
       )
     })
@@ -282,26 +358,28 @@ function ApiKeyFormBody({
         return merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
       }
       if (merchantSort === "success") {
-        return b.success_rate_pct - a.success_rate_pct
+        return descNull(a.success_rate_pct, b.success_rate_pct)
       }
       if (merchantSort === "ttft") {
-        return a.avg_ttft_ms - b.avg_ttft_ms
+        return ascNull(a.avg_ttft_ms, b.avg_ttft_ms)
       }
       if (merchantSort === "cache") {
-        return b.cache_hit_pct - a.cache_hit_pct
+        return descNull(a.cache_hit_pct, b.cache_hit_pct)
       }
-      return b.rating - a.rating || merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
+      return (
+        descNull(a.success_rate_pct, b.success_rate_pct) ||
+        merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
+      )
     })
-  }, [onlyFavoriteMerchants, favoriteSet, vendorTab, merchantSearch, merchantSort])
+  }, [channels, onlyFavoriteMerchants, favoriteSet, vendorTab, merchantSearch, merchantSort])
 
   const boundMerchants = useMemo(
     () =>
       boundMerchantsList
-        .map((binding) => {
-          const merchant = merchantById.get(binding.merchant_id)
-          return merchant ? { merchant, weight: binding.weight } : null
-        })
-        .filter((item): item is { merchant: MarketMerchant; weight: number } => item !== null),
+        .map((binding) => ({
+          merchant: merchantById.get(binding.channel_id) ?? placeholderChannel(binding.channel_id),
+          weight: binding.weight,
+        })),
     [boundMerchantsList, merchantById],
   )
 
@@ -328,12 +406,14 @@ function ApiKeyFormBody({
   }, [allSelectableModels, modelSearch])
 
   const selectedModelSet = useMemo(() => new Set(selectedModels), [selectedModels])
+  const parsedIpWhitelist = useMemo(() => parseIpRulesInput(ipWhitelistText), [ipWhitelistText])
+  const parsedIpBlacklist = useMemo(() => parseIpRulesInput(ipBlacklistText), [ipBlacklistText])
 
   function toggleBoundMerchant(id: string) {
     setBoundMerchantsList((prev) =>
-      prev.some((b) => b.merchant_id === id)
-        ? prev.filter((b) => b.merchant_id !== id)
-        : [...prev, { merchant_id: id, weight: 1 }],
+      prev.some((b) => b.channel_id === id)
+        ? prev.filter((b) => b.channel_id !== id)
+        : [...prev, { channel_id: id, weight: 1 }],
     )
     setError(null)
   }
@@ -342,7 +422,7 @@ function ApiKeyFormBody({
     const parsed = Number.parseInt(raw, 10)
     const nextWeight = Number.isFinite(parsed) && parsed > 0 ? Math.min(1000, parsed) : 1
     setBoundMerchantsList((prev) =>
-      prev.map((b) => (b.merchant_id === id ? { ...b, weight: nextWeight } : b)),
+      prev.map((b) => (b.channel_id === id ? { ...b, weight: nextWeight } : b)),
     )
   }
 
@@ -388,8 +468,9 @@ function ApiKeyFormBody({
     setError(null)
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (saving) return
     const trimmedName = name.trim()
     if (!trimmedName) {
       setError("请输入 Key 名称，方便后续在列表中辨认。")
@@ -451,6 +532,36 @@ function ApiKeyFormBody({
       expiresAtMs = parsedDate
     }
 
+    if (parsedIpWhitelist.invalid.length > 0) {
+      setLimitsOpen(true)
+      setError(`IP 白名单包含无效地址或网段：${parsedIpWhitelist.invalid[0]}`)
+      return
+    }
+    if (parsedIpWhitelist.entries.length > MAX_IP_RULES) {
+      setLimitsOpen(true)
+      setError(`IP 白名单最多支持 ${MAX_IP_RULES} 条规则。`)
+      return
+    }
+    if (parsedIpBlacklist.invalid.length > 0) {
+      setLimitsOpen(true)
+      setError(`IP 黑名单包含无效地址或网段：${parsedIpBlacklist.invalid[0]}`)
+      return
+    }
+    if (parsedIpBlacklist.entries.length > MAX_IP_RULES) {
+      setLimitsOpen(true)
+      setError(`IP 黑名单最多支持 ${MAX_IP_RULES} 条规则。`)
+      return
+    }
+    const whitelistLower = new Set(parsedIpWhitelist.entries.map((item) => item.toLowerCase()))
+    const conflictingIp = parsedIpBlacklist.entries.find((item) =>
+      whitelistLower.has(item.toLowerCase()),
+    )
+    if (conflictingIp) {
+      setLimitsOpen(true)
+      setError(`同一 IP 或网段不能同时出现在白名单和黑名单中：${conflictingIp}`)
+      return
+    }
+
     const parsedMaxAcceptable = parseOptionalNumber(maxAcceptableMult)
     const parsedFallbackMin = autoFallback ? parseOptionalNumber(fallbackMinMult) : null
     if (
@@ -463,33 +574,40 @@ function ApiKeyFormBody({
       return
     }
 
-    onSubmit({
-      name: trimmedName,
-      monthly_limit_micros: monthlyLimitMicros,
-      allowed_models: allowedModels,
-      allow_balance_query: allowBalanceQuery,
-      routing: {
-        mode: routingMode,
-        smart: {
-          preset: smartPreset,
-          min_multiplier: parsedMinMult,
-          max_multiplier: parsedMaxMult,
-          min_cache_hit_pct: parseOptionalNumber(minCachePct),
-          min_success_rate_pct: parseOptionalNumber(minSuccessPct),
-          max_ttft_s: parseOptionalNumber(maxTtftSec),
-          session_cache_margin_pct: parseOptionalNumber(sessionCacheMargin),
-          session_success_margin_pct: parseOptionalNumber(sessionSuccessMargin),
+    setSaving(true)
+    try {
+      await onSubmit({
+        name: trimmedName,
+        monthly_limit_micros: monthlyLimitMicros,
+        allowed_models: allowedModels,
+        ip_whitelist: parsedIpWhitelist.entries,
+        ip_blacklist: parsedIpBlacklist.entries,
+        allow_balance_query: allowBalanceQuery,
+        routing: {
+          mode: routingMode,
+          smart: {
+            preset: smartPreset,
+            min_multiplier: parsedMinMult,
+            max_multiplier: parsedMaxMult,
+            min_cache_hit_pct: parseOptionalNumber(minCachePct),
+            min_success_rate_pct: parseOptionalNumber(minSuccessPct),
+            max_ttft_s: parseOptionalNumber(maxTtftSec),
+            session_cache_margin_pct: parseOptionalNumber(sessionCacheMargin),
+            session_success_margin_pct: parseOptionalNumber(sessionSuccessMargin),
+          },
+          merchants: {
+            bindings: boundMerchantsList,
+            dispatch_strategy: dispatchStrategy,
+            max_acceptable_multiplier: parsedMaxAcceptable,
+            auto_fallback: autoFallback,
+            fallback_min_multiplier: parsedFallbackMin,
+          },
         },
-        merchants: {
-          bindings: boundMerchantsList,
-          dispatch_strategy: dispatchStrategy,
-          max_acceptable_multiplier: parsedMaxAcceptable,
-          auto_fallback: autoFallback,
-          fallback_min_multiplier: parsedFallbackMin,
-        },
-      },
-      expires_at_ms: expiresAtMs,
-    })
+        expires_at_ms: expiresAtMs,
+      })
+    } finally {
+      setSaving(false)
+    }
   }
 
   // 计算会话余量提示
@@ -514,6 +632,14 @@ function ApiKeyFormBody({
             : customDate || "自定义"
   const limitSummaryText = limitMode === "unlimited" ? "无限制" : `$${limitUsd || "0"}/月`
   const modelSummaryText = modelScope === "all" ? "全部" : `白名单 ${selectedModels.length} 个`
+  const ipSummaryText =
+    parsedIpWhitelist.entries.length === 0 && parsedIpBlacklist.entries.length === 0
+      ? "不限"
+      : parsedIpWhitelist.entries.length > 0 && parsedIpBlacklist.entries.length > 0
+        ? `白 ${parsedIpWhitelist.entries.length} · 黑 ${parsedIpBlacklist.entries.length}`
+        : parsedIpWhitelist.entries.length > 0
+          ? `白名单 ${parsedIpWhitelist.entries.length}`
+          : `黑名单 ${parsedIpBlacklist.entries.length}`
 
   return (
     <>
@@ -570,7 +696,7 @@ function ApiKeyFormBody({
               )}
             >
               <span>全部商户</span>
-              <span className="font-mono text-[10px] opacity-75">{MARKET_MERCHANTS.length}</span>
+              <span className="font-mono text-[10px] opacity-75">{channels.length}</span>
             </button>
             {vendorCounts.map(({ vendor, count }) => (
               <button
@@ -737,20 +863,26 @@ function ApiKeyFormBody({
                                 <div className="flex items-center gap-1.5">
                                   <ProviderIcon provider={m.primary_vendor} className="size-3.5 shrink-0" />
                                   <span className="truncate font-semibold text-foreground">
-                                    {m.name}
+                                    {channelTitle(m)}
                                   </span>
-                                  <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                                    {m.slug}/
-                                  </code>
+                                  {m.slug && (
+                                    <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                      {m.slug}
+                                    </code>
+                                  )}
                                   <span
                                     className={cn(
                                       "size-1.5 shrink-0 rounded-full",
-                                      m.health === "healthy" ? "bg-success" : "bg-warning",
+                                      m.health === "healthy"
+                                        ? "bg-success"
+                                        : m.health === "unknown"
+                                          ? "bg-muted-foreground/40"
+                                          : "bg-warning",
                                     )}
                                   />
                                 </div>
                                 <div className="truncate text-[11px] text-muted-foreground">
-                                  {m.description}
+                                  {m.description || "该商户暂未填写介绍"}
                                 </div>
                                 <div className="truncate font-mono text-[10px] text-muted-foreground">
                                   {modelPreview}
@@ -763,16 +895,16 @@ function ApiKeyFormBody({
                               {formatMultiplierFromBps(minBps)}
                             </span>
                             <span className="text-right font-mono text-[11px] text-foreground">
-                              {m.success_rate_pct.toFixed(1)}%
+                              {pct(m.success_rate_pct)}
                             </span>
                             <span className="text-right font-mono text-[11px] text-muted-foreground">
-                              {m.avg_ttft_ms}ms
+                              {formatDurationMs(m.avg_ttft_ms)}
                             </span>
                             <span className="text-right font-mono text-[11px] text-success">
-                              {m.cache_hit_pct.toFixed(1)}%
+                              {pct(m.cache_hit_pct)}
                             </span>
                             <span className="text-right font-mono text-[11px] text-muted-foreground">
-                              {m.tps.toFixed(1)}
+                              {m.tps === null ? "—" : m.tps.toFixed(1)}
                             </span>
                           </button>
                         )
@@ -846,10 +978,19 @@ function ApiKeyFormBody({
                             <Badge variant="outline" className="shrink-0 text-[10px]">
                               商户广场
                             </Badge>
-                            <span className="truncate font-semibold text-foreground">{m.name}</span>
-                            <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                              {m.slug}/
-                            </code>
+                            <span
+                              className={cn(
+                                "truncate font-semibold",
+                                merchantById.has(m.id) ? "text-foreground" : "text-destructive",
+                              )}
+                            >
+                              {channelTitle(m)}
+                            </span>
+                            {m.slug && (
+                              <code className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                {m.slug}
+                              </code>
+                            )}
                             <span className="font-mono text-[11px] text-foreground">
                               {formatMultiplierFromBps(minBps)}
                             </span>
@@ -858,10 +999,10 @@ function ApiKeyFormBody({
                               正常 {m.probe_passed}/{m.probe_total}
                             </span>
                             <div className="hidden items-center gap-0.5 md:flex">
-                              {m.timeline_24.slice(-12).map((slot, i) => (
+                              {m.timeline.slice(-12).map((slot, i) => (
                                 <span
                                   key={i}
-                                  className={cn("h-3 w-1 rounded-[1px]", SLOT_COLOR[slot])}
+                                  className={cn("h-3 w-1 rounded-[1px]", SLOT_COLOR[slot.state])}
                                 />
                               ))}
                             </div>
@@ -1139,12 +1280,18 @@ function ApiKeyFormBody({
             </div>
           )}
 
-          {/* 折叠高级限制条（对齐参考图 #1：过期 永不 · 额度 无限制 · 模型 全部 · 变动） */}
-          <div className="rounded-xl border bg-background">
+          {/* 折叠高级限制条：过期 / 额度 / 模型白名单 */}
+          <div
+            className={cn(
+              "overflow-hidden rounded-xl border bg-background transition-colors",
+              limitsOpen ? "border-primary/35" : "hover:border-primary/40",
+            )}
+          >
             <button
               type="button"
+              aria-expanded={limitsOpen}
               onClick={() => setLimitsOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-xs"
+              className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
             >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span>
@@ -1161,9 +1308,21 @@ function ApiKeyFormBody({
                   <span className="text-muted-foreground">模型</span>{" "}
                   <strong className="font-medium text-foreground">{modelSummaryText}</strong>
                 </span>
+                <span>
+                  <span className="text-muted-foreground">IP</span>{" "}
+                  <strong className="font-medium text-foreground">{ipSummaryText}</strong>
+                </span>
               </div>
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <span>变动</span>
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                  limitsOpen
+                    ? "border-border bg-muted text-foreground group-hover:bg-muted/80"
+                    : "border-primary/30 bg-primary/10 text-primary group-hover:border-primary/50 group-hover:bg-primary/15",
+                )}
+              >
+                <SlidersHorizontalIcon className="size-3.5" />
+                <span>{limitsOpen ? "收起设置" : "修改设置"}</span>
                 <ChevronDownIcon
                   className={cn("size-3.5 transition-transform", limitsOpen && "rotate-180")}
                 />
@@ -1367,6 +1526,99 @@ function ApiKeyFormBody({
                     )}
                   </div>
                 </div>
+
+                {/* IP 访问控制（白名单 / 黑名单） */}
+                <div className="space-y-2.5 border-t pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <ShieldCheckIcon className="size-3.5 text-primary" />
+                      IP 访问控制
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      支持 IPv4 / IPv6 与 CIDR 网段，换行或逗号分隔；黑名单优先于白名单
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label
+                          htmlFor="api-key-ip-whitelist"
+                          className="flex items-center gap-1 text-xs font-medium text-foreground"
+                        >
+                          <ShieldCheckIcon className="size-3.5 text-success" />
+                          IP 白名单
+                        </Label>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {parsedIpWhitelist.entries.length > 0
+                            ? `${parsedIpWhitelist.entries.length} 条`
+                            : "不限制"}
+                        </span>
+                      </div>
+                      <textarea
+                        id="api-key-ip-whitelist"
+                        rows={3}
+                        value={ipWhitelistText}
+                        onChange={(e) => {
+                          setIpWhitelistText(e.target.value)
+                          setError(null)
+                        }}
+                        aria-invalid={parsedIpWhitelist.invalid.length > 0}
+                        placeholder={"留空不限来源，每行一个 IP 或 CIDR\n203.0.113.10\n10.0.0.0/8"}
+                        className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive"
+                      />
+                      {parsedIpWhitelist.invalid.length > 0 ? (
+                        <p className="text-[11px] text-destructive">
+                          无效格式：{parsedIpWhitelist.invalid.slice(0, 3).join("、")}
+                          {parsedIpWhitelist.invalid.length > 3 ? " 等" : ""}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground">
+                          填写后仅允许匹配的 IP 或网段调用此密钥。
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label
+                          htmlFor="api-key-ip-blacklist"
+                          className="flex items-center gap-1 text-xs font-medium text-foreground"
+                        >
+                          <ShieldBanIcon className="size-3.5 text-destructive" />
+                          IP 黑名单
+                        </Label>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {parsedIpBlacklist.entries.length > 0
+                            ? `${parsedIpBlacklist.entries.length} 条`
+                            : "未配置"}
+                        </span>
+                      </div>
+                      <textarea
+                        id="api-key-ip-blacklist"
+                        rows={3}
+                        value={ipBlacklistText}
+                        onChange={(e) => {
+                          setIpBlacklistText(e.target.value)
+                          setError(null)
+                        }}
+                        aria-invalid={parsedIpBlacklist.invalid.length > 0}
+                        placeholder={"每行一个需拦截的 IP 或 CIDR\n198.51.100.7\n192.0.2.0/24"}
+                        className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive"
+                      />
+                      {parsedIpBlacklist.invalid.length > 0 ? (
+                        <p className="text-[11px] text-destructive">
+                          无效格式：{parsedIpBlacklist.invalid.slice(0, 3).join("、")}
+                          {parsedIpBlacklist.invalid.length > 3 ? " 等" : ""}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-muted-foreground">
+                          命中的 IP 将被直接拒绝，可配合白名单网段排除单个 IP。
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1399,8 +1651,8 @@ function ApiKeyFormBody({
           <Button type="button" variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button type="submit">
-            {!isEditing && <SparklesIcon />}
+          <Button type="submit" disabled={saving}>
+            {saving ? <Loader2Icon className="animate-spin" /> : !isEditing && <SparklesIcon />}
             {isEditing ? "保存修改" : "创建 API 密钥"}
           </Button>
         </div>
