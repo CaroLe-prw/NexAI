@@ -15,12 +15,16 @@ use crate::{
 const MAX_MODELS: usize = 20;
 const MAX_MODEL_ID_CHARS: usize = 128;
 const REASONING_EFFORTS: [&str; 6] = ["none", "minimal", "low", "medium", "high", "xhigh"];
+const MIN_INTERVAL_SECS: i32 = 60;
+const MAX_INTERVAL_SECS: i32 = 86_400;
+const DEFAULT_INTERVAL_SECS: i32 = 300;
 
 macro_rules! select_rules {
     ($tail:literal) => {
         concat!(
             "SELECT r.id, r.kind, r.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
-                r.model_ids, r.fallback_any, r.reasoning_effort, r.enabled,
+                r.model_ids, r.fallback_any, r.reasoning_effort, r.enabled, r.interval_secs,
+                (EXTRACT(EPOCH FROM r.last_run_at) * 1000)::bigint AS last_run_at_ms,
                 (EXTRACT(EPOCH FROM r.updated_at) * 1000)::bigint AS updated_at_ms
              FROM quality_probe_rules r
              LEFT JOIN channel_tiers t ON t.id = r.tier_id ",
@@ -40,6 +44,8 @@ pub struct RuleView {
     fallback_any: bool,
     reasoning_effort: Option<String>,
     enabled: bool,
+    interval_secs: i32,
+    last_run_at_ms: Option<i64>,
     updated_at_ms: i64,
 }
 
@@ -65,10 +71,16 @@ pub struct RuleInput {
     reasoning_effort: Option<String>,
     #[serde(default = "default_enabled")]
     enabled: bool,
+    #[serde(default = "default_interval_secs")]
+    interval_secs: i32,
 }
 
 fn default_enabled() -> bool {
     true
+}
+
+fn default_interval_secs() -> i32 {
+    DEFAULT_INTERVAL_SECS
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -79,6 +91,7 @@ struct RuleFields {
     fallback_any: bool,
     reasoning_effort: Option<&'static str>,
     enabled: bool,
+    interval_secs: i32,
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<ApiResponse<RuleList>, ApiError> {
@@ -100,8 +113,8 @@ pub async fn create(
     ensure_references(&state, &fields).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO quality_probe_rules
-            (kind, tier_id, model_ids, fallback_any, reasoning_effort, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6)
+            (kind, tier_id, model_ids, fallback_any, reasoning_effort, enabled, interval_secs)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id",
     )
     .bind(fields.kind)
@@ -110,6 +123,7 @@ pub async fn create(
     .bind(fields.fallback_any)
     .bind(fields.reasoning_effort)
     .bind(fields.enabled)
+    .bind(fields.interval_secs)
     .fetch_one(&state.db)
     .await
     .map_err(write_error("create quality rule"))?;
@@ -128,7 +142,7 @@ pub async fn update(
     let updated: Option<Uuid> = sqlx::query_scalar(
         "UPDATE quality_probe_rules
          SET kind = $2, tier_id = $3, model_ids = $4, fallback_any = $5,
-             reasoning_effort = $6, enabled = $7
+             reasoning_effort = $6, enabled = $7, interval_secs = $8
          WHERE id = $1
          RETURNING id",
     )
@@ -139,6 +153,7 @@ pub async fn update(
     .bind(fields.fallback_any)
     .bind(fields.reasoning_effort)
     .bind(fields.enabled)
+    .bind(fields.interval_secs)
     .fetch_optional(&state.db)
     .await
     .map_err(write_error("update quality rule"))?;
@@ -230,6 +245,9 @@ fn validate(input: RuleInput) -> Result<RuleFields, ApiError> {
                 .ok_or(ApiError::QualityRuleInvalid)?,
         ),
     };
+    if !(MIN_INTERVAL_SECS..=MAX_INTERVAL_SECS).contains(&input.interval_secs) {
+        return Err(ApiError::QualityRuleInvalid);
+    }
     Ok(RuleFields {
         kind,
         tier_id,
@@ -237,6 +255,7 @@ fn validate(input: RuleInput) -> Result<RuleFields, ApiError> {
         fallback_any: input.fallback_any,
         reasoning_effort,
         enabled: input.enabled,
+        interval_secs: input.interval_secs,
     })
 }
 
@@ -266,6 +285,7 @@ mod tests {
             fallback_any: true,
             reasoning_effort: effort.map(str::to_owned),
             enabled: true,
+            interval_secs: DEFAULT_INTERVAL_SECS,
         }
     }
 
@@ -281,6 +301,7 @@ mod tests {
         assert_eq!(fields.tier_id, None);
         assert_eq!(fields.model_ids, vec!["gpt-6.3-astra", "gpt-6.2-astra"]);
         assert_eq!(fields.reasoning_effort, Some("high"));
+        assert_eq!(fields.interval_secs, DEFAULT_INTERVAL_SECS);
         let blank = validate(input("candy", &["m"], Some(""))).unwrap();
         assert_eq!(blank.reasoning_effort, None);
     }
@@ -302,5 +323,10 @@ mod tests {
             validate(input("candy", &refs, None)),
             Err(ApiError::QualityRuleInvalid)
         );
+        for secs in [0, MIN_INTERVAL_SECS - 1, MAX_INTERVAL_SECS + 1] {
+            let mut bad = input("candy", &["m"], None);
+            bad.interval_secs = secs;
+            assert_eq!(validate(bad), Err(ApiError::QualityRuleInvalid));
+        }
     }
 }

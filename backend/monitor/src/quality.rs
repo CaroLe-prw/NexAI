@@ -71,6 +71,7 @@ struct RuleRow {
     model_ids: Vec<String>,
     fallback_any: bool,
     reasoning_effort: Option<String>,
+    due: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +82,7 @@ struct Rule {
     model_ids: Vec<String>,
     fallback_any: bool,
     reasoning_effort: Option<String>,
+    due: bool,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -171,7 +173,9 @@ async fn run_round(state: &Arc<MonitorState>) {
 
 async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
     let rules: Vec<RuleRow> = sqlx::query_as(
-        "SELECT id, kind, tier_id, model_ids, fallback_any, reasoning_effort
+        "SELECT id, kind, tier_id, model_ids, fallback_any, reasoning_effort,
+                (last_run_at IS NULL
+                 OR last_run_at <= now() - make_interval(secs => interval_secs)) AS due
          FROM quality_probe_rules WHERE enabled",
     )
     .fetch_all(&state.db)
@@ -186,10 +190,11 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
                 model_ids: row.model_ids,
                 fallback_any: row.fallback_any,
                 reasoning_effort: row.reasoning_effort,
+                due: row.due,
             })
         })
         .collect();
-    if rules.is_empty() {
+    if !rules.iter().any(|r| r.due) {
         return Ok(0);
     }
 
@@ -220,7 +225,7 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
     for (_, listings) in &channels {
         let tier = listings.first().and_then(|t| t.tier_id.as_deref());
         for kind in QualityKind::ALL {
-            let Some(rule) = resolve_rule(&rules, kind, tier) else {
+            let Some(rule) = resolve_rule(&rules, kind, tier).filter(|r| r.due) else {
                 continue;
             };
             let available: Vec<&str> = listings.iter().map(|t| t.base_model_id.as_str()).collect();
@@ -245,6 +250,13 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
     if jobs.is_empty() {
         return Ok(0);
     }
+    let mut ran: Vec<Uuid> = jobs.iter().map(|j| j.rule.id).collect();
+    ran.sort_unstable();
+    ran.dedup();
+    sqlx::query("UPDATE quality_probe_rules SET last_run_at = now() WHERE id = ANY($1)")
+        .bind(&ran)
+        .execute(&state.db)
+        .await?;
 
     let count = jobs.len();
     let semaphore = Arc::new(Semaphore::new(state.config.quality_concurrency));
@@ -530,6 +542,7 @@ mod tests {
             model_ids: models.iter().map(|m| (*m).to_owned()).collect(),
             fallback_any: any,
             reasoning_effort: None,
+            due: true,
         }
     }
 
@@ -547,6 +560,15 @@ mod tests {
         let none = resolve_rule(&rules, QualityKind::Candy, None).unwrap();
         assert_eq!(none.model_ids, vec!["c".to_owned()]);
         assert!(resolve_rule(&rules[..1], QualityKind::Candy, Some("pro")).is_none());
+    }
+
+    #[test]
+    fn tier_rule_not_due_does_not_fall_back_to_default() {
+        let mut tier = rule(QualityKind::Pelican, Some("pro"), &["b"], false);
+        tier.due = false;
+        let rules = vec![rule(QualityKind::Pelican, None, &["a"], false), tier];
+        let resolved = resolve_rule(&rules, QualityKind::Pelican, Some("pro"));
+        assert!(resolved.filter(|r| r.due).is_none());
     }
 
     #[test]

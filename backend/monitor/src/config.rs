@@ -31,7 +31,7 @@ impl MonitorConfig {
         let test_poll_secs: u64 = optional("MONITOR_TEST_POLL_SECS", 3)?;
         let test_timeout_secs: u64 = optional("MONITOR_TEST_TIMEOUT_SECS", 30)?;
         let test_concurrency: usize = optional("MONITOR_TEST_CONCURRENCY", 8)?;
-        let quality_interval_secs: u64 = optional("MONITOR_QUALITY_INTERVAL_SECS", 300)?;
+        let quality_interval_secs: u64 = optional("MONITOR_QUALITY_INTERVAL_SECS", 60)?;
         let quality_timeout_secs: u64 = optional("MONITOR_QUALITY_TIMEOUT_SECS", 240)?;
         let quality_concurrency: usize = optional("MONITOR_QUALITY_CONCURRENCY", 4)?;
         let quality_retention_days: i32 = optional("MONITOR_QUALITY_RETENTION_DAYS", 7)?;

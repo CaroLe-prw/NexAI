@@ -268,7 +268,7 @@ struct ListingRow {
     channel_label: String,
     merchant_name: String,
     merchant_slug: Option<String>,
-    merchant_description: Option<String>,
+    channel_description: Option<String>,
     base_model_id: String,
     base_model_name: String,
     vendor: String,
@@ -404,7 +404,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                     ELSE t.name
                 END AS channel_label,
                 m.name AS merchant_name, m.slug AS merchant_slug,
-                m.description AS merchant_description,
+                c.description AS channel_description,
                 l.base_model_id, b.display_name AS base_model_name, b.vendor, b.context_length,
                 b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
                 COALESCE((SELECT array_agg(bt.tag_id ORDER BY bt.tag_id)
@@ -621,7 +621,7 @@ fn assemble(
             let protocol = first.protocol.clone();
             let name = first.merchant_name.clone();
             let slug = first.merchant_slug.clone();
-            let description = first.merchant_description.clone();
+            let description = first.channel_description.clone();
 
             let mut totals = Totals::default();
             let mut vendor_counts: BTreeMap<String, usize> = BTreeMap::new();

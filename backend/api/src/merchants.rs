@@ -88,6 +88,10 @@ impl OwnedMerchant {
         }
     }
 
+    pub(crate) fn is_writable(&self) -> bool {
+        self.writable
+    }
+
     pub(crate) fn writable(self) -> Result<Self, ApiError> {
         if self.writable {
             Ok(self)

@@ -21,6 +21,7 @@ use crate::{
 };
 
 const MAX_QUERY_LEN: usize = 128;
+const SUSPENSION_BAN_PREFIX: &str = "商户被封禁：";
 
 #[derive(Deserialize)]
 pub struct ListParams {
@@ -245,7 +246,7 @@ pub async fn set_suspension(
              WHERE merchant_id = $1 AND status = 'active'",
         )
         .bind(id)
-        .bind(format!("商户被封禁：{reason}"))
+        .bind(format!("{SUSPENSION_BAN_PREFIX}{reason}"))
         .bind(current.user_id)
         .execute(&mut *tx)
         .await
@@ -265,6 +266,16 @@ pub async fn set_suspension(
         if updated.is_none() {
             return Err(transition_failure(&mut tx, id).await);
         }
+        sqlx::query(
+            "UPDATE listings
+             SET status = 'paused', ban_reason = NULL, banned_by = NULL, banned_at = NULL
+             WHERE merchant_id = $1 AND status = 'banned' AND starts_with(ban_reason, $2)",
+        )
+        .bind(id)
+        .bind(SUSPENSION_BAN_PREFIX)
+        .execute(&mut *tx)
+        .await
+        .map_err(internal("restore merchant listings"))?;
     }
     let view = fetch_by_id(&mut *tx, id).await?;
     tx.commit()

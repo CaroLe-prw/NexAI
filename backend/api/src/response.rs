@@ -104,6 +104,39 @@ pub enum ApiError {
     ApiKeyNotRevoked,
     ApiKeyLimitReached,
     ApiKeyChannelUnavailable,
+    PaymentMethodExists,
+    PaymentMethodNotFound,
+    PaymentMethodInvalid,
+    PaymentMethodInUse,
+    WithdrawalMethodExists,
+    WithdrawalMethodNotFound,
+    WithdrawalMethodInvalid,
+    WithdrawalMethodInUse,
+    PaymentGatewayNotFound,
+    PaymentGatewayInvalid,
+    PaymentGatewayKeyInvalid,
+    PaymentGatewayInUse,
+    RechargeMethodUnavailable,
+    RechargeAmountInvalid,
+    RechargeOrderNotFound,
+    RechargeOrderNotPending,
+    RechargeOrderAlreadyPaid,
+    RechargeOrderNotRefundable,
+    RechargeRefundInvalid,
+    PaymentNotConfigured,
+    PaymentGatewayRequestFailed,
+    WalletAdjustmentInvalid,
+    WalletAdjustmentDuplicate,
+    WalletNotFound,
+    WalletInsufficientBalance,
+    UserNotFound,
+    UserSelfModification,
+    WithdrawalNotFound,
+    WithdrawalInvalid,
+    WithdrawalStatusConflict,
+    WithdrawalMethodUnavailable,
+    WithdrawalInsufficientBalance,
+    WithdrawalReviewInvalid,
     BadRequest,
     Unauthorized,
     Forbidden,
@@ -172,6 +205,39 @@ impl ApiError {
             Self::ApiKeyNotRevoked => 39004,
             Self::ApiKeyLimitReached => 39005,
             Self::ApiKeyChannelUnavailable => 39006,
+            Self::PaymentMethodExists => 41001,
+            Self::PaymentMethodNotFound => 41002,
+            Self::PaymentMethodInvalid => 41003,
+            Self::PaymentMethodInUse => 41004,
+            Self::WithdrawalMethodExists => 42001,
+            Self::WithdrawalMethodNotFound => 42002,
+            Self::WithdrawalMethodInvalid => 42003,
+            Self::WithdrawalMethodInUse => 42004,
+            Self::PaymentGatewayNotFound => 43001,
+            Self::PaymentGatewayInvalid => 43002,
+            Self::PaymentGatewayKeyInvalid => 43003,
+            Self::PaymentGatewayInUse => 43004,
+            Self::RechargeMethodUnavailable => 44001,
+            Self::RechargeAmountInvalid => 44002,
+            Self::RechargeOrderNotFound => 44003,
+            Self::RechargeOrderNotPending => 44004,
+            Self::RechargeOrderAlreadyPaid => 44007,
+            Self::RechargeOrderNotRefundable => 44008,
+            Self::RechargeRefundInvalid => 44009,
+            Self::PaymentNotConfigured => 44005,
+            Self::PaymentGatewayRequestFailed => 44006,
+            Self::WalletAdjustmentInvalid => 45001,
+            Self::WalletAdjustmentDuplicate => 45002,
+            Self::WalletNotFound => 45003,
+            Self::WalletInsufficientBalance => 45004,
+            Self::UserNotFound => 46001,
+            Self::UserSelfModification => 46002,
+            Self::WithdrawalNotFound => 47001,
+            Self::WithdrawalInvalid => 47002,
+            Self::WithdrawalStatusConflict => 47003,
+            Self::WithdrawalMethodUnavailable => 47004,
+            Self::WithdrawalInsufficientBalance => 47005,
+            Self::WithdrawalReviewInvalid => 47006,
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
             Self::Forbidden => 40300,
@@ -204,6 +270,17 @@ impl ApiError {
             | Self::QualityRuleInvalid
             | Self::ApiKeyInvalid
             | Self::ApiKeyChannelUnavailable
+            | Self::PaymentMethodInvalid
+            | Self::WithdrawalMethodInvalid
+            | Self::PaymentGatewayInvalid
+            | Self::PaymentGatewayKeyInvalid
+            | Self::RechargeMethodUnavailable
+            | Self::RechargeAmountInvalid
+            | Self::WalletAdjustmentInvalid
+            | Self::RechargeRefundInvalid
+            | Self::WithdrawalInvalid
+            | Self::WithdrawalMethodUnavailable
+            | Self::WithdrawalReviewInvalid
             | Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
@@ -212,7 +289,8 @@ impl ApiError {
             | Self::MerchantReadOnly => StatusCode::FORBIDDEN,
             Self::ChannelUpstreamAuthFailed
             | Self::ChannelUpstreamUnreachable
-            | Self::ChannelUpstreamFailed => StatusCode::BAD_GATEWAY,
+            | Self::ChannelUpstreamFailed
+            | Self::PaymentGatewayRequestFailed => StatusCode::BAD_GATEWAY,
             Self::CatalogSyncRunning => StatusCode::CONFLICT,
             Self::CatalogSyncFailed => StatusCode::INTERNAL_SERVER_ERROR,
             Self::EmailTaken
@@ -232,7 +310,20 @@ impl ApiError {
             | Self::QualityRuleExists
             | Self::ApiKeyRevoked
             | Self::ApiKeyNotRevoked
-            | Self::ApiKeyLimitReached => StatusCode::CONFLICT,
+            | Self::ApiKeyLimitReached
+            | Self::PaymentMethodExists
+            | Self::PaymentMethodInUse
+            | Self::WithdrawalMethodExists
+            | Self::WithdrawalMethodInUse
+            | Self::PaymentGatewayInUse
+            | Self::RechargeOrderNotPending
+            | Self::RechargeOrderAlreadyPaid
+            | Self::WalletAdjustmentDuplicate
+            | Self::WalletInsufficientBalance
+            | Self::RechargeOrderNotRefundable
+            | Self::WithdrawalStatusConflict
+            | Self::WithdrawalInsufficientBalance
+            | Self::UserSelfModification => StatusCode::CONFLICT,
             Self::NotFound
             | Self::TagNotFound
             | Self::ModelNotFound
@@ -242,9 +333,16 @@ impl ApiError {
             | Self::ChannelTierNotFound
             | Self::ListingNotFound
             | Self::QualityRuleNotFound
-            | Self::ApiKeyNotFound => StatusCode::NOT_FOUND,
+            | Self::ApiKeyNotFound
+            | Self::PaymentMethodNotFound
+            | Self::WithdrawalMethodNotFound
+            | Self::PaymentGatewayNotFound
+            | Self::RechargeOrderNotFound
+            | Self::WalletNotFound
+            | Self::WithdrawalNotFound
+            | Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
-            Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Internal | Self::PaymentNotConfigured => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -258,7 +356,7 @@ impl ApiError {
             Self::BadRequest => "请求参数格式错误",
             Self::QualityRuleNotFound => "质量检测规则不存在或已被删除",
             Self::QualityRuleInvalid => {
-                "质量检测规则不合法：请选择题型、1-20 个不重复且存在的标准模型，思考程度须为 none / minimal / low / medium / high / xhigh"
+                "质量检测规则不合法：请选择题型、1-20 个不重复且存在的标准模型，思考程度须为 none / minimal / low / medium / high / xhigh，检查间隔须为 1 ~ 1440 分钟"
             }
             Self::QualityRuleExists => "该题型在所选分组下已有规则，请直接编辑",
             Self::ApiKeyNotFound => "API 密钥不存在或已被删除",
@@ -269,6 +367,59 @@ impl ApiError {
             Self::ApiKeyNotRevoked => "只能删除已吊销的 API 密钥，请先吊销",
             Self::ApiKeyLimitReached => "API 密钥数量已达上限，请先删除不再使用的密钥",
             Self::ApiKeyChannelUnavailable => "绑定的线路不存在或已不可用，请重新选择",
+            Self::PaymentMethodExists => "该充值方式编码已存在，请更换",
+            Self::PaymentMethodNotFound => "充值方式不存在或已被删除",
+            Self::PaymentMethodInUse => "该充值方式已有充值订单，无法删除，可改为停用",
+            Self::WithdrawalMethodExists => "该提现方式编码已存在，请更换",
+            Self::WithdrawalMethodNotFound => "提现方式不存在或已被删除",
+            Self::WithdrawalMethodInvalid => {
+                "提现方式参数不合法：编码为小写字母开头的 2-32 位小写字母、数字或下划线，名称 1-40 字，币种为 CNY / USD / USDT，汇率大于 0，手续费 0%-100%，限额大于 0 且最高不低于最低；收款字段 1-20 个，键名不可重复，展示名 1-32 字，提示不超过 100 字"
+            }
+            Self::WithdrawalMethodInUse => "该提现方式已有提现记录，无法删除，可改为停用",
+            Self::PaymentGatewayNotFound => "支付网关不存在或已被删除",
+            Self::PaymentGatewayInvalid => {
+                "支付网关参数不合法：名称 1-40 字，接口地址为不含查询参数的 http(s) 根地址，异步通知地址与同步跳转地址为完整的 http(s) URL，均不能包含账号密码，商户 ID 1-64 位且不含空白，签名方式为 MD5 或 RSA（EPUSDT 网关固定使用 HMAC-SHA256）"
+            }
+            Self::PaymentGatewayKeyInvalid => {
+                "支付网关密钥不合法：MD5 密钥为 8-128 位且不含空白；RSA 需填写有效的商户私钥与平台公钥（PEM 或 base64）；新建或切换签名方式时必须填写密钥"
+            }
+            Self::PaymentGatewayInUse => "该支付网关已被充值方式或订单引用，无法删除，可改为停用",
+            Self::RechargeMethodUnavailable => "所选充值方式不存在或暂不可用，请刷新后重试",
+            Self::RechargeAmountInvalid => {
+                "充值金额不合法：支付金额须精确到分，且扣除手续费后的到账金额需在该方式的单笔限额内"
+            }
+            Self::RechargeOrderNotFound => "充值订单不存在",
+            Self::RechargeOrderNotPending => "该订单已不是待支付状态，无法执行此操作",
+            Self::RechargeOrderAlreadyPaid => "该订单已支付成功并已入账，无需重复操作",
+            Self::RechargeOrderNotRefundable => "只有已支付的充值订单才能标记退款",
+            Self::RechargeRefundInvalid => "退款原因需为 4-200 个字",
+            Self::PaymentGatewayRequestFailed => "支付网关下单失败，请稍后重试或更换支付方式",
+            Self::WalletAdjustmentInvalid => {
+                "调账参数不合法：金额须为非 0 的整数微美元，关联单号 1-64 个字符，调账原因 4-200 个字"
+            }
+            Self::WalletAdjustmentDuplicate => "该钱包已存在相同关联单号的调账记录，请勿重复记账",
+            Self::WalletNotFound => "该用户没有对应的钱包（商户钱包需商户审核通过后才会创建）",
+            Self::WalletInsufficientBalance => "扣减后钱包余额将小于 0，无法执行扣款调账",
+            Self::UserNotFound => "用户不存在",
+            Self::UserSelfModification => "不能对自己的账号执行该操作",
+            Self::WithdrawalNotFound => "提现申请不存在",
+            Self::WithdrawalInvalid => {
+                "提现参数不合法：金额须精确到分并在该方式的单笔限额内，扣除手续费后的到账金额须大于 0，收款账户的必填项不能为空且每项不超过 200 字"
+            }
+            Self::WithdrawalStatusConflict => {
+                "该提现申请的状态已变化，无法执行此操作，请刷新后重试"
+            }
+            Self::WithdrawalMethodUnavailable => "所选提现方式不存在或已停用，请刷新后重试",
+            Self::WithdrawalInsufficientBalance => "可提现余额不足",
+            Self::WithdrawalReviewInvalid => {
+                "审核参数不合法：驳回原因需为 4-200 个字，打款流水号不超过 128 个字符"
+            }
+            Self::PaymentNotConfigured => {
+                "该支付网关未配置异步通知地址或同步跳转地址，暂时无法充值，请联系管理员"
+            }
+            Self::PaymentMethodInvalid => {
+                "充值方式参数不合法：编码为小写字母开头的 2-32 位小写字母、数字或下划线，名称 1-40 字，说明不超过 200 字，币种为 CNY / USD / USDT，汇率大于 0，手续费 0%-100%，限额大于 0 且最高不低于最低，排序值 0-99999；关联支付网关时须同时选择该网关支持的通道与币种（标准易支付：支付宝 / 微信 / QQ 钱包且币种为 CNY；EPUSDT：auto 或 币种.网络 如 usdt.tron，币种 CNY / USD / USDT）"
+            }
             Self::Unauthorized => "未登录或登录已过期",
             Self::Forbidden => "没有权限执行该操作",
             Self::CatalogSyncRunning => "价格库正在同步中，请稍后再试",

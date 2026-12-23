@@ -1,16 +1,26 @@
+mod admin_overview;
+mod admin_users;
 mod api_keys;
 mod auth;
 mod base_models;
 mod catalog;
 mod channel_tiers;
+mod epay;
+mod finance;
+mod gmpay;
 mod market;
 mod merchants;
+mod payment_gateways;
+mod payment_methods;
 mod quality_rules;
 mod response;
 mod settings;
 mod state;
 mod tags;
 mod time_prices;
+mod usage;
+mod wallet;
+mod withdrawal_methods;
 
 use std::{env, net::SocketAddr, sync::Arc};
 
@@ -69,7 +79,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/register", post(auth::register::register))
         .route("/api/auth/login", post(auth::login::login))
         .route("/api/health", get(health))
-        .route("/api/ready", get(ready));
+        .route("/api/ready", get(ready))
+        .route(
+            "/api/payments/epay/notify",
+            get(wallet::epay_notify_get).post(wallet::epay_notify_post),
+        )
+        .route("/api/payments/epusdt/notify", post(wallet::epusdt_notify));
 
     let protected = Router::new()
         .route("/api/auth/logout", post(auth::login::logout))
@@ -83,6 +98,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/keys/{id}/status", patch(api_keys::set_status))
         .route("/api/keys/{id}/revoke", post(api_keys::revoke))
+        .route("/api/payment-methods", get(payment_methods::list_options))
+        .route(
+            "/api/withdrawal-methods",
+            get(finance::merchant::list_method_options),
+        )
+        .route("/api/merchant/wallet", get(finance::merchant::get_wallet))
+        .route(
+            "/api/merchant/withdrawals",
+            get(finance::merchant::list_withdrawals).post(finance::merchant::create_withdrawal),
+        )
+        .route("/api/usage/logs", get(usage::list_logs))
+        .route("/api/usage/summary", get(usage::summary))
+        .route("/api/wallet", get(wallet::get_wallet))
+        .route("/api/wallet/ledger", get(wallet::ledger))
+        .route(
+            "/api/wallet/recharge-orders",
+            get(wallet::list_orders).post(wallet::create_order),
+        )
+        .route("/api/wallet/recharge-orders/{id}", get(wallet::get_order))
+        .route(
+            "/api/wallet/recharge-orders/{id}/pay",
+            post(wallet::order_pay_url),
+        )
+        .route(
+            "/api/wallet/recharge-orders/{id}/close",
+            post(wallet::close_order),
+        )
         .route("/api/market/merchants", get(market::merchants))
         .route(
             "/api/market/channels/{id}/quality-probes",
@@ -186,12 +228,92 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/admin/platform-settings", put(settings::update))
         .route(
+            "/api/admin/payment-methods",
+            get(payment_methods::list).post(payment_methods::create),
+        )
+        .route(
+            "/api/admin/payment-methods/{code}",
+            put(payment_methods::update).delete(payment_methods::delete),
+        )
+        .route(
+            "/api/admin/payment-methods/{code}/active",
+            patch(payment_methods::set_active),
+        )
+        .route(
+            "/api/admin/payment-gateways",
+            get(payment_gateways::list).post(payment_gateways::create),
+        )
+        .route(
+            "/api/admin/payment-gateways/{id}",
+            put(payment_gateways::update).delete(payment_gateways::delete),
+        )
+        .route(
+            "/api/admin/payment-gateways/{id}/active",
+            patch(payment_gateways::set_active),
+        )
+        .route(
+            "/api/admin/withdrawal-methods",
+            get(withdrawal_methods::list).post(withdrawal_methods::create),
+        )
+        .route(
+            "/api/admin/withdrawal-methods/{code}",
+            put(withdrawal_methods::update).delete(withdrawal_methods::delete),
+        )
+        .route(
+            "/api/admin/withdrawal-methods/{code}/active",
+            patch(withdrawal_methods::set_active),
+        )
+        .route(
             "/api/admin/quality-probe-rules",
             get(quality_rules::list).post(quality_rules::create),
         )
         .route(
             "/api/admin/quality-probe-rules/{id}",
             put(quality_rules::update).delete(quality_rules::delete),
+        )
+        .route("/api/admin/users", get(admin_users::list_users))
+        .route("/api/admin/users/stats", get(admin_users::stats))
+        .route("/api/admin/users/{id}", get(admin_users::get_user))
+        .route(
+            "/api/admin/users/{id}/status",
+            put(admin_users::update_status),
+        )
+        .route(
+            "/api/admin/users/{id}/sessions/revoke",
+            post(admin_users::revoke_sessions),
+        )
+        .route("/api/admin/ledger", get(admin_users::list_ledger))
+        .route("/api/admin/overview", get(admin_overview::overview))
+        .route("/api/admin/usage/logs", get(usage::admin::list_logs))
+        .route("/api/admin/usage/summary", get(usage::admin::summary))
+        .route("/api/admin/finance/stats", get(finance::admin::stats))
+        .route(
+            "/api/admin/withdrawals",
+            get(finance::admin::list_withdrawals),
+        )
+        .route(
+            "/api/admin/withdrawals/{id}/approve",
+            post(finance::admin::approve_withdrawal),
+        )
+        .route(
+            "/api/admin/withdrawals/{id}/reject",
+            post(finance::admin::reject_withdrawal),
+        )
+        .route(
+            "/api/admin/withdrawals/{id}/pay",
+            post(finance::admin::pay_withdrawal),
+        )
+        .route(
+            "/api/admin/recharge-orders",
+            get(finance::admin::list_recharges),
+        )
+        .route(
+            "/api/admin/recharge-orders/{id}/refund",
+            post(finance::admin::refund_recharge),
+        )
+        .route(
+            "/api/admin/wallet-adjustments",
+            post(admin_users::adjust_wallet),
         )
         .route("/api/admin/merchants", get(merchants::admin::list))
         .route(

@@ -41,7 +41,8 @@ macro_rules! select_admin_listings {
              LEFT JOIN LATERAL (
                  SELECT count(*) AS today_requests, round(avg(ul.ttft_ms))::int AS avg_ttft_ms
                  FROM usage_logs ul
-                 WHERE ul.listing_id = l.id AND ul.created_at >= date_trunc('day', now())
+                 WHERE ul.listing_id = l.id AND ul.created_at >=
+                     date_trunc('day', now() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'
              ) u ON true ",
             $tail
         )

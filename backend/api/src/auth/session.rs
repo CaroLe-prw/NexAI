@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     fmt::Write as _,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -132,4 +133,98 @@ pub async fn revoke(pool: &RedisPool, token: &str, user_id: Uuid) -> Result<(), 
         .query_async::<()>(&mut conn)
         .await
         .map_err(internal("revoke session"))
+}
+
+pub async fn revoke_all(pool: &RedisPool, user_id: Uuid) -> Result<usize, ApiError> {
+    let user_key = user_sessions_key(user_id);
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    let digests: Vec<String> = redis::cmd("SMEMBERS")
+        .arg(&user_key)
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("list user sessions"))?;
+    let mut pipe = redis::pipe();
+    pipe.atomic();
+    for digest in &digests {
+        pipe.del(session_key(digest));
+    }
+    pipe.del(&user_key).ignore();
+    let removed: Vec<usize> = pipe
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("revoke user sessions"))?;
+    Ok(removed.into_iter().sum())
+}
+
+pub async fn active_counts(
+    pool: &RedisPool,
+    user_ids: &[Uuid],
+) -> Result<HashMap<Uuid, usize>, ApiError> {
+    if user_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    let mut members = redis::pipe();
+    for user_id in user_ids {
+        members.smembers(user_sessions_key(*user_id));
+    }
+    let digests: Vec<Vec<String>> = members
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("list user sessions"))?;
+    let pairs: Vec<(Uuid, &String)> = user_ids
+        .iter()
+        .zip(&digests)
+        .flat_map(|(user_id, list)| list.iter().map(move |d| (*user_id, d)))
+        .collect();
+    let mut counts: HashMap<Uuid, usize> = user_ids.iter().map(|id| (*id, 0)).collect();
+    if pairs.is_empty() {
+        return Ok(counts);
+    }
+    let mut exists = redis::pipe();
+    for (_, digest) in &pairs {
+        exists.exists(session_key(digest));
+    }
+    let alive: Vec<bool> = exists
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("check user sessions"))?;
+    let mut cleanup = redis::pipe();
+    let mut stale = 0usize;
+    for ((user_id, digest), alive) in pairs.iter().zip(alive) {
+        if alive {
+            *counts.entry(*user_id).or_default() += 1;
+        } else {
+            cleanup.srem(user_sessions_key(*user_id), *digest).ignore();
+            stale += 1;
+        }
+    }
+    if stale > 0
+        && let Err(error) = cleanup.query_async::<()>(&mut conn).await
+    {
+        tracing::warn!(%error, "failed to prune stale user sessions");
+    }
+    Ok(counts)
+}
+
+pub async fn count_all(pool: &RedisPool) -> Result<usize, ApiError> {
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    let mut cursor: u64 = 0;
+    let mut total = 0usize;
+    loop {
+        let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("MATCH")
+            .arg("session:*")
+            .arg("COUNT")
+            .arg(1000)
+            .query_async(&mut conn)
+            .await
+            .map_err(internal("scan sessions"))?;
+        total += keys.len();
+        if next == 0 {
+            return Ok(total);
+        }
+        cursor = next;
+    }
 }

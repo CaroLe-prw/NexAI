@@ -24,6 +24,7 @@ const MAX_API_KEY_LEN: usize = 512;
 const MAX_RPM_LIMIT: i32 = 1_000_000;
 const MAX_LISTINGS_PER_CHANNEL: usize = 500;
 const MAX_LAST_ERROR_CHARS: usize = 300;
+const MAX_DESCRIPTION_CHARS: usize = 200;
 const MAX_BASE_MODEL_ID_CHARS: usize = 128;
 const MAX_UPSTREAM_MODEL_CHARS: usize = 128;
 pub(super) const MIN_MULTIPLIER_BPS: i32 = 10;
@@ -57,7 +58,7 @@ macro_rules! select_channels {
             channel_display_name_sql!(),
             " AS name,
                 c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
-                c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.status,
+                c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.description, c.status,
                 c.last_latency_ms, c.last_error, c.breaker_reason,
                 (EXTRACT(EPOCH FROM c.breaker_tripped_at) * 1000)::bigint AS breaker_tripped_at_ms,
                 (EXTRACT(EPOCH FROM c.last_checked_at) * 1000)::bigint AS last_checked_at_ms,
@@ -101,6 +102,7 @@ struct ChannelRow {
     base_url: String,
     api_key_hint: String,
     rpm_limit: Option<i32>,
+    description: Option<String>,
     status: String,
     last_latency_ms: Option<i32>,
     last_error: Option<String>,
@@ -175,6 +177,8 @@ pub struct ChannelInput {
     #[serde(default)]
     rpm_limit: Option<i32>,
     #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
     models: Vec<ListingInput>,
 }
 
@@ -210,6 +214,7 @@ struct ChannelFields {
     base_url: String,
     api_key: Option<String>,
     rpm_limit: Option<i32>,
+    description: Option<String>,
     models: Vec<ListingFields>,
 }
 
@@ -362,8 +367,8 @@ pub async fn create(
     let channel_id: Uuid = sqlx::query_scalar(
         "INSERT INTO channels
             (merchant_id, name, tier_id, tier_seq, protocol, base_url,
-             api_key_ciphertext, api_key_nonce, api_key_hint, rpm_limit)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             api_key_ciphertext, api_key_nonce, api_key_hint, rpm_limit, description)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id",
     )
     .bind(merchant.id)
@@ -376,6 +381,7 @@ pub async fn create(
     .bind(&sealed.nonce)
     .bind(&sealed.hint)
     .bind(fields.rpm_limit)
+    .bind(fields.description.as_deref())
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error("create channel"))?;
@@ -439,7 +445,8 @@ pub async fn update(
              protocol = $2, base_url = $3, rpm_limit = $4,
              api_key_ciphertext = COALESCE($5, api_key_ciphertext),
              api_key_nonce = COALESCE($6, api_key_nonce),
-             api_key_hint = COALESCE($7, api_key_hint)
+             api_key_hint = COALESCE($7, api_key_hint),
+             description = $11
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -452,6 +459,7 @@ pub async fn update(
     .bind(retier.as_ref().map(|(name, _)| name.as_str()))
     .bind(&fields.tier_id)
     .bind(retier.as_ref().map(|(_, seq)| *seq))
+    .bind(fields.description.as_deref())
     .execute(&mut *tx)
     .await
     .map_err(write_error("update channel"))?;
@@ -951,6 +959,18 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         .map(validate_api_key)
         .transpose()?;
     let rpm_limit = validate_rpm(input.rpm_limit).ok_or(ApiError::ChannelInvalid)?;
+    let description = input
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    if description
+        .as_deref()
+        .is_some_and(|value| value.chars().count() > MAX_DESCRIPTION_CHARS)
+    {
+        return Err(ApiError::ChannelInvalid);
+    }
     if input.models.len() > MAX_LISTINGS_PER_CHANNEL {
         return Err(ApiError::ListingInvalid);
     }
@@ -969,6 +989,7 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         base_url,
         api_key,
         rpm_limit,
+        description,
         models,
     })
 }
@@ -1059,6 +1080,7 @@ mod tests {
             base_url: "https://api.openai.com/v1/".into(),
             api_key: Some(" sk-proj-abcdefghijklmnopqrstuvwxyz ".into()),
             rpm_limit: Some(5000),
+            description: Some(" 官方直连通道，稳定低延迟 ".into()),
             models,
         }
     }
@@ -1071,6 +1093,10 @@ mod tests {
         assert_eq!(
             fields.api_key.as_deref(),
             Some("sk-proj-abcdefghijklmnopqrstuvwxyz")
+        );
+        assert_eq!(
+            fields.description.as_deref(),
+            Some("官方直连通道，稳定低延迟")
         );
         assert_eq!(fields.models[0].status, "active");
     }
