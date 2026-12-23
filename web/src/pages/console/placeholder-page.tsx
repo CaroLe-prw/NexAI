@@ -28,7 +28,7 @@ export function ConsolePlaceholderPage({
             {tables.map((tbl) => (
               <code
                 key={tbl}
-                className="rounded-md border bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                className="rounded-md border bg-muted px-2 py-0.5 font-mono text-[12px] text-muted-foreground"
               >
                 {tbl}
               </code>

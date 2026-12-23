@@ -32,6 +32,7 @@ import {
   createChannel,
   DEFAULT_MULTIPLIER_BPS,
   discoverChannelModels,
+  MAX_CHANNEL_DESCRIPTION_CHARS,
   netMultiplierBps,
   listMerchantBaseModels,
   parseValidMultiplierBps,
@@ -218,6 +219,7 @@ function ChannelFormBody({
       ? String(editingChannel.rpm_limit)
       : "",
   )
+  const [description, setDescription] = useState(() => editingChannel?.description ?? "")
   const [rows, setRows] = useState<DraftModelRow[]>(() =>
     editingChannel ? buildDraftRowsFromChannel(editingChannel) : [],
   )
@@ -512,12 +514,19 @@ function ChannelFormBody({
       return
     }
 
+    const trimmedDescription = description.trim()
+    if ([...trimmedDescription].length > MAX_CHANNEL_DESCRIPTION_CHARS) {
+      toast.error(`渠道描述请控制在 ${MAX_CHANNEL_DESCRIPTION_CHARS} 个字符以内`, "描述过长")
+      return
+    }
+
     const payload: ChannelInput = {
       tier_id: tierId,
       protocol: effectiveProtocol,
       base_url: trimmedUrl,
       api_key: apiKey.trim() || undefined,
       rpm_limit: parsedChannelRpm,
+      description: trimmedDescription || null,
       models: nextModels,
     }
 
@@ -544,13 +553,13 @@ function ChannelFormBody({
         </DialogDescription>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
             {/* Step 1: 渠道连接信息 */}
             <section className="space-y-3 rounded-2xl border bg-muted/20 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">1. 上游渠道连接信息</span>
-                <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
                   <ShieldCheckIcon className="size-3.5 text-success" />
                   密钥使用 AES-256-GCM 加密入库，不会明文返回
                 </span>
@@ -593,7 +602,7 @@ function ChannelFormBody({
                       ))}
                     </SelectContent>
                   </Select>
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-[12px] text-muted-foreground">
                     {selectedTier?.description
                       ? selectedTier.description
                       : tiersLoaded && tiers.length === 0
@@ -693,6 +702,23 @@ function ChannelFormBody({
                   </div>
                 </div>
               </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="channel-description">渠道描述（可选）</Label>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {[...description.trim()].length} / {MAX_CHANNEL_DESCRIPTION_CHARS}
+                  </span>
+                </div>
+                <textarea
+                  id="channel-description"
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="简要说明该渠道的上游来源、稳定性或适用场景，将展示在模型广场卡片中"
+                  className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+                />
+              </div>
             </section>
 
             {/* Step 2: 模型列表与倍率设置 */}
@@ -706,7 +732,7 @@ function ChannelFormBody({
                   {unmappedCount > 0 && (
                     <Badge variant="destructive">{unmappedCount} 个待选标准模型</Badge>
                   )}
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-[12px] text-muted-foreground">
                     平台抽成 {formatPercentFromBps(platformFeeBps)} · 实得{" "}
                     {formatPercentFromBps(10_000 - platformFeeBps)}
                   </span>
@@ -745,7 +771,7 @@ function ChannelFormBody({
               {rows.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-muted-foreground">
+                    <span className="text-[12px] font-medium text-muted-foreground">
                       统一用户倍率（自动应用到全部模型）：
                     </span>
                     {MULTIPLIER_PRESETS.map((preset) => (
@@ -753,7 +779,7 @@ function ChannelFormBody({
                         key={preset}
                         type="button"
                         onClick={() => changeUnifiedMultiplier(preset.toFixed(2))}
-                        className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                        className="rounded-md border bg-background px-2 py-0.5 font-mono text-[12px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
                       >
                         {preset.toFixed(2)}x
                       </button>
@@ -769,18 +795,18 @@ function ChannelFormBody({
                       placeholder="1.00"
                     />
                     {batchPreviewBps !== null ? (
-                      <span className="font-mono text-[11px] text-success">
+                      <span className="font-mono text-[12px] text-success">
                         实得 {formatMultiplierFromBps(netMultiplierBps(batchPreviewBps, platformFeeBps))}
                       </span>
                     ) : (
-                      <span className="text-[11px] text-destructive">须在 0.001 ~ 5.00</span>
+                      <span className="text-[12px] text-destructive">须在 0.001 ~ 5.00</span>
                     )}
                   </div>
                 </div>
               )}
 
               {bannedCount > 0 && (
-                <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 text-[11px] text-destructive">
+                <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 text-[12px] text-destructive">
                   该渠道有 {bannedCount} 个报价已被平台下架，不在此处编辑，保存时会原样保留。
                 </div>
               )}
@@ -812,7 +838,7 @@ function ChannelFormBody({
                         type="button"
                         onClick={() => setRowFilter(key)}
                         className={cn(
-                          "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                          "rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors",
                           rowFilter === key
                             ? "border-primary bg-primary/10 text-primary"
                             : "bg-background text-muted-foreground hover:text-foreground",
@@ -822,7 +848,7 @@ function ChannelFormBody({
                       </button>
                     ))}
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-[12px] text-muted-foreground">
                     显示 {visibleRows.length} / {rows.length}，全选 / 清空只作用于当前显示的行
                   </span>
                 </div>
@@ -836,7 +862,7 @@ function ChannelFormBody({
                       ? "未读取到可用模型，请检查上游地址或点击右上角「手动添加一行」"
                       : "填好上游地址与 API Key 后，点击「读取可用模型」"}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-[12px] text-muted-foreground">
                     系统会自动识别该渠道支持的标准模型，在下方直接设置倍率即可一键上架。
                   </p>
                 </div>
@@ -955,7 +981,7 @@ function ChannelFormBody({
                                   list="channel-upstream-models"
                                   readOnly={row.source === "upstream"}
                                   title={row.source === "upstream" ? "从上游读取的模型名" : undefined}
-                                  className="mt-1.5 h-7 rounded-lg px-2 font-mono text-[11px] text-muted-foreground"
+                                  className="mt-1.5 h-7 rounded-lg px-2 font-mono text-[12px] text-muted-foreground"
                                 />
                               </td>
 
@@ -970,18 +996,18 @@ function ChannelFormBody({
                                   {parsedBps !== null ? formatMultiplierFromBps(parsedBps) : `${row.multiplier_input}x`}
                                 </div>
                                 {invalidMultiplier && (
-                                  <div className="mt-1 text-[10px] text-destructive">
+                                  <div className="mt-1 text-[11px] text-destructive">
                                     须在 0.001 ~ 5.00
                                   </div>
                                 )}
                                 {parsedBps !== null && (
-                                  <div className="mt-1 font-mono text-[10px] text-success">
+                                  <div className="mt-1 font-mono text-[11px] text-success">
                                     实得 {formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps))}
                                   </div>
                                 )}
                               </td>
 
-                              <td className="px-3 py-2.5 font-mono text-[11px]">
+                              <td className="px-3 py-2.5 font-mono text-[12px]">
                                 {inPreview && outPreview ? (
                                   <div className="space-y-0.5">
                                     <div className="text-muted-foreground">
@@ -1021,7 +1047,7 @@ function ChannelFormBody({
           </div>
 
           <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-muted/20 px-6 py-3.5">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[12px] text-muted-foreground">
               {unmappedCount > 0
                 ? `还有 ${unmappedCount} 个已勾选模型未选择标准模型`
                 : editingChannel

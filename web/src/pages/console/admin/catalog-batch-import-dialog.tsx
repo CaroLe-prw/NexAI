@@ -227,12 +227,12 @@ function BatchImportBody({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
             <Switch checked={hideDated} onCheckedChange={setHideDated} aria-label="隐藏日期快照版本" />
             隐藏日期快照版本（如 gpt-5-2025-08-07）
           </label>
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[12px] text-muted-foreground">
               当前结果 {visible.length} 个，已勾选 {visibleSelectedCount}
             </span>
             <Button
@@ -304,14 +304,14 @@ function BatchImportBody({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="truncate font-mono text-xs font-medium">{id}</span>
                       {entry.model_key !== id && (
-                        <span className="truncate font-mono text-[10px] text-muted-foreground">
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">
                           ← {entry.model_key}
                         </span>
                       )}
                       {exists && <Badge variant="secondary">已存在</Badge>}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                      <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                      <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                         <ProviderIcon provider={entry.provider} className="size-3" />
                         {entry.provider}
                       </Badge>
@@ -327,7 +327,7 @@ function BatchImportBody({
                       {entry.mode === "responses" && <span>· 仅 Responses API</span>}
                     </div>
                   </div>
-                  <div className="shrink-0 text-right font-mono text-[11px]">
+                  <div className="shrink-0 text-right font-mono text-[12px]">
                     <div>入 {formatUnitPrice(entry.input_price_micros)}</div>
                     <div className="text-muted-foreground">
                       出 {formatUnitPrice(entry.output_price_micros)}
@@ -340,7 +340,7 @@ function BatchImportBody({
 
         {selected.size > 0 && (
           <div className="rounded-xl border bg-muted/30 px-3 py-2.5">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+            <div className="mb-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
               <span>
                 已选 {selected.size} 个（切换搜索或渠道不会丢失）
                 {missingContextCount > 0 && `，其中 ${missingContextCount} 个缺上下文长度将填 ${formatTokens(DEFAULT_CONTEXT_LENGTH)}`}
@@ -351,7 +351,7 @@ function BatchImportBody({
             </div>
             <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
               {[...selected.keys()].map((id) => (
-                <Badge key={id} variant="outline" className="gap-1 font-mono text-[10px]">
+                <Badge key={id} variant="outline" className="gap-1 font-mono text-[11px]">
                   {id}
                   <button
                     type="button"

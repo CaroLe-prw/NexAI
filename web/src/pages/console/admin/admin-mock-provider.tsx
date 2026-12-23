@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react"
 
 import { errorMessage } from "@/lib/api"
+import { listAdminWithdrawals, type Withdrawal } from "@/lib/finance"
 import {
   createBaseModel as createBaseModelRequest,
   deleteBaseModel as deleteBaseModelRequest,
@@ -48,7 +49,6 @@ import {
 
 import {
   AdminMockContext,
-  PENDING_WITHDRAWALS,
   type BaseModel,
   type ChannelRecord,
   type ListingRecord,
@@ -94,6 +94,9 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
   const [timePricesLoading, setTimePricesLoading] = useState(false)
   const [timePricesError, setTimePricesError] = useState<string | null>(null)
   const [merchants, setMerchants] = useState<MerchantRecord[]>([])
+  const [withdrawalQueue, setWithdrawalQueue] = useState<Withdrawal[]>([])
+  const [withdrawalQueueTotal, setWithdrawalQueueTotal] = useState(0)
+  const [pendingWithdrawalCount, setPendingWithdrawalCount] = useState(0)
   const [merchantsLoading, setMerchantsLoading] = useState(false)
   const [merchantsError, setMerchantsError] = useState<string | null>(null)
   const [myMerchant, setMyMerchant] = useState<MerchantRecord | null>(null)
@@ -269,6 +272,23 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
     )
   }, [])
 
+  const refreshWithdrawalQueue = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [pending, approved] = await Promise.all([
+        listAdminWithdrawals({ status: "pending", limit: 5 }, signal),
+        listAdminWithdrawals({ status: "approved", limit: 5 }, signal),
+      ])
+      setWithdrawalQueue([...pending.items, ...approved.items].slice(0, 5))
+      setWithdrawalQueueTotal(pending.total + approved.total)
+      setPendingWithdrawalCount(pending.total)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return
+      setWithdrawalQueue([])
+      setWithdrawalQueueTotal(0)
+      setPendingWithdrawalCount(0)
+    }
+  }, [])
+
   const refreshMerchants = useCallback(async (signal?: AbortSignal) => {
     setMerchantsLoading(true)
     try {
@@ -409,7 +429,10 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       listingsLoading,
       listingsError,
       refreshListings,
-      withdrawals: PENDING_WITHDRAWALS,
+      withdrawalQueue,
+      withdrawalQueueTotal,
+      pendingWithdrawalCount,
+      refreshWithdrawalQueue,
       baseModelsLoading,
       baseModelsError,
       refreshBaseModels,
@@ -460,6 +483,10 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       listingsLoading,
       listingsError,
       refreshListings,
+      withdrawalQueue,
+      withdrawalQueueTotal,
+      pendingWithdrawalCount,
+      refreshWithdrawalQueue,
       baseModelsLoading,
       baseModelsError,
       refreshBaseModels,

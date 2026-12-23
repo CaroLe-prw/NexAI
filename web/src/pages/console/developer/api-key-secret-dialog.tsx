@@ -64,7 +64,7 @@ export function ApiKeySecretDialog({
               <KeyRoundIcon className="size-4" />
             </span>
             <DialogTitle>API Key 已创建</DialogTitle>
-            <Badge variant="success" className="text-[11px]">
+            <Badge variant="success" className="text-[12px]">
               仅展示一次
             </Badge>
           </div>
@@ -111,7 +111,7 @@ export function ApiKeySecretDialog({
                   type="button"
                   onClick={() => setProtocol(key)}
                   className={cn(
-                    "cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    "cursor-pointer rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
                     protocol === key
                       ? "border-primary bg-primary/10 text-primary"
                       : "bg-card text-muted-foreground hover:text-foreground",
@@ -125,7 +125,7 @@ export function ApiKeySecretDialog({
 
           <div className="overflow-hidden rounded-lg border bg-muted/35">
             <div className="flex items-center justify-between border-b bg-muted/45 px-3 py-1.5">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
                 {PROTOCOL_LANG[protocol]}
               </span>
               <Button
@@ -139,7 +139,7 @@ export function ApiKeySecretDialog({
                 {copiedSnippet ? "已复制" : "复制"}
               </Button>
             </div>
-            <pre className="p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-foreground">
+            <pre className="p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">
               <code>{snippet}</code>
             </pre>
           </div>

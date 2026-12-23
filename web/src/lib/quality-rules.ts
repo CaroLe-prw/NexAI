@@ -23,6 +23,10 @@ export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
   "xhigh",
 ]
 
+export const DEFAULT_INTERVAL_SECS = 300
+export const MIN_INTERVAL_MINUTES = 1
+export const MAX_INTERVAL_MINUTES = 1440
+
 export type QualityRule = {
   id: string
   kind: QualityKind
@@ -33,6 +37,8 @@ export type QualityRule = {
   fallback_any: boolean
   reasoning_effort: ReasoningEffort | null
   enabled: boolean
+  interval_secs: number
+  last_run_at_ms: number | null
   updated_at_ms: number
 }
 
@@ -43,22 +49,41 @@ export type QualityRuleInput = {
   fallback_any: boolean
   reasoning_effort: ReasoningEffort | null
   enabled: boolean
+  interval_secs: number
+}
+
+function normalizeRule(rule: QualityRule): QualityRule {
+  return {
+    ...rule,
+    model_ids: rule.model_ids ?? [],
+    interval_secs: rule.interval_secs ?? DEFAULT_INTERVAL_SECS,
+    last_run_at_ms: rule.last_run_at_ms ?? null,
+  }
+}
+
+export function formatInterval(secs: number): string {
+  if (secs % 3600 === 0) return `每 ${secs / 3600} 小时`
+  if (secs % 60 === 0) return `每 ${secs / 60} 分钟`
+  return `每 ${secs} 秒`
 }
 
 function rulePath(id: string) {
   return `/api/admin/quality-probe-rules/${encodeURIComponent(id)}`
 }
 
-export function listQualityRules(signal?: AbortSignal) {
-  return request<{ items: QualityRule[] }>("/api/admin/quality-probe-rules", { signal })
+export async function listQualityRules(signal?: AbortSignal) {
+  const data = await request<{ items: QualityRule[] }>("/api/admin/quality-probe-rules", { signal })
+  return { items: (data.items ?? []).map(normalizeRule) }
 }
 
-export function createQualityRule(input: QualityRuleInput) {
-  return request<QualityRule>("/api/admin/quality-probe-rules", { method: "POST", body: input })
+export async function createQualityRule(input: QualityRuleInput) {
+  return normalizeRule(
+    await request<QualityRule>("/api/admin/quality-probe-rules", { method: "POST", body: input }),
+  )
 }
 
-export function updateQualityRule(id: string, input: QualityRuleInput) {
-  return request<QualityRule>(rulePath(id), { method: "PUT", body: input })
+export async function updateQualityRule(id: string, input: QualityRuleInput) {
+  return normalizeRule(await request<QualityRule>(rulePath(id), { method: "PUT", body: input }))
 }
 
 export function deleteQualityRule(id: string) {

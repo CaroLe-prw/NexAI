@@ -354,12 +354,12 @@ export function MarketPage() {
                   background: `conic-gradient(var(--success) ${healthyPct}%, var(--border) 0)`,
                 }}
               >
-                <div className="flex size-6 items-center justify-center rounded-full bg-card font-mono text-[10px] font-bold text-foreground">
+                <div className="flex size-6 items-center justify-center rounded-full bg-card font-mono text-[11px] font-bold text-foreground">
                   {stats.healthy}
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-muted-foreground">当前渠道健康</div>
+                <div className="text-[12px] text-muted-foreground">当前渠道健康</div>
                 <div className="font-mono text-sm font-bold text-foreground">
                   {stats.healthy}/{stats.total}
                 </div>
@@ -369,7 +369,7 @@ export function MarketPage() {
             <div className="h-6 w-px bg-border" />
 
             <div>
-              <div className="text-[11px] text-muted-foreground">最近一轮探测通过</div>
+              <div className="text-[12px] text-muted-foreground">最近一轮探测通过</div>
               <div className="font-mono text-sm font-bold text-foreground">
                 {stats.passedProbes}/{stats.totalProbes}
               </div>
@@ -421,7 +421,7 @@ export function MarketPage() {
                 探测成功率过低的线路会被自动熔断停用并从广场下架，商户检查后手动重新启用才会恢复
               </TooltipContent>
             </Tooltip>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-[12px] text-muted-foreground">
               {market ? formatClockTime(market.generated_at_ms) : "—"}
             </span>
           </div>
@@ -494,7 +494,7 @@ export function MarketPage() {
                         <span className="flex min-w-0 items-center gap-1.5">
                           <ProviderIcon provider={m.vendor} className="size-3.5 shrink-0" />
                           <span className="truncate">{m.display_name}</span>
-                          <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                          <span className="ml-auto font-mono text-[11px] text-muted-foreground">
                             {m.merchantCount}家
                           </span>
                         </span>
@@ -603,9 +603,9 @@ export function MarketPage() {
           {/* 展开的能力标签过滤行 */}
           {showTagsBar && (
             <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
-              <span className="mr-1 text-[11px] text-muted-foreground">能力标签：</span>
+              <span className="mr-1 text-[12px] text-muted-foreground">能力标签：</span>
               {marketTags.length === 0 && (
-                <span className="text-[11px] text-muted-foreground">在售模型暂未配置能力标签</span>
+                <span className="text-[12px] text-muted-foreground">在售模型暂未配置能力标签</span>
               )}
               {marketTags.map((tag) => {
                 const active = selectedTags.includes(tag.id)
@@ -615,7 +615,7 @@ export function MarketPage() {
                     type="button"
                     onClick={() => toggleTag(tag.id)}
                     className={cn(
-                      "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                      "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
                       active
                         ? "border-primary bg-primary/10 text-primary"
                         : "bg-background text-muted-foreground hover:text-foreground",
@@ -644,7 +644,7 @@ export function MarketPage() {
               <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
                 <span>智能聚合路由</span>
                 {modelFilter !== "all" && (
-                  <Badge variant="default" className="font-mono text-[11px]">
+                  <Badge variant="default" className="font-mono text-[12px]">
                     已筛选模型：{modelFilter}
                   </Badge>
                 )}
@@ -700,7 +700,7 @@ export function MarketPage() {
           </div>
         ) : viewMode === "grid" ? (
           /* 竖排卡片网格视图（参考图 #2 风格） */
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
             {filteredMerchants.map((merchant) => (
               <MerchantGridCard
                 key={merchant.id}
@@ -727,7 +727,7 @@ export function MarketPage() {
           />
         )}
 
-        <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
+        <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
           成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。评分与收藏暂为演示数据。
         </div>
 
@@ -796,17 +796,17 @@ function MerchantGridCard({
                 />
               </button>
               <span className="truncate text-sm font-bold text-foreground">{merchant.name}</span>
-              <Badge variant="default" className="shrink-0 text-[10px]">
+              <Badge variant="default" className="shrink-0 text-[11px]">
                 {merchant.channel_label}
               </Badge>
               {merchant.slug && (
-                <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                   {merchant.slug}
                 </code>
               )}
             </div>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {merchant.description || "该商户暂未填写介绍"}
+            <p className="truncate text-[12px] text-muted-foreground">
+              {merchant.description || "该渠道暂未填写描述"}
             </p>
           </div>
 
@@ -814,7 +814,7 @@ function MerchantGridCard({
             <div className="font-mono text-lg leading-none font-bold text-foreground">
               {formatMultiplierFromBps(displayBps)}
             </div>
-            <div className="mt-1 font-mono text-[10px] text-muted-foreground">
+            <div className="mt-1 font-mono text-[11px] text-muted-foreground">
               {modelFilter !== "all"
                 ? "当前模型报价"
                 : `均价 ${formatMultiplierFromBps(avgBps)}`}
@@ -841,7 +841,7 @@ function MerchantGridCard({
                     />
                     <span
                       className={cn(
-                        "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium shadow-sm",
+                        "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow-sm",
                         merchant.latest_pelican.verdict === "passed"
                           ? "bg-card/90 text-foreground"
                           : "bg-destructive/90 text-white",
@@ -860,7 +860,7 @@ function MerchantGridCard({
           ) : (
             <div className="flex h-[120px] w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card">
               <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
-              <span className="text-[10px] text-muted-foreground">暂无鹈鹕画像</span>
+              <span className="text-[11px] text-muted-foreground">暂无鹈鹕画像</span>
             </div>
           )}
 
@@ -876,12 +876,12 @@ function MerchantGridCard({
                 />
               ))}
             </div>
-            <div className="font-mono text-[10px] text-muted-foreground">
+            <div className="font-mono text-[11px] text-muted-foreground">
               {qualityTotal > 0 ? `${qualityPassed}/${qualityTotal} 质检通过` : "暂无质检"}
             </div>
           </div>
 
-          <div className="min-w-0 flex-1 space-y-2.5 text-[11px]">
+          <div className="min-w-0 flex-1 space-y-2.5 text-[12px]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">状态</span>
               <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
@@ -917,25 +917,25 @@ function MerchantGridCard({
         {/* 四格核心指标条 */}
         <div className="grid grid-cols-4 divide-x rounded-xl border bg-background/70 py-2 text-center">
           <div className="px-1.5">
-            <div className="text-[10px] text-muted-foreground">缓存命中</div>
+            <div className="text-[11px] text-muted-foreground">缓存命中</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-success">
               {formatPct(merchant.cache_hit_pct)}
             </div>
           </div>
           <div className="px-1.5">
-            <div className="text-[10px] text-muted-foreground">总耗时</div>
+            <div className="text-[11px] text-muted-foreground">总耗时</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
               {formatDurationMs(merchant.avg_total_latency_ms)}
             </div>
           </div>
           <div className="px-1.5">
-            <div className="text-[10px] text-muted-foreground">平均首字</div>
+            <div className="text-[11px] text-muted-foreground">平均首字</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
               {formatDurationMs(merchant.avg_ttft_ms)}
             </div>
           </div>
           <div className="px-1.5">
-            <div className="text-[10px] text-muted-foreground">TPS</div>
+            <div className="text-[11px] text-muted-foreground">TPS</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
               {formatTps(merchant.tps)}
             </div>
@@ -955,12 +955,12 @@ function MerchantGridCard({
               />
             ))}
           </div>
-          <span className="shrink-0 font-mono text-[10px] font-medium uppercase text-muted-foreground">
+          <span className="shrink-0 font-mono text-[11px] font-medium uppercase text-muted-foreground">
             {timeWindow}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
           <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
           <span className="truncate text-foreground">
             {merchant.listings.length} 个模型在售 · {PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol} 协议
@@ -1007,13 +1007,13 @@ function MerchantTableView({
 }) {
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
-      <div className="border-b bg-muted/20 px-4 py-2 text-[11px] text-muted-foreground">
+      <div className="border-b bg-muted/20 px-4 py-2 text-[12px] text-muted-foreground">
         左右滚动查看全部商户探测指标与操作（当前时间窗：<span className="font-mono">{timeWindow}</span>）
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
           <thead>
-            <tr className="border-b bg-muted/30 text-[11px] font-medium text-muted-foreground">
+            <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
               <th className="w-10 px-3 py-3 text-center">收藏</th>
               <th className="px-3 py-3">商户与渠道类型</th>
               <th className="px-3 py-3">倍率</th>
@@ -1057,17 +1057,17 @@ function MerchantTableView({
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-foreground">{merchant.name}</span>
-                          <Badge variant="default" className="text-[10px]">
+                          <Badge variant="default" className="text-[11px]">
                             {merchant.channel_label}
                           </Badge>
                           {merchant.slug && (
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                               {merchant.slug}
                             </code>
                           )}
                         </div>
-                        <div className="mt-0.5 max-w-[240px] truncate text-[11px] text-muted-foreground">
-                          {merchant.description || "该商户暂未填写介绍"}
+                        <div className="mt-0.5 max-w-[240px] truncate text-[12px] text-muted-foreground">
+                          {merchant.description || "该渠道暂未填写描述"}
                         </div>
                       </div>
                     </div>
@@ -1077,7 +1077,7 @@ function MerchantTableView({
                     <div className="font-bold text-foreground">
                       {formatMultiplierFromBps(displayBps)}
                     </div>
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-[12px] text-muted-foreground">
                       {modelFilter !== "all"
                         ? "当前模型"
                         : `均价 ${formatMultiplierFromBps(avgBps)}`}
@@ -1089,7 +1089,7 @@ function MerchantTableView({
                       <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
                       {healthMeta.label}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
                       {merchant.probe_passed}/{merchant.probe_total} · 近 {timeWindow}
                     </div>
                   </td>
@@ -1118,7 +1118,7 @@ function MerchantTableView({
                     <Button size="xs" variant="outline" onClick={() => onOpenDetail(merchant)}>
                       查看模型 ({merchant.listings.length})
                     </Button>
-                    <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <div className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground">
                       <StarIcon className="size-3 fill-warning text-warning" />
                       <span className="font-mono font-semibold text-foreground">
                         {placeholder.rating.toFixed(1)}
@@ -1140,7 +1140,7 @@ function MerchantTableView({
                           />
                         ))}
                       </div>
-                      <div className="truncate text-[10px] text-muted-foreground">
+                      <div className="truncate text-[11px] text-muted-foreground">
                         {merchant.listings.length} 个模型在售
                       </div>
                     </div>

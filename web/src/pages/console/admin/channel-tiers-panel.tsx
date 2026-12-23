@@ -194,7 +194,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-[12px] text-muted-foreground">
           商户接入渠道时只能从这里启用的类型中选择，渠道按「商户前缀 - 类型」自动命名（同类型多条时为「商户前缀 - 类型-1」「商户前缀 - 类型-2」）；停用后已接入的渠道不受影响。
         </p>
         <div className="flex items-center gap-2">
@@ -253,7 +253,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="font-semibold text-foreground">{tier.name}</div>
-                    <div className="font-mono text-[11px] text-muted-foreground">{tier.id}</div>
+                    <div className="font-mono text-[12px] text-muted-foreground">{tier.id}</div>
                   </td>
                   <td className="max-w-72 px-4 py-3.5 text-muted-foreground">
                     {tier.description || "—"}
@@ -274,7 +274,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
                       aria-label={`切换 ${tier.name} 启用状态`}
                     />
                   </td>
-                  <td className="px-4 py-3.5 font-mono text-[11px] text-muted-foreground">
+                  <td className="px-4 py-3.5 font-mono text-[12px] text-muted-foreground">
                     {formatTimestampMinutes(tier.updated_at_ms)}
                   </td>
                   <td className="px-5 py-3.5 text-right">
@@ -313,7 +313,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
             </DialogDescription>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-3.5">
+          <form noValidate onSubmit={handleSubmit} className="mt-4 space-y-3.5">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="tier-vendor">模型厂商 *</Label>

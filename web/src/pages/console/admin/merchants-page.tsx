@@ -388,7 +388,7 @@ export function AdminMerchantsPage() {
             {pendingCount > 0 && (
               <span
                 className={cn(
-                  "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+                  "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
                   tab === "merchants"
                     ? "bg-primary-foreground/20 text-primary-foreground"
                     : "bg-warning/15 text-warning",
@@ -413,7 +413,7 @@ export function AdminMerchantsPage() {
             <span>在售报价监管</span>
             <span
               className={cn(
-                "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+                "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
                 tab === "listings" ? "bg-primary-foreground/20" : "bg-muted",
               )}
             >
@@ -436,7 +436,7 @@ export function AdminMerchantsPage() {
             {unhealthyCount > 0 && (
               <span
                 className={cn(
-                  "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+                  "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
                   tab === "channels"
                     ? "bg-primary-foreground/20 text-primary-foreground"
                     : "bg-destructive/15 text-destructive",
@@ -485,7 +485,7 @@ export function AdminMerchantsPage() {
                   ? "加载中…"
                   : `${formatPercentFromBps(platformFeeBps)} (${platformFeeBps} bps)`}
               </span>
-              <span className="hidden text-[11px] text-muted-foreground sm:inline">
+              <span className="hidden text-[12px] text-muted-foreground sm:inline">
                 修改后统一覆盖所有商户，新申请也按此比例
               </span>
             </div>
@@ -566,7 +566,7 @@ export function AdminMerchantsPage() {
                           </code>
                         ) : (
                           m.status === "pending" && (
-                            <span className="rounded-md border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground">
+                            <span className="rounded-md border border-dashed px-2 py-0.5 text-[12px] text-muted-foreground">
                               待分配前缀
                             </span>
                           )
@@ -581,7 +581,7 @@ export function AdminMerchantsPage() {
                         {m.description || "未填写算力资质说明"}
                       </p>
 
-                      <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-muted-foreground">
                         <span>归属账号：{m.owner_email}</span>
                         <span>商务联系：{m.contact_email || "—"}</span>
                         <span>申请时间：{formatTimestampMinutes(m.created_at_ms)}</span>
@@ -604,7 +604,7 @@ export function AdminMerchantsPage() {
                     <div className="flex shrink-0 flex-col items-start justify-between gap-3 border-t pt-3 lg:items-end lg:border-t-0 lg:pt-0">
                       {(m.status === "approved" || m.status === "suspended") && (
                         <div className="text-left text-xs lg:text-right">
-                          <div className="text-[11px] text-muted-foreground">渠道 / 报价</div>
+                          <div className="text-[12px] text-muted-foreground">渠道 / 报价</div>
                           <div className="font-mono font-semibold">
                             {m.channel_count} / {m.listing_count}
                           </div>
@@ -700,7 +700,7 @@ export function AdminMerchantsPage() {
                 )}
               >
                 {label}
-                <span className="ml-1 font-mono text-[10px] opacity-70">
+                <span className="ml-1 font-mono text-[11px] opacity-70">
                   {key === "all" ? listings.length : listings.filter((l) => l.status === key).length}
                 </span>
               </button>
@@ -759,7 +759,7 @@ export function AdminMerchantsPage() {
                       <tr key={item.id} className="transition-colors hover:bg-muted/30">
                         <td className="px-5 py-3.5">
                           <div className="font-semibold text-foreground">{item.merchant_name}</div>
-                          <div className="font-mono text-[11px] text-muted-foreground">
+                          <div className="font-mono text-[12px] text-muted-foreground">
                             {item.merchant_slug ? `${item.merchant_slug}/` : "未分配前缀"}
                             {item.merchant_status === "suspended" && (
                               <span className="ml-1 text-destructive">· 已封禁</span>
@@ -771,12 +771,12 @@ export function AdminMerchantsPage() {
                           <div className="flex items-center gap-1.5 font-medium text-foreground">
                             {item.base_model_id}
                             {!item.base_model_active && (
-                              <Badge variant="secondary" className="text-[10px]">
+                              <Badge variant="secondary" className="text-[11px]">
                                 模型已停用
                               </Badge>
                             )}
                           </div>
-                          <div className="font-mono text-[11px] text-muted-foreground">
+                          <div className="font-mono text-[12px] text-muted-foreground">
                             → {item.upstream_model}
                           </div>
                         </td>
@@ -793,7 +793,7 @@ export function AdminMerchantsPage() {
                                     : "bg-muted-foreground",
                               )}
                             />
-                            <span className="font-mono text-[11px]">{item.channel_name}</span>
+                            <span className="font-mono text-[12px]">{item.channel_name}</span>
                           </div>
                         </td>
 
@@ -802,16 +802,16 @@ export function AdminMerchantsPage() {
                             <Badge variant="success" className="font-mono">
                               {formatMultiplierFromBps(item.multiplier_bps)}
                             </Badge>
-                            <span className="font-mono text-[11px] text-success">
+                            <span className="font-mono text-[12px] text-success">
                               实得 {formatMultiplierFromBps(netMultiplierBps(item.multiplier_bps, item.fee_bps))}
                             </span>
                           </div>
-                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                          <div className="mt-1 font-mono text-[12px] text-muted-foreground">
                             {formatUnitPrice(effIn)} / {formatUnitPrice(effOut)}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5 font-mono text-[11px]">
+                        <td className="px-4 py-3.5 font-mono text-[12px]">
                           <div className="text-muted-foreground">
                             {item.rpm_limit ? `${item.rpm_limit} RPM` : "不限 RPM"}
                           </div>
@@ -819,7 +819,7 @@ export function AdminMerchantsPage() {
 
                         <td className="px-4 py-3.5 font-mono">
                           <div>{item.today_requests.toLocaleString("en-US")}</div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-[12px] text-muted-foreground">
                             {item.avg_ttft_ms !== null ? `${item.avg_ttft_ms}ms` : "—"}
                           </div>
                         </td>
@@ -831,7 +831,7 @@ export function AdminMerchantsPage() {
                             <div className="space-y-1">
                               <Badge variant="destructive">平台下架</Badge>
                               {item.ban_reason && (
-                                <div className="max-w-48 text-[11px] text-destructive">
+                                <div className="max-w-48 text-[12px] text-destructive">
                                   {item.ban_reason}
                                 </div>
                               )}
@@ -907,7 +907,7 @@ export function AdminMerchantsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <ShieldCheckIcon className="size-3.5 text-success" />
                 上游密钥均以 AES-256-GCM 密文存储，管理后台仅展示脱敏前缀
               </span>
@@ -967,7 +967,7 @@ export function AdminMerchantsPage() {
                             />
                             <span>{ch.name}</span>
                           </div>
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          <div className="mt-0.5 text-[12px] text-muted-foreground">
                             {ch.merchant_name}
                             {ch.merchant_slug ? ` (${ch.merchant_slug}/)` : ""}
                             <span className="ml-1">· 在售 {ch.active_listing_count} / {ch.listing_count}</span>
@@ -978,12 +978,12 @@ export function AdminMerchantsPage() {
                           <Badge variant="outline" className="font-mono uppercase">
                             {ch.protocol}
                           </Badge>
-                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                          <div className="mt-1 font-mono text-[12px] text-muted-foreground">
                             {ch.base_url}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5 font-mono text-[11px] text-muted-foreground">
+                        <td className="px-4 py-3.5 font-mono text-[12px] text-muted-foreground">
                           {ch.api_key_hint}
                         </td>
 
@@ -1005,7 +1005,7 @@ export function AdminMerchantsPage() {
                                 自动熔断
                               </Badge>
                               {ch.last_error && (
-                                <div className="max-w-xs text-[11px] text-destructive">
+                                <div className="max-w-xs text-[12px] text-destructive">
                                   {ch.last_error}
                                 </div>
                               )}
@@ -1025,7 +1025,7 @@ export function AdminMerchantsPage() {
                           >
                             {ch.last_latency_ms !== null ? `${ch.last_latency_ms}ms` : "—"}
                           </div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-[12px] text-muted-foreground">
                             {formatCheckedAt(ch.last_checked_at_ms)}
                           </div>
                         </td>
@@ -1078,7 +1078,7 @@ export function AdminMerchantsPage() {
                 </DialogDescription>
               </div>
 
-              <form onSubmit={handleFeeSubmit} className="mt-4 space-y-4">
+              <form noValidate onSubmit={handleFeeSubmit} className="mt-4 space-y-4">
                 {feeModalTarget.mode === "approve" && (
                   <div className="space-y-1.5">
                     <Label htmlFor="approve-slug">
@@ -1093,7 +1093,7 @@ export function AdminMerchantsPage() {
                       aria-invalid={!slugFormatValid}
                       className="h-9 font-mono text-xs"
                     />
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                       {!slugFormatValid ? (
                         <span className="text-destructive">
                           需为 3 ~ 32 位字母、数字或连字符（如 S001），且首尾不能为连字符
@@ -1103,7 +1103,7 @@ export function AdminMerchantsPage() {
                           自主申请默认按 S001、S002 顺序分配，也可自定义
                         </span>
                       )}
-                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-foreground">
                         {trimmedSlugInput || "S001"}/claude-3-7-sonnet
                       </span>
                     </div>
@@ -1118,7 +1118,7 @@ export function AdminMerchantsPage() {
                     onChange={(e) => setFeePercentInput(e.target.value)}
                     className="h-9 font-mono text-xs"
                   />
-                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                     <span>
                       平台抽成{" "}
                       {platformFeeBps === null
@@ -1178,7 +1178,7 @@ export function AdminMerchantsPage() {
             </DialogDescription>
           </div>
 
-          <form onSubmit={(e) => void handlePlatformFeeSubmit(e)} className="mt-4 space-y-4">
+          <form noValidate onSubmit={(e) => void handlePlatformFeeSubmit(e)} className="mt-4 space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="platform-fee-pct">平台抽成比例 (%)</Label>
               <Input
@@ -1187,7 +1187,7 @@ export function AdminMerchantsPage() {
                 onChange={(e) => setPlatformFeeInput(e.target.value)}
                 className="h-9 font-mono text-xs"
               />
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                 <span>将影响 {merchants.length} 家商户</span>
                 <span className="font-mono">
                   {percentInputToBps(platformFeeInput) !== null
@@ -1226,7 +1226,7 @@ export function AdminMerchantsPage() {
                 </DialogDescription>
               </div>
 
-              <form onSubmit={handleRejectSubmit} className="mt-4 space-y-3.5">
+              <form noValidate onSubmit={handleRejectSubmit} className="mt-4 space-y-3.5">
                 <div className="space-y-1.5">
                   <Label htmlFor="reject-reason">驳回原因 *</Label>
                   <textarea
@@ -1240,14 +1240,14 @@ export function AdminMerchantsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-muted-foreground">常用驳回原因模板：</div>
+                  <div className="text-[12px] text-muted-foreground">常用驳回原因模板：</div>
                   <div className="space-y-1.5">
                     {REJECT_PRESETS.map((preset) => (
                       <button
                         key={preset}
                         type="button"
                         onClick={() => setRejectReason(preset)}
-                        className="block w-full rounded-lg border bg-muted/40 px-2.5 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="block w-full rounded-lg border bg-muted/40 px-2.5 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
                         {preset}
                       </button>
@@ -1309,7 +1309,7 @@ export function AdminMerchantsPage() {
                 </DialogDescription>
               </div>
 
-              <form onSubmit={handleBanSubmit} className="mt-4 space-y-3.5">
+              <form noValidate onSubmit={handleBanSubmit} className="mt-4 space-y-3.5">
                 <div className="space-y-1.5">
                   <Label htmlFor="ban-reason">下架原因 *</Label>
                   <textarea
@@ -1324,14 +1324,14 @@ export function AdminMerchantsPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="text-[11px] text-muted-foreground">常用下架原因：</div>
+                  <div className="text-[12px] text-muted-foreground">常用下架原因：</div>
                   <div className="space-y-1.5">
                     {BAN_PRESETS.map((preset) => (
                       <button
                         key={preset}
                         type="button"
                         onClick={() => setBanReason(preset)}
-                        className="block w-full rounded-lg border bg-muted/40 px-2.5 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="block w-full rounded-lg border bg-muted/40 px-2.5 py-1.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                       >
                         {preset}
                       </button>

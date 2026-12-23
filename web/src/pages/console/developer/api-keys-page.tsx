@@ -438,7 +438,7 @@ export function ApiKeysPage() {
               <KeyRoundIcon className="size-3.5" />
             </div>
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">{stats.total}</div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
+            <div className="mt-0.5 text-[12px] text-muted-foreground">
               启用 {stats.active} · 禁用 {stats.disabled} · 吊销 {stats.revoked}
             </div>
           </div>
@@ -451,7 +451,7 @@ export function ApiKeysPage() {
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {formatUsdFromMicros(stats.monthlySpentMicros)}
             </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
+            <div className="mt-0.5 text-[12px] text-muted-foreground">
               按单 Key 统计月度支出（微美元精度）
             </div>
           </div>
@@ -464,7 +464,7 @@ export function ApiKeysPage() {
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {stats.monthlyRequests.toLocaleString("en-US")}
             </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
+            <div className="mt-0.5 text-[12px] text-muted-foreground">
               最近一次调用：{stats.latestUsedText}
             </div>
           </div>
@@ -477,7 +477,7 @@ export function ApiKeysPage() {
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {stats.restrictedCount}
             </div>
-            <div className="mt-0.5 text-[11px] text-muted-foreground">
+            <div className="mt-0.5 text-[12px] text-muted-foreground">
               {stats.limitedCount} 个设月上限 · {stats.whitelistedCount} 个设模型白名单
             </div>
           </div>
@@ -655,7 +655,7 @@ export function ApiKeysPage() {
                                     `已复制密钥前缀 ${item.key_prefix}`,
                                   )
                                 }
-                                className="inline-flex items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[12px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
                               >
                                 <span>{item.key_prefix}••••</span>
                                 {copiedPrefixId === item.id ? (
@@ -697,7 +697,7 @@ export function ApiKeysPage() {
                                   {item.ip_whitelist.map((rule) => (
                                     <code
                                       key={rule}
-                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]"
                                     >
                                       {rule}
                                     </code>
@@ -725,7 +725,7 @@ export function ApiKeysPage() {
                                   {item.ip_blacklist.map((rule) => (
                                     <code
                                       key={rule}
-                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]"
                                     >
                                       {rule}
                                     </code>
@@ -742,7 +742,7 @@ export function ApiKeysPage() {
                       {!isRevoked ? (
                         <>
                           <div className="flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1">
-                            <span className="text-[11px] text-muted-foreground">
+                            <span className="text-[12px] text-muted-foreground">
                               {item.status === "active" ? "已启用" : "已暂停"}
                             </span>
                             <Switch
@@ -774,7 +774,7 @@ export function ApiKeysPage() {
                         </>
                       ) : (
                         <>
-                          <span className="text-[11px] text-muted-foreground">
+                          <span className="text-[12px] text-muted-foreground">
                             已吊销 · 不可恢复
                           </span>
                           <Button
@@ -795,9 +795,9 @@ export function ApiKeysPage() {
                   <div className="mt-4 grid grid-cols-1 gap-3 border-t pt-3.5 md:grid-cols-2 xl:grid-cols-4">
                     {/* 路由策略与绑定商户 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                         <span>路由策略</span>
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-[11px]">
                           {item.routing.mode === "smart" ? "智能路由" : "商户广场"}
                         </Badge>
                       </div>
@@ -812,7 +812,7 @@ export function ApiKeysPage() {
                                 : SMART_PRESETS[item.routing.smart.preset].label}
                             </span>
                           </div>
-                          <div className="font-mono text-[11px] text-muted-foreground">
+                          <div className="font-mono text-[12px] text-muted-foreground">
                             {item.routing.smart.min_multiplier ?? 0}x~
                             {item.routing.smart.max_multiplier ?? "不限"}x · 成功率≥
                             {item.routing.smart.min_success_rate_pct ?? 0}%
@@ -842,7 +842,7 @@ export function ApiKeysPage() {
                                 : "仅自动兜底"}
                             </span>
                           </div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-[12px] text-muted-foreground">
                             {item.routing.merchants.dispatch_strategy === "session_first"
                               ? "会话优先"
                               : "负载均衡"}
@@ -857,7 +857,7 @@ export function ApiKeysPage() {
                     </div>
                     {/* 月度限额与用量 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                         <span>本月消费 / 月度上限</span>
                         {usagePct !== null && (
                           <span
@@ -902,7 +902,7 @@ export function ApiKeysPage() {
                           />
                         </div>
                       ) : (
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-[12px] text-muted-foreground">
                           仅受消费钱包可用余额约束
                         </div>
                       )}
@@ -910,7 +910,7 @@ export function ApiKeysPage() {
 
                     {/* 模型白名单 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
-                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                         <span>允许调用的模型</span>
                         <span className="font-mono">
                           {whitelist.length === 0 ? "全部" : `${whitelist.length} 个`}
@@ -929,7 +929,7 @@ export function ApiKeysPage() {
                             return (
                               <span
                                 key={modelId}
-                                className="inline-flex max-w-full items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+                                className="inline-flex max-w-full items-center gap-1 rounded-md border bg-card px-1.5 py-0.5 font-mono text-[12px] text-foreground"
                               >
                                 <ProviderIcon
                                   provider={meta?.vendor ?? modelId}
@@ -943,7 +943,7 @@ export function ApiKeysPage() {
                             <Tooltip>
                               <TooltipTrigger
                                 render={
-                                  <span className="inline-flex cursor-default items-center rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                                  <span className="inline-flex cursor-default items-center rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
                                     +{overflowModels.length}
                                   </span>
                                 }
@@ -955,7 +955,7 @@ export function ApiKeysPage() {
                                     {overflowModels.map((id) => (
                                       <code
                                         key={id}
-                                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]"
+                                        className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]"
                                       >
                                         {id}
                                       </code>
@@ -971,16 +971,16 @@ export function ApiKeysPage() {
 
                     {/* 调用与生命周期 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
-                      <div className="text-[11px] text-muted-foreground">调用活跃度与时间</div>
+                      <div className="text-[12px] text-muted-foreground">调用活跃度与时间</div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-mono font-semibold text-foreground">
                           {item.monthly_requests.toLocaleString("en-US")} 次调用
                         </span>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-[12px] text-muted-foreground">
                           最后使用：{formatRelativeTime(item.last_used_at_ms, nowMs)}
                         </span>
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
                         <span>创建于 {formatExpiryDate(item.created_at_ms)}</span>
                         <span>
                           {item.expires_at_ms !== null
@@ -996,7 +996,7 @@ export function ApiKeysPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
           <span>
             完整密钥仅在创建时显示一次，平台只保存哈希；本月花费与请求数来自网关调用日志。
           </span>

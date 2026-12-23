@@ -48,10 +48,23 @@ export function AuthDialog() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      toast.error("请输入邮箱地址", isLogin ? "无法登录" : "无法注册");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      toast.error("请输入有效的邮箱地址", "邮箱格式有误");
+      return;
+    }
+    if (!password) {
+      toast.error("请输入密码", isLogin ? "无法登录" : "无法注册");
+      return;
+    }
     setSubmitting(true);
     try {
       if (isLogin) {
-        await login(email.trim(), password);
+        await login(trimmedEmail, password);
         toast.success("登录成功");
         if (!location.pathname.startsWith("/console")) {
           navigate("/console");
@@ -60,7 +73,7 @@ export function AuthDialog() {
       }
       await request<{ email: string }>("/api/auth/register", {
         method: "POST",
-        body: { email: email.trim(), password },
+        body: { email: trimmedEmail, password },
       });
       setPassword("");
       setShowPwd(false);
@@ -121,7 +134,7 @@ export function AuthDialog() {
           ))}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form noValidate onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3.5">
             <div className="space-y-1.5">
               <Label htmlFor="auth-email">邮箱地址</Label>
@@ -196,7 +209,7 @@ export function AuthDialog() {
         <div className="grid grid-cols-2 gap-2.5">
           <Button
             variant="outline"
-            className="h-9 rounded-xl text-xs"
+            className="h-10 rounded-xl text-xs"
             disabled={submitting}
               onClick={() => handleOAuth("GitHub")}
           >
@@ -205,7 +218,7 @@ export function AuthDialog() {
           </Button>
           <Button
             variant="outline"
-            className="h-9 rounded-xl text-xs"
+            className="h-10 rounded-xl text-xs"
             disabled={submitting}
               onClick={() => handleOAuth("Google")}
           >

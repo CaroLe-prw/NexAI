@@ -1,175 +1,163 @@
 import {
   ActivityIcon,
   AlertTriangleIcon,
-  CheckCircle2Icon,
   CheckIcon,
+  ChevronDownIcon,
   ClockIcon,
   CoinsIcon,
   CopyIcon,
   DownloadIcon,
   EyeIcon,
+  Loader2Icon,
   PercentIcon,
-  RotateCcwIcon,
+  RefreshCwIcon,
   SearchIcon,
   StoreIcon,
+  UserIcon,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  getAdminUsageSummary,
+  listAdminUsageLogs,
+  type AdminUsageLog,
+  type AdminUsageQuery,
+  type AdminUsageStatus,
+  type AdminUsageSummary,
+} from "@/lib/admin-usage"
+import { errorMessage } from "@/lib/api"
+import { listBaseModels } from "@/lib/base-models"
+import { csvCell } from "@/lib/csv"
+import {
   formatDurationMs,
   formatMultiplierFromBps,
   formatTokens,
   formatUsdFromMicros,
 } from "@/lib/format"
+import { listMerchants } from "@/lib/merchants"
+import {
+  formatMicroUsdSmart,
+  formatTimestampSeconds,
+  protocolLabel,
+  statusBadgeVariant,
+  totalInputTokens,
+  type UsageProtocol,
+  type UsageRange,
+} from "@/lib/usage"
+import { isAbortError, useDebounced, usePagedList } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { AdminLogDetailDialog } from "./logs-detail-dialog"
-import {
-  createInitialAdminLogs,
-  formatMicroUsdPrecise,
-  formatTimeSec,
-  GLOBAL_PROTOCOL_LABELS,
-  globalStatusBadgeVariant,
-  totalInputTokensGlobal,
-  type AdminUsageLogRecord,
-  type GlobalUsageProtocol,
-} from "./logs-mock"
-
-type TimeRange = "24h" | "7d" | "30d" | "all"
-type StatusGroup = "all" | "2xx" | "4xx" | "5xx"
-
-const DAY_MS = 24 * 60 * 60 * 1000
+const EXPORT_PAGE_SIZE = 100
+const EXPORT_MAX_ROWS = 5000
 
 export function AdminLogsPage() {
   const { toast } = useToast()
 
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const [logs, setLogs] = useState<AdminUsageLogRecord[]>(() => createInitialAdminLogs())
-
-  // 联合筛选状态
   const [search, setSearch] = useState("")
-  const [timeRange, setTimeRange] = useState<TimeRange>("all")
-  const [userFilter, setUserFilter] = useState("all")
+  const [userEmail, setUserEmail] = useState("")
+  const [timeRange, setTimeRange] = useState<UsageRange>("all")
   const [merchantFilter, setMerchantFilter] = useState("all")
   const [modelFilter, setModelFilter] = useState("all")
-  const [protocolFilter, setProtocolFilter] = useState<"all" | GlobalUsageProtocol>("all")
-  const [statusGroup, setStatusGroup] = useState<StatusGroup>("all")
+  const [protocolFilter, setProtocolFilter] = useState<"all" | UsageProtocol>("all")
+  const [statusGroup, setStatusGroup] = useState<AdminUsageStatus>("all")
+  const debouncedSearch = useDebounced(search, 300)
+  const debouncedEmail = useDebounced(userEmail, 400)
 
-  const [detailLog, setDetailLog] = useState<AdminUsageLogRecord | null>(null)
+  const [detailLog, setDetailLog] = useState<AdminUsageLog | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [merchantOptions, setMerchantOptions] = useState<[string, string][]>([])
+  const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [summary, setSummary] = useState<AdminUsageSummary | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [refreshToken, setRefreshToken] = useState(0)
 
-  const userOptions = useMemo(
-    () => Array.from(new Set(logs.map((l) => l.user_email))).sort(),
-    [logs],
+  const query = useMemo<AdminUsageQuery>(
+    () => ({
+      range: timeRange,
+      status: statusGroup,
+      user_email: debouncedEmail,
+      merchant_id: merchantFilter,
+      model: modelFilter,
+      protocol: protocolFilter,
+      q: debouncedSearch,
+    }),
+    [
+      timeRange,
+      statusGroup,
+      debouncedEmail,
+      merchantFilter,
+      modelFilter,
+      protocolFilter,
+      debouncedSearch,
+    ],
   )
-  const merchantOptions = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const l of logs) {
-      if (l.merchant_id) {
-        map.set(l.merchant_id, `${l.merchant_name} (${l.merchant_slug})`)
-      }
-    }
-    return Array.from(map.entries())
-  }, [logs])
-  const modelOptions = useMemo(
-    () => Array.from(new Set(logs.map((l) => l.base_model_id))).sort(),
-    [logs],
+
+  const loadLogs = useCallback(
+    (cursor: string | null, signal?: AbortSignal) =>
+      listAdminUsageLogs({ ...query, cursor }, signal),
+    [query],
   )
+  const logs = usePagedList(loadLogs, true, "全局调用日志加载失败")
 
-  const filteredLogs = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const cutoff =
-      timeRange === "24h"
-        ? nowMs - DAY_MS
-        : timeRange === "7d"
-          ? nowMs - 7 * DAY_MS
-          : timeRange === "30d"
-            ? nowMs - 30 * DAY_MS
-            : null
+  useEffect(() => {
+    const controller = new AbortController()
+    getAdminUsageSummary(query, controller.signal)
+      .then(setSummary)
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        setSummary(null)
+        toast.error(errorMessage(error), "统计数据加载失败")
+      })
+    return () => controller.abort()
+  }, [query, refreshToken, toast])
 
-    return logs.filter((l) => {
-      if (cutoff !== null && l.created_at_ms < cutoff) return false
-      if (userFilter !== "all" && l.user_email !== userFilter) return false
-      if (merchantFilter !== "all" && l.merchant_id !== merchantFilter) return false
-      if (modelFilter !== "all" && l.base_model_id !== modelFilter) return false
-      if (protocolFilter !== "all" && l.protocol !== protocolFilter) return false
-      if (statusGroup === "2xx" && (l.status_code < 200 || l.status_code >= 300)) return false
-      if (statusGroup === "4xx" && (l.status_code < 400 || l.status_code >= 500)) return false
-      if (statusGroup === "5xx" && l.status_code < 500) return false
-      if (!q) return true
-      return (
-        l.request_id.toLowerCase().includes(q) ||
-        l.user_email.toLowerCase().includes(q) ||
-        l.merchant_name.toLowerCase().includes(q) ||
-        l.merchant_slug.toLowerCase().includes(q) ||
-        l.base_model_id.toLowerCase().includes(q) ||
-        l.client_ip.toLowerCase().includes(q) ||
-        (l.error_message ?? "").toLowerCase().includes(q)
-      )
-    })
-  }, [
-    logs,
-    search,
-    timeRange,
-    userFilter,
-    merchantFilter,
-    modelFilter,
-    protocolFilter,
-    statusGroup,
-    nowMs,
-  ])
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([listMerchants(controller.signal), listBaseModels(controller.signal)])
+      .then(([merchants, models]) => {
+        setMerchantOptions(
+          (merchants?.items ?? [])
+            .filter((m) => m.status === "approved" || m.status === "suspended")
+            .map((m) => [m.id, m.slug ? `${m.name} (${m.slug})` : m.name]),
+        )
+        setModelOptions((models?.items ?? []).map((m) => m.id).sort())
+      })
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        toast.error(errorMessage(error), "筛选项加载失败")
+      })
+    return () => controller.abort()
+  }, [toast])
 
-  const metrics = useMemo(() => {
-    let gmvMicros = 0
-    let merchantMicros = 0
-    let platformFeeMicros = 0
-    let okCount = 0
-    let errorCount = 0
-    let ttftSum = 0
-    let ttftCount = 0
-    let latencySum = 0
-    let latencyCount = 0
-
-    for (const l of filteredLogs) {
-      gmvMicros += l.cost_micros
-      merchantMicros += l.merchant_earning_micros
-      platformFeeMicros += l.platform_fee_micros
-      if (l.status_code >= 200 && l.status_code < 300) okCount += 1
-      else if (l.status_code >= 400) errorCount += 1
-      if (l.ttft_ms !== null) {
-        ttftSum += l.ttft_ms
-        ttftCount += 1
-      }
-      if (l.latency_ms !== null) {
-        latencySum += l.latency_ms
-        latencyCount += 1
-      }
-    }
-
-    const total = filteredLogs.length
-    const successRate = total > 0 ? (okCount / total) * 100 : null
-    const effectiveFeePct = gmvMicros > 0 ? (platformFeeMicros / gmvMicros) * 100 : null
-    const balanced = gmvMicros === merchantMicros + platformFeeMicros
-
-    return {
-      total,
-      okCount,
-      errorCount,
-      successRate,
-      gmvMicros,
-      merchantMicros,
-      platformFeeMicros,
-      effectiveFeePct,
-      balanced,
-      avgTtftMs: ttftCount > 0 ? ttftSum / ttftCount : null,
-      avgLatencyMs: latencyCount > 0 ? latencySum / latencyCount : null,
-    }
-  }, [filteredLogs])
+  const gmvMicros = summary?.cost_micros ?? 0
+  const merchantMicros = summary?.merchant_earning_micros ?? 0
+  const platformFeeMicros = summary?.platform_fee_micros ?? 0
+  const metrics = {
+    total: summary?.total ?? 0,
+    errorCount: summary?.error_count ?? 0,
+    successRate: summary && summary.total > 0 ? (summary.ok_count / summary.total) * 100 : null,
+    gmvMicros,
+    merchantMicros,
+    platformFeeMicros,
+    merchantSharePct: gmvMicros > 0 ? (merchantMicros / gmvMicros) * 100 : null,
+    effectiveFeePct: gmvMicros > 0 ? (platformFeeMicros / gmvMicros) * 100 : null,
+    unbalancedCount: summary?.unbalanced_count ?? 0,
+    avgTtftMs: summary?.avg_ttft_ms ?? null,
+    avgLatencyMs: summary?.avg_latency_ms ?? null,
+  }
 
   async function handleCopyReqId(requestId: string) {
     try {
@@ -182,10 +170,32 @@ export function AdminLogsPage() {
     }
   }
 
-  function handleExportCsv() {
-    if (filteredLogs.length === 0) {
+  async function fetchAllForExport(): Promise<AdminUsageLog[]> {
+    const rows: AdminUsageLog[] = []
+    let cursor: string | null = null
+    do {
+      const page = await listAdminUsageLogs({ ...query, cursor, limit: EXPORT_PAGE_SIZE })
+      rows.push(...page.items)
+      cursor = page.next_cursor
+    } while (cursor && rows.length < EXPORT_MAX_ROWS)
+    return rows.slice(0, EXPORT_MAX_ROWS)
+  }
+
+  async function handleExportCsv() {
+    if (exporting) return
+    if (logs.total === 0) {
       toast.error("当前筛选条件下没有可导出的日志")
       return
+    }
+    setExporting(true)
+    let exportRows: AdminUsageLog[]
+    try {
+      exportRows = await fetchAllForExport()
+    } catch (error) {
+      toast.error(errorMessage(error), "导出失败")
+      return
+    } finally {
+      setExporting(false)
     }
     const headers = [
       "request_id",
@@ -210,14 +220,12 @@ export function AdminLogsPage() {
       "client_ip",
       "error_message",
     ]
-    const esc = (v: string | number | boolean | null) =>
-      `"${(v === null ? "" : String(v)).replace(/"/g, '""')}"`
-    const rows = filteredLogs.map((l) =>
+    const rows = exportRows.map((l) =>
       [
         l.request_id,
-        formatTimeSec(l.created_at_ms),
+        formatTimestampSeconds(l.created_at_ms),
         l.user_email,
-        l.merchant_slug ? `${l.merchant_name}(${l.merchant_slug})` : l.merchant_name,
+        l.merchant_slug ? `${l.merchant_name ?? ""}(${l.merchant_slug})` : l.merchant_name,
         l.base_model_id,
         l.protocol,
         l.stream,
@@ -236,7 +244,7 @@ export function AdminLogsPage() {
         l.client_ip,
         l.error_message,
       ]
-        .map(esc)
+        .map(csvCell)
         .join(","),
     )
     const csv = `\uFEFF${headers.join(",")}\n${rows.join("\n")}`
@@ -244,34 +252,43 @@ export function AdminLogsPage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `nexai-global-usage-logs-${filteredLogs.length}.csv`
+    link.download = `nexai-global-usage-logs-${exportRows.length}.csv`
     link.click()
     URL.revokeObjectURL(url)
-    toast.success(`已导出 ${filteredLogs.length} 条全局调用与分账日志 CSV`)
+    toast.success(
+      logs.total > exportRows.length
+        ? `已导出最近 ${exportRows.length} 条（共 ${logs.total} 条，单次最多导出 ${EXPORT_MAX_ROWS} 条）`
+        : `已导出 ${exportRows.length} 条全局调用与分账日志 CSV`,
+    )
   }
 
   function handleClearFilters() {
     setSearch("")
     setTimeRange("all")
-    setUserFilter("all")
+    setUserEmail("")
     setMerchantFilter("all")
     setModelFilter("all")
     setProtocolFilter("all")
     setStatusGroup("all")
   }
 
-  function handleResetDemo() {
-    const ts = Date.now()
-    setNowMs(ts)
-    setLogs(createInitialAdminLogs(ts))
-    handleClearFilters()
-    toast.success("已恢复默认全局调用日志演示数据")
+  async function handleLoadMore() {
+    try {
+      await logs.loadMore()
+    } catch (error) {
+      toast.error(errorMessage(error), "加载更多失败")
+    }
+  }
+
+  function handleRefresh() {
+    logs.reload()
+    setRefreshToken((n) => n + 1)
   }
 
   const hasFilters =
     search.trim() !== "" ||
     timeRange !== "all" ||
-    userFilter !== "all" ||
+    userEmail.trim() !== "" ||
     merchantFilter !== "all" ||
     modelFilter !== "all" ||
     protocolFilter !== "all" ||
@@ -282,23 +299,25 @@ export function AdminLogsPage() {
       {/* 页头 */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">全局调用日志与分账追踪</h1>
-            <Badge variant="default">前端原型</Badge>
-          </div>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">全局调用日志与分账追踪</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             按全局唯一 request_id 检索任意网关请求，拆解五类 Token 计费算式并实时核对开发者实付、商户净收益与平台抽成三方分账
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={handleExportCsv}>
-            <DownloadIcon />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={exporting}
+            onClick={() => void handleExportCsv()}
+          >
+            {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
             导出 CSV
           </Button>
-          <Button size="sm" variant="outline" onClick={handleResetDemo}>
-            <RotateCcwIcon />
-            重置示例
+          <Button size="sm" variant="outline" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            刷新
           </Button>
         </div>
       </div>
@@ -313,7 +332,7 @@ export function AdminLogsPage() {
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatUsdFromMicros(metrics.gmvMicros, metrics.gmvMicros < 10_000 ? 4 : 2)}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
             <span>共 {metrics.total} 条请求</span>
             <span className="font-mono text-foreground">
               成功率 {metrics.successRate !== null ? `${metrics.successRate.toFixed(1)}%` : "—"}
@@ -329,9 +348,11 @@ export function AdminLogsPage() {
           <div className="mt-2 font-mono text-2xl font-bold text-success">
             {formatUsdFromMicros(metrics.merchantMicros, metrics.merchantMicros < 10_000 ? 4 : 2)}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>merchant_earning_micros</span>
-            <span className="font-mono text-success">实时计入收益钱包</span>
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
+            <span>占实付比例</span>
+            <span className="font-mono text-success">
+              {metrics.merchantSharePct !== null ? `${metrics.merchantSharePct.toFixed(2)}%` : "—"}
+            </span>
           </div>
         </div>
 
@@ -346,12 +367,21 @@ export function AdminLogsPage() {
               metrics.platformFeeMicros < 10_000 ? 4 : 2,
             )}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px]">
+          <div className="mt-2 flex items-center justify-between text-[12px]">
             <span className="font-mono text-muted-foreground">
               综合抽成 {metrics.effectiveFeePct !== null ? `${metrics.effectiveFeePct.toFixed(2)}%` : "—"}
             </span>
-            <span className={cn("font-medium", metrics.balanced ? "text-success" : "text-destructive")}>
-              {metrics.balanced ? "三方恒等 ✓" : "差额告警"}
+            <span
+              className={cn(
+                "font-medium",
+                metrics.unbalancedCount === 0 ? "text-success" : "text-destructive",
+              )}
+            >
+              {metrics.total === 0
+                ? "—"
+                : metrics.unbalancedCount === 0
+                  ? "三方恒等 ✓"
+                  : `${metrics.unbalancedCount} 条分账不平`}
             </span>
           </div>
         </div>
@@ -367,14 +397,14 @@ export function AdminLogsPage() {
             </span>
             <span className="text-xs text-muted-foreground">TTFT</span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px]">
+          <div className="mt-2 flex items-center justify-between text-[12px]">
             <span className="font-mono text-muted-foreground">
               总耗时 {formatDurationMs(metrics.avgLatencyMs)}
             </span>
             {metrics.errorCount > 0 ? (
               <button
                 type="button"
-                onClick={() => setStatusGroup(statusGroup === "5xx" ? "all" : "5xx")}
+                onClick={() => setStatusGroup(statusGroup === "error" ? "all" : "error")}
                 className="inline-flex cursor-pointer items-center gap-1 font-medium text-destructive hover:underline"
               >
                 <AlertTriangleIcon className="size-3" />
@@ -433,6 +463,7 @@ export function AdminLogsPage() {
                   ["2xx", "2xx"],
                   ["4xx", "4xx"],
                   ["5xx", "5xx"],
+                  ["error", "全部异常"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -455,47 +486,70 @@ export function AdminLogsPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="按调用用户筛选"
-              value={userFilter}
-              onChange={(e) => setUserFilter(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
-            >
-              <option value="all">全部调用用户</option>
-              {userOptions.map((email) => (
-                <option key={email} value={email}>
-                  {email}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <UserIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="按调用用户邮箱精确筛选"
+                value={userEmail}
+                maxLength={254}
+                onChange={(e) => setUserEmail(e.target.value)}
+                placeholder="调用用户完整邮箱"
+                className="h-8 w-56 rounded-lg pl-7 font-mono text-xs"
+              />
+            </div>
 
-            <select
-              aria-label="按承接商户筛选"
+            <Select
               value={merchantFilter}
-              onChange={(e) => setMerchantFilter(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+              onValueChange={(next) => {
+                if (next) setMerchantFilter(next)
+              }}
             >
-              <option value="all">全部承接商户</option>
-              {merchantOptions.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="按承接商户筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) =>
+                    val === "all" || !val
+                      ? "全部承接商户"
+                      : (merchantOptions.find(([id]) => id === val)?.[1] ?? val)
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部承接商户</SelectItem>
+                {merchantOptions.map(([id, label]) => (
+                  <SelectItem key={id} value={id}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-            <select
-              aria-label="按标准模型筛选"
+            <Select
               value={modelFilter}
-              onChange={(e) => setModelFilter(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
+              onValueChange={(next) => {
+                if (next) setModelFilter(next)
+              }}
             >
-              <option value="all">全部标准模型</option>
-              {modelOptions.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="按标准模型筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 font-mono text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) => (val === "all" || !val ? "全部标准模型" : val)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部标准模型</SelectItem>
+                {modelOptions.map((id) => (
+                  <SelectItem key={id} value={id} className="font-mono">
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
               {(
@@ -511,7 +565,7 @@ export function AdminLogsPage() {
                   type="button"
                   onClick={() => setProtocolFilter(key)}
                   className={cn(
-                    "cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    "cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-medium transition-colors",
                     protocolFilter === key
                       ? "bg-card text-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -523,8 +577,8 @@ export function AdminLogsPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span>命中 {filteredLogs.length} 条</span>
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            <span>命中 {logs.total} 条</span>
             {hasFilters && (
               <Button size="xs" variant="ghost" onClick={handleClearFilters}>
                 清空筛选
@@ -535,22 +589,54 @@ export function AdminLogsPage() {
       </div>
 
       {/* 全局日志与三方分账表格 */}
-      {filteredLogs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
-          <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
-          <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的全局调用日志</div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            可调整用户、商户、模型、协议或状态码筛选条件重新检索。
-          </p>
-          <Button className="mt-4" size="sm" variant="outline" onClick={handleClearFilters}>
-            清空筛选条件
+      {logs.error && logs.items.length > 0 && !logs.loading && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
+          <span>{logs.error}，下方仍是上一次的查询结果</span>
+          <Button size="xs" variant="outline" onClick={handleRefresh}>
+            重试
           </Button>
         </div>
+      )}
+      {logs.loading && logs.items.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          正在加载全局调用日志...
+        </div>
+      ) : logs.error && logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-destructive/30 bg-card p-10 text-center">
+          <div className="text-sm font-semibold text-destructive">{logs.error}</div>
+          <Button size="xs" variant="outline" className="mt-3" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            重试
+          </Button>
+        </div>
+      ) : logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
+          <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
+          <div className="mt-3 text-sm font-semibold">
+            {hasFilters ? "没有匹配当前筛选条件的全局调用日志" : "暂无调用日志"}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {hasFilters
+              ? "可调整用户、商户、模型、协议或状态码筛选条件重新检索，用户邮箱需填写完整。"
+              : "网关产生调用后，每次请求的 Token 消耗与三方分账会显示在这里。"}
+          </p>
+          {hasFilters && (
+            <Button className="mt-4" size="sm" variant="outline" onClick={handleClearFilters}>
+              清空筛选条件
+            </Button>
+          )}
+        </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+        <div
+          className={cn(
+            "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+            logs.loading && "opacity-60",
+          )}
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+              <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium">request_id / 时间</th>
                   <th className="px-4 py-3 font-medium">调用用户 / 承接商户</th>
@@ -562,7 +648,7 @@ export function AdminLogsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {filteredLogs.map((l) => {
+                {logs.items.map((l) => {
                   const isError = l.status_code >= 400
                   const cacheWrite = l.cache_write_5m_tokens + l.cache_write_1h_tokens
 
@@ -597,12 +683,14 @@ export function AdminLogsPage() {
                             )}
                           </button>
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                          {formatTimeSec(l.created_at_ms)}
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                          {formatTimestampSeconds(l.created_at_ms)}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground/80">
-                          IP {l.client_ip}
-                        </div>
+                        {l.client_ip && (
+                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground/80">
+                            IP {l.client_ip}
+                          </div>
+                        )}
                       </td>
 
                       {/* 用户与商户 */}
@@ -610,13 +698,13 @@ export function AdminLogsPage() {
                         <div className="font-mono text-xs font-medium text-foreground">
                           {l.user_email}
                         </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <div className="mt-1 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                           <StoreIcon className="size-3 shrink-0" />
                           <span>
-                            {l.merchant_name}
+                            {l.merchant_name ?? "—"}
                             {l.merchant_slug ? ` (${l.merchant_slug})` : ""}
                           </span>
-                          <span className="rounded border bg-background px-1 py-0.2 font-mono text-[10px] text-foreground">
+                          <span className="rounded border bg-background px-1 py-0.2 font-mono text-[11px] text-foreground">
                             {formatMultiplierFromBps(l.multiplier_bps)}
                           </span>
                         </div>
@@ -625,14 +713,14 @@ export function AdminLogsPage() {
                       {/* 模型与协议 */}
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <ProviderIcon provider={l.vendor} className="size-3.5 shrink-0" />
+                          <ProviderIcon provider={l.vendor ?? ""} className="size-3.5 shrink-0" />
                           <span className="font-mono font-semibold text-foreground">
                             {l.base_model_id}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px]">
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
                           <span className="rounded border bg-background px-1.5 py-0.2 text-muted-foreground">
-                            {GLOBAL_PROTOCOL_LABELS[l.protocol]}
+                            {protocolLabel(l.protocol)}
                           </span>
                           <span className="rounded border bg-background px-1.5 py-0.2 font-mono text-muted-foreground">
                             {l.stream ? "SSE" : "Sync"}
@@ -642,7 +730,7 @@ export function AdminLogsPage() {
                               长上下文
                             </span>
                           )}
-                          {l.time_price_label && (
+                          {l.time_price_name && (
                             <span className="rounded bg-success/12 px-1.5 py-0.2 font-medium text-success">
                               分时
                             </span>
@@ -652,15 +740,15 @@ export function AdminLogsPage() {
 
                       {/* 五类 Token */}
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        {isError && totalInputTokensGlobal(l) === 0 ? (
-                          <span className="text-[11px] text-muted-foreground">无 Token 消耗</span>
+                        {isError && totalInputTokens(l) === 0 ? (
+                          <span className="text-[12px] text-muted-foreground">无 Token 消耗</span>
                         ) : (
-                          <div className="space-y-1 font-mono text-[11px]">
+                          <div className="space-y-1 font-mono text-[12px]">
                             <div>
                               入 {formatTokens(l.prompt_tokens)} / 出{" "}
                               {formatTokens(l.completion_tokens)}
                             </div>
-                            <div className="flex flex-wrap gap-1 text-[10px]">
+                            <div className="flex flex-wrap gap-1 text-[11px]">
                               {l.cache_read_tokens > 0 && (
                                 <span className="rounded bg-success/12 px-1.5 py-0.2 text-success">
                                   读 {formatTokens(l.cache_read_tokens)}
@@ -679,16 +767,16 @@ export function AdminLogsPage() {
                       {/* 三方分账 */}
                       <td className="px-4 py-3.5 text-right align-top whitespace-nowrap">
                         <div className="font-mono text-sm font-semibold text-foreground">
-                          {formatMicroUsdPrecise(l.cost_micros)}
+                          {formatMicroUsdSmart(l.cost_micros)}
                         </div>
                         {!isError && (
-                          <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10px]">
+                          <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[11px]">
                             <span className="text-success">
-                              商户 {formatMicroUsdPrecise(l.merchant_earning_micros)}
+                              商户 {formatMicroUsdSmart(l.merchant_earning_micros)}
                             </span>
                             <span className="text-muted-foreground">+</span>
                             <span className="text-primary">
-                              平台 {formatMicroUsdPrecise(l.platform_fee_micros)}
+                              平台 {formatMicroUsdSmart(l.platform_fee_micros)}
                             </span>
                           </div>
                         )}
@@ -697,20 +785,20 @@ export function AdminLogsPage() {
                       {/* 状态与延迟 */}
                       <td className="max-w-[220px] px-4 py-3.5 align-top">
                         <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
-                          <Badge variant={globalStatusBadgeVariant(l.status_code)} className="font-mono">
+                          <Badge variant={statusBadgeVariant(l.status_code)} className="font-mono">
                             {l.status_code}
                           </Badge>
-                          <span className="font-mono text-[11px] text-foreground">
+                          <span className="font-mono text-[12px] text-foreground">
                             TTFT {formatDurationMs(l.ttft_ms)}
                           </span>
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground">
                             总 {formatDurationMs(l.latency_ms)}
                           </span>
                         </div>
                         {l.error_message && (
                           <p
                             title={l.error_message}
-                            className="mt-1 truncate text-[11px] text-destructive"
+                            className="mt-1 truncate text-[12px] text-destructive"
                           >
                             {l.error_message}
                           </p>
@@ -730,20 +818,24 @@ export function AdminLogsPage() {
               </tbody>
             </table>
           </div>
+          <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+            <span>
+              已显示 {logs.items.length} / {logs.total} 条
+            </span>
+            {logs.hasMore && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={logs.moreLoading || logs.loading}
+                onClick={() => void handleLoadMore()}
+              >
+                {logs.moreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
+                加载更多
+              </Button>
+            )}
+          </div>
         </div>
       )}
-
-      {/* 底部原型提示条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <CheckCircle2Icon className="size-3.5 text-primary" />
-          当前页面为前端 UI 原型（对应数据库表 <code className="font-mono">usage_logs</code>），点击「分账详情」可展开单笔五类 Token 计费算式与三方分账核对。
-        </span>
-        <Button size="xs" variant="ghost" onClick={handleResetDemo}>
-          <RotateCcwIcon />
-          重置示例数据
-        </Button>
-      </div>
 
       <AdminLogDetailDialog
         log={detailLog}

@@ -14,22 +14,43 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { errorMessage } from "@/lib/api"
 import { microsToUsdInput, percentInputToBps, usdInputToMicros } from "@/lib/format"
+import {
+  channelLabel,
+  channelsFor,
+  currencyAllowed,
+  type GatewayChannel,
+  type PaymentGateway,
+} from "@/lib/payment-gateways"
+import type { PaymentMethod, PaymentMethodInput } from "@/lib/payment-methods"
+import type {
+  AccountFieldDef,
+  WithdrawalMethod,
+  WithdrawalMethodInput,
+} from "@/lib/withdrawal-methods"
 import { cn } from "@/lib/utils"
 
 import {
   formatCurrencyAmount,
+  formatRateMicros,
   METHOD_CODE_PATTERN,
   previewRechargePayMicros,
   previewWithdrawalPayoutMicros,
-  type AccountFieldDef,
-  type PaymentMethodConfig,
   type SettlementCurrency,
-  type WithdrawalMethodConfig,
-} from "./payment-config-mock"
+} from "./payment-config-shared"
 
 const CURRENCIES: readonly SettlementCurrency[] = ["CNY", "USD", "USDT"]
+const NO_GATEWAY = "none"
+const DEFAULT_RATE: Record<SettlementCurrency, string> = { CNY: "7.2", USD: "1", USDT: "1" }
 const FIELD_KEY_PATTERN = /^[a-z][a-z0-9_]{1,31}$/
 
 function parsePositiveRateMicros(raw: string): number | null {
@@ -43,13 +64,15 @@ export function PaymentMethodFormDialog({
   onOpenChange,
   editing,
   existingCodes,
+  gateways,
   onSave,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  editing: PaymentMethodConfig | null
+  editing: PaymentMethod | null
   existingCodes: Set<string>
-  onSave: (record: PaymentMethodConfig) => void
+  gateways: PaymentGateway[]
+  onSave: (code: string, input: PaymentMethodInput, isEditing: boolean) => Promise<void>
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -58,6 +81,7 @@ export function PaymentMethodFormDialog({
           key={`${editing?.code ?? "new"}-${open}`}
           editing={editing}
           existingCodes={existingCodes}
+          gateways={gateways}
           onClose={() => onOpenChange(false)}
           onSave={onSave}
         />
@@ -69,13 +93,15 @@ export function PaymentMethodFormDialog({
 function PaymentMethodFormInner({
   editing,
   existingCodes,
+  gateways,
   onClose,
   onSave,
 }: {
-  editing: PaymentMethodConfig | null
+  editing: PaymentMethod | null
   existingCodes: Set<string>
+  gateways: PaymentGateway[]
   onClose: () => void
-  onSave: (record: PaymentMethodConfig) => void
+  onSave: (code: string, input: PaymentMethodInput, isEditing: boolean) => Promise<void>
 }) {
   const isEditing = editing !== null
   const [code, setCode] = useState(editing?.code ?? "")
@@ -83,7 +109,9 @@ function PaymentMethodFormInner({
   const [description, setDescription] = useState(editing?.description ?? "")
   const [currency, setCurrency] = useState<SettlementCurrency>(editing?.pay_currency ?? "CNY")
   const [rateStr, setRateStr] = useState(() =>
-    editing ? String(Number((editing.exchange_rate_micros / 1_000_000).toFixed(6))) : "7.20",
+    editing
+      ? String(Number((editing.exchange_rate_micros / 1_000_000).toFixed(6)))
+      : DEFAULT_RATE.CNY,
   )
   const [feePct, setFeePct] = useState(() =>
     editing ? String(Number(((editing.fee_bps / 10_000) * 100).toFixed(2))) : "0",
@@ -98,6 +126,14 @@ function PaymentMethodFormInner({
   const [sortOrder, setSortOrder] = useState(String(editing?.sort_order ?? 10))
   const [isActive, setIsActive] = useState(editing?.is_active ?? true)
   const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [gatewayId, setGatewayId] = useState(editing?.gateway_id ?? "")
+  const [gatewayChannel, setGatewayChannel] = useState<GatewayChannel>(
+    editing?.gateway_channel ?? "alipay",
+  )
+  const selectableGateways = gateways.filter((g) => g.is_active || g.id === editing?.gateway_id)
+  const selectedGateway = gateways.find((g) => g.id === gatewayId)
+  const channelOptions = channelsFor(selectedGateway?.variant)
 
   const rateMicros = parsePositiveRateMicros(rateStr)
   const feeBps = percentInputToBps(feePct)
@@ -107,8 +143,9 @@ function PaymentMethodFormInner({
       ? previewRechargePayMicros(100_000_000, feeBps, feeFixedMicros, rateMicros)
       : null
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (submitting) return
     const cleanCode = code.trim().toLowerCase()
     if (!isEditing) {
       if (!METHOD_CODE_PATTERN.test(cleanCode)) {
@@ -121,8 +158,13 @@ function PaymentMethodFormInner({
       }
     }
     const cleanName = name.trim()
-    if (!cleanName || cleanName.length > 40) {
+    if (!cleanName || Array.from(cleanName).length > 40) {
       setError("请输入 1-40 字的展示名称。")
+      return
+    }
+    const cleanDescription = description.trim()
+    if (Array.from(cleanDescription).length > 200) {
+      setError("渠道说明不能超过 200 字。")
       return
     }
     if (rateMicros === null) {
@@ -156,25 +198,47 @@ function PaymentMethodFormInner({
       setError("排序值须在 0 ~ 99999 之间。")
       return
     }
+    if (gatewayId && !currencyAllowed(selectedGateway?.variant, currency)) {
+      setError(
+        selectedGateway?.variant === "epusdt"
+          ? "EPUSDT 网关支持 CNY / USD / USDT 计价。"
+          : "标准易支付仅支持人民币结算，关联网关时支付币种须为 CNY。",
+      )
+      return
+    }
+    if (gatewayId && !channelOptions.some((c) => c.value === gatewayChannel)) {
+      setError("请选择该网关支持的支付通道。")
+      return
+    }
 
-    onSave({
-      code: isEditing ? editing.code : cleanCode,
-      name: cleanName,
-      description: description.trim(),
-      pay_currency: currency,
-      exchange_rate_micros: rateMicros,
-      fee_bps: feeBps,
-      fee_fixed_micros: feeFixedMicros,
-      min_amount_micros: parsedMin,
-      max_amount_micros: parsedMax,
-      is_active: isActive,
-      sort_order: parsedSort,
-      updated_at_ms: Date.now(),
-    })
+    setSubmitting(true)
+    try {
+      await onSave(
+        isEditing ? editing.code : cleanCode,
+        {
+          name: cleanName,
+          description: cleanDescription || null,
+          pay_currency: currency,
+          exchange_rate_micros: rateMicros,
+          fee_bps: feeBps,
+          fee_fixed_micros: feeFixedMicros,
+          min_amount_micros: parsedMin,
+          max_amount_micros: parsedMax,
+          is_active: isActive,
+          sort_order: parsedSort,
+          gateway_id: gatewayId || null,
+          gateway_channel: gatewayId ? gatewayChannel : null,
+        },
+        isEditing,
+      )
+    } catch (err) {
+      setError(errorMessage(err, "保存失败，请重试"))
+      setSubmitting(false)
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex max-h-[88vh] flex-col">
+    <form noValidate onSubmit={handleSubmit} className="flex max-h-[88vh] flex-col">
       <div className="shrink-0 space-y-1 border-b px-6 py-4 pr-12">
         <div className="flex items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -241,12 +305,15 @@ function PaymentMethodFormInner({
                 <button
                   key={c}
                   type="button"
+                  disabled={gatewayId !== "" && !currencyAllowed(selectedGateway?.variant, c)}
                   onClick={() => {
+                    if (c === currency) return
                     setCurrency(c)
-                    if (c !== "CNY" && rateStr === "7.20") setRateStr("1")
+                    setRateStr(DEFAULT_RATE[c])
+                    setError(null)
                   }}
                   className={cn(
-                    "cursor-pointer rounded-lg border py-2 font-mono text-xs font-medium transition-colors",
+                    "cursor-pointer rounded-lg border py-2 font-mono text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                     currency === c
                       ? "border-primary bg-primary/10 text-primary"
                       : "bg-background text-muted-foreground hover:text-foreground",
@@ -272,6 +339,77 @@ function PaymentMethodFormInner({
               }}
               className="font-mono text-xs"
             />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="pm-gateway">收款网关</Label>
+            <Select
+              value={gatewayId || NO_GATEWAY}
+              onValueChange={(next) => {
+                const value = next && next !== NO_GATEWAY ? next : ""
+                const variant = gateways.find((g) => g.id === value)?.variant
+                setGatewayId(value)
+                setError(null)
+                const options = channelsFor(variant)
+                if (!options.some((c) => c.value === gatewayChannel)) {
+                  setGatewayChannel(options[0].value)
+                }
+                if (value && !currencyAllowed(variant, currency)) {
+                  setCurrency("CNY")
+                  setRateStr(DEFAULT_RATE.CNY)
+                }
+              }}
+            >
+              <SelectTrigger id="pm-gateway" className="h-8 w-full text-xs">
+                <SelectValue>
+                  {(val: string | null) => {
+                    const gateway = selectableGateways.find((g) => g.id === val)
+                    return gateway ? gateway.name : "不关联（开发者不可下单）"
+                  }}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_GATEWAY}>不关联（开发者不可下单）</SelectItem>
+                {selectableGateways.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.name} ·{" "}
+                    {g.variant === "epusdt"
+                      ? "EPUSDT"
+                      : g.sign_type === "md5"
+                        ? "易支付 V1"
+                        : "易支付 V2"}
+                    {g.is_active ? "" : "（已停用）"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pm-channel">网关支付通道</Label>
+            <Select
+              value={gatewayChannel}
+              disabled={!gatewayId}
+              onValueChange={(next) => {
+                if (next) setGatewayChannel(next)
+              }}
+            >
+              <SelectTrigger id="pm-channel" className="h-8 w-full text-xs">
+                <SelectValue>
+                  {(val: string | null) =>
+                    val ? channelLabel(val, selectedGateway?.variant) : "选择通道"
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {channelOptions.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}（{c.value}）
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -352,7 +490,10 @@ function PaymentMethodFormInner({
         {samplePreview && (
           <div className="rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted-foreground">试算：用户充值到账 $100.00 USD</span>
+              <span className="text-muted-foreground">
+                试算：用户充值到账 $100.00 USD
+                {rateMicros !== null && ` · 按 ${formatRateMicros(rateMicros, currency)}`}
+              </span>
               <span className="font-mono">
                 手续费 ${(samplePreview.feeMicros / 1_000_000).toFixed(2)} · 实付{" "}
                 <strong className="text-primary">
@@ -366,7 +507,7 @@ function PaymentMethodFormInner({
         <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
           <div>
             <div className="text-xs font-semibold text-foreground">前台启用该充值方式</div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-[12px] text-muted-foreground">
               停用后开发者充值页不再展示，已有订单不受影响。
             </div>
           </div>
@@ -384,8 +525,8 @@ function PaymentMethodFormInner({
         <Button type="button" size="sm" variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" size="sm">
-          {isEditing ? "保存修改" : "创建充值方式"}
+        <Button type="submit" size="sm" disabled={submitting}>
+          {submitting ? "保存中…" : isEditing ? "保存修改" : "创建充值方式"}
         </Button>
       </div>
     </form>
@@ -401,9 +542,9 @@ export function WithdrawalMethodFormDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  editing: WithdrawalMethodConfig | null
+  editing: WithdrawalMethod | null
   existingCodes: Set<string>
-  onSave: (record: WithdrawalMethodConfig) => void
+  onSave: (code: string, input: WithdrawalMethodInput, isEditing: boolean) => Promise<void>
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -426,10 +567,10 @@ function WithdrawalMethodFormInner({
   onClose,
   onSave,
 }: {
-  editing: WithdrawalMethodConfig | null
+  editing: WithdrawalMethod | null
   existingCodes: Set<string>
   onClose: () => void
-  onSave: (record: WithdrawalMethodConfig) => void
+  onSave: (code: string, input: WithdrawalMethodInput, isEditing: boolean) => Promise<void>
 }) {
   const isEditing = editing !== null
   const [code, setCode] = useState(editing?.code ?? "")
@@ -437,7 +578,9 @@ function WithdrawalMethodFormInner({
   const [description, setDescription] = useState(editing?.description ?? "")
   const [currency, setCurrency] = useState<SettlementCurrency>(editing?.payout_currency ?? "USDT")
   const [rateStr, setRateStr] = useState(() =>
-    editing ? String(Number((editing.exchange_rate_micros / 1_000_000).toFixed(6))) : "0.998",
+    editing
+      ? String(Number((editing.exchange_rate_micros / 1_000_000).toFixed(6)))
+      : DEFAULT_RATE.USDT,
   )
   const [feePct, setFeePct] = useState(() =>
     editing ? String(Number(((editing.fee_bps / 10_000) * 100).toFixed(2))) : "0.5",
@@ -460,6 +603,7 @@ function WithdrawalMethodFormInner({
   )
   const [showJson, setShowJson] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const rateMicros = parsePositiveRateMicros(rateStr)
   const feeBps = percentInputToBps(feePct)
@@ -495,8 +639,9 @@ function WithdrawalMethodFormInner({
     })
   }
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
+    if (submitting) return
     const cleanCode = code.trim().toLowerCase()
     if (!isEditing) {
       if (!METHOD_CODE_PATTERN.test(cleanCode)) {
@@ -509,8 +654,13 @@ function WithdrawalMethodFormInner({
       }
     }
     const cleanName = name.trim()
-    if (!cleanName || cleanName.length > 40) {
+    if (!cleanName || Array.from(cleanName).length > 40) {
       setError("请输入 1-40 字的展示名称。")
+      return
+    }
+    const cleanDescription = description.trim()
+    if (Array.from(cleanDescription).length > 200) {
+      setError("打款说明不能超过 200 字。")
       return
     }
     if (rateMicros === null) {
@@ -544,8 +694,8 @@ function WithdrawalMethodFormInner({
       setError("排序值须在 0 ~ 99999 之间。")
       return
     }
-    if (fields.length === 0) {
-      setError("请至少配置 1 个商户收款表单字段（account_fields）。")
+    if (fields.length === 0 || fields.length > 20) {
+      setError("商户收款表单字段（account_fields）需配置 1-20 个。")
       return
     }
     const seenKeys = new Set<string>()
@@ -557,8 +707,12 @@ function WithdrawalMethodFormInner({
         setError(`字段键名「${f.key || "(空)"}」无效：仅限小写字母开头、2-32 位字母/数字/下划线。`)
         return
       }
-      if (!l) {
-        setError(`字段「${k}」的展示名称不能为空。`)
+      if (!l || Array.from(l).length > 32) {
+        setError(`字段「${k}」的展示名称需为 1-32 字。`)
+        return
+      }
+      if (Array.from(f.placeholder?.trim() ?? "").length > 100) {
+        setError(`字段「${k}」的输入提示不能超过 100 字。`)
         return
       }
       if (seenKeys.has(k)) {
@@ -574,25 +728,33 @@ function WithdrawalMethodFormInner({
       })
     }
 
-    onSave({
-      code: isEditing ? editing.code : cleanCode,
-      name: cleanName,
-      description: description.trim(),
-      account_fields: cleanedFields,
-      payout_currency: currency,
-      exchange_rate_micros: rateMicros,
-      fee_bps: feeBps,
-      fee_fixed_micros: feeFixedMicros,
-      min_amount_micros: parsedMin,
-      max_amount_micros: parsedMax,
-      is_active: isActive,
-      sort_order: parsedSort,
-      updated_at_ms: Date.now(),
-    })
+    setSubmitting(true)
+    try {
+      await onSave(
+        isEditing ? editing.code : cleanCode,
+        {
+          name: cleanName,
+          description: cleanDescription || null,
+          account_fields: cleanedFields,
+          payout_currency: currency,
+          exchange_rate_micros: rateMicros,
+          fee_bps: feeBps,
+          fee_fixed_micros: feeFixedMicros,
+          min_amount_micros: parsedMin,
+          max_amount_micros: parsedMax,
+          is_active: isActive,
+          sort_order: parsedSort,
+        },
+        isEditing,
+      )
+    } catch (err) {
+      setError(errorMessage(err, "保存失败，请重试"))
+      setSubmitting(false)
+    }
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex max-h-[88vh] flex-col">
+    <form noValidate onSubmit={handleSubmit} className="flex max-h-[88vh] flex-col">
       <div className="shrink-0 space-y-1 border-b px-6 py-4 pr-12">
         <div className="flex items-center gap-2">
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
@@ -659,7 +821,12 @@ function WithdrawalMethodFormInner({
                 <button
                   key={c}
                   type="button"
-                  onClick={() => setCurrency(c)}
+                  onClick={() => {
+                    if (c === currency) return
+                    setCurrency(c)
+                    setRateStr(DEFAULT_RATE[c])
+                    setError(null)
+                  }}
                   className={cn(
                     "cursor-pointer rounded-lg border py-2 font-mono text-xs font-medium transition-colors",
                     currency === c
@@ -763,11 +930,11 @@ function WithdrawalMethodFormInner({
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <span>动态收款表单字段（account_fields JSON）</span>
-                <Badge variant="outline" className="font-mono text-[10px]">
+                <Badge variant="outline" className="font-mono text-[11px]">
                   {fields.length} 个字段
                 </Badge>
               </div>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-[12px] text-muted-foreground">
                 商户申请提现时前端按此渲染表单，后端据此校验 <code className="font-mono">account_info</code>
               </p>
             </div>
@@ -819,7 +986,7 @@ function WithdrawalMethodFormInner({
                   />
                 </div>
                 <div className="flex items-center justify-between gap-1 sm:col-span-3 sm:justify-end">
-                  <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground">
+                  <label className="inline-flex cursor-pointer items-center gap-1 text-[12px] text-muted-foreground">
                     <input
                       type="checkbox"
                       checked={field.required}
@@ -864,7 +1031,7 @@ function WithdrawalMethodFormInner({
           </div>
 
           {showJson && (
-            <pre className="overflow-x-auto rounded-lg border bg-background p-2.5 font-mono text-[11px] text-muted-foreground">
+            <pre className="overflow-x-auto rounded-lg border bg-background p-2.5 font-mono text-[12px] text-muted-foreground">
               {JSON.stringify(fields, null, 2)}
             </pre>
           )}
@@ -874,7 +1041,10 @@ function WithdrawalMethodFormInner({
         {samplePreview && (
           <div className="rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted-foreground">试算：商户申请提现 $1,000.00 USD</span>
+              <span className="text-muted-foreground">
+                试算：商户申请提现 $1,000.00 USD
+                {rateMicros !== null && ` · 按 ${formatRateMicros(rateMicros, currency)}`}
+              </span>
               <span className="font-mono">
                 扣除手续费 ${(samplePreview.feeMicros / 1_000_000).toFixed(2)} · 实打{" "}
                 <strong className="text-primary">
@@ -888,7 +1058,7 @@ function WithdrawalMethodFormInner({
         <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
           <div>
             <div className="text-xs font-semibold text-foreground">商户中心启用该提现方式</div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-[12px] text-muted-foreground">
               停用后商户无法新选此方式提现，已有提现申请不受影响。
             </div>
           </div>
@@ -906,8 +1076,8 @@ function WithdrawalMethodFormInner({
         <Button type="button" size="sm" variant="outline" onClick={onClose}>
           取消
         </Button>
-        <Button type="submit" size="sm">
-          {isEditing ? "保存修改" : "创建提现方式"}
+        <Button type="submit" size="sm" disabled={submitting}>
+          {submitting ? "保存中…" : isEditing ? "保存修改" : "创建提现方式"}
         </Button>
       </div>
     </form>

@@ -216,7 +216,7 @@ function LightboxBody({
           return (
             <Fragment key={item.id}>
               {newDay && (
-                <div className="flex h-14 shrink-0 items-center px-1 font-mono text-[11px] text-white/50">
+                <div className="flex h-14 shrink-0 items-center px-1 font-mono text-[12px] text-white/50">
                   {dayLabel(item.created_at_ms)}
                 </div>
               )}
@@ -228,7 +228,7 @@ function LightboxBody({
               >
                 <span
                   className={cn(
-                    "flex h-14 w-20 items-center justify-center overflow-hidden rounded-md border-2 bg-white/5 text-[11px] text-white/60 transition-all",
+                    "flex h-14 w-20 items-center justify-center overflow-hidden rounded-md border-2 bg-white/5 text-[12px] text-white/60 transition-all",
                     i === index ? "border-white" : "border-transparent opacity-70 hover:opacity-100",
                     item.verdict === "failed" && i !== index && "border-red-400/60",
                   )}
@@ -246,7 +246,7 @@ function LightboxBody({
                 </span>
                 <span
                   className={cn(
-                    "font-mono text-[10px]",
+                    "font-mono text-[11px]",
                     i === index ? "text-white" : "text-white/50",
                   )}
                 >

@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -30,8 +31,12 @@ import { listChannelTiers, type ChannelTier } from "@/lib/channel-tiers"
 import { formatTimestampMinutes } from "@/lib/format"
 import {
   createQualityRule,
+  DEFAULT_INTERVAL_SECS,
   deleteQualityRule,
+  formatInterval,
   listQualityRules,
+  MAX_INTERVAL_MINUTES,
+  MIN_INTERVAL_MINUTES,
   QUALITY_KIND_META,
   REASONING_EFFORTS,
   updateQualityRule,
@@ -44,6 +49,13 @@ import { useToast } from "@/providers/toast-context"
 const DEFAULT_TIER = "__default__"
 const NO_EFFORT = "__none__"
 const KINDS: readonly QualityKind[] = ["pelican", "candy"]
+const INTERVAL_PRESETS: readonly { minutes: number; label: string }[] = [
+  { minutes: 5, label: "5 分钟" },
+  { minutes: 30, label: "30 分钟" },
+  { minutes: 60, label: "1 小时" },
+  { minutes: 360, label: "6 小时" },
+  { minutes: 1440, label: "24 小时" },
+]
 
 type FormState = {
   kind: QualityKind
@@ -52,6 +64,7 @@ type FormState = {
   fallbackAny: boolean
   effort: string
   enabled: boolean
+  intervalMinutes: string
 }
 
 function emptyForm(kind: QualityKind): FormState {
@@ -62,6 +75,7 @@ function emptyForm(kind: QualityKind): FormState {
     fallbackAny: false,
     effort: NO_EFFORT,
     enabled: true,
+    intervalMinutes: String(DEFAULT_INTERVAL_SECS / 60),
   }
 }
 
@@ -144,6 +158,7 @@ export function AdminQualityRulesPage() {
       fallbackAny: rule.fallback_any,
       effort: rule.reasoning_effort ?? NO_EFFORT,
       enabled: rule.enabled,
+      intervalMinutes: String(Math.max(1, Math.round(rule.interval_secs / 60))),
     })
     setPendingModel("")
     setFormOpen(true)
@@ -184,6 +199,18 @@ export function AdminQualityRulesPage() {
       toast.error("请至少选择 1 个出题模型", "表单校验")
       return
     }
+    const minutes = Number(form.intervalMinutes)
+    if (
+      !Number.isInteger(minutes) ||
+      minutes < MIN_INTERVAL_MINUTES ||
+      minutes > MAX_INTERVAL_MINUTES
+    ) {
+      toast.error(
+        `检查间隔须为 ${MIN_INTERVAL_MINUTES} ~ ${MAX_INTERVAL_MINUTES} 之间的整数分钟`,
+        "表单校验",
+      )
+      return
+    }
     const input = {
       kind: form.kind,
       tier_id: form.tierId === DEFAULT_TIER ? null : form.tierId,
@@ -191,6 +218,7 @@ export function AdminQualityRulesPage() {
       fallback_any: form.fallbackAny,
       reasoning_effort: form.effort === NO_EFFORT ? null : (form.effort as ReasoningEffort),
       enabled: form.enabled,
+      interval_secs: minutes * 60,
     }
     setSaving(true)
     try {
@@ -221,6 +249,7 @@ export function AdminQualityRulesPage() {
           fallback_any: rule.fallback_any,
           reasoning_effort: rule.reasoning_effort,
           enabled,
+          interval_secs: rule.interval_secs,
         }),
       )
       toast.success(enabled ? "规则已启用" : "规则已停用", "状态已更新")
@@ -277,7 +306,7 @@ export function AdminQualityRulesPage() {
                 <div className="text-sm font-semibold text-foreground">
                   {QUALITY_KIND_META[kind].label}
                 </div>
-                <p className="mt-0.5 max-w-3xl text-[11px] text-muted-foreground">
+                <p className="mt-0.5 max-w-3xl text-[12px] text-muted-foreground">
                   {QUALITY_KIND_META[kind].description}
                 </p>
               </div>
@@ -295,6 +324,7 @@ export function AdminQualityRulesPage() {
                     <th className="px-4 py-2.5 font-medium">出题模型（按优先级）</th>
                     <th className="px-4 py-2.5 font-medium">都不在售时</th>
                     <th className="px-4 py-2.5 font-medium">思考程度</th>
+                    <th className="px-4 py-2.5 font-medium">检查间隔</th>
                     <th className="px-4 py-2.5 font-medium">启用</th>
                     <th className="px-4 py-2.5 font-medium">更新时间</th>
                     <th className="px-4 py-2.5 text-right font-medium">操作</th>
@@ -303,7 +333,7 @@ export function AdminQualityRulesPage() {
                 <tbody className="divide-y">
                   {kindRules.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                      <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
                         {loading ? (
                           <span className="inline-flex items-center gap-2">
                             <Loader2Icon className="size-4 animate-spin" />
@@ -336,7 +366,7 @@ export function AdminQualityRulesPage() {
                               {index > 0 && <span className="text-muted-foreground">→</span>}
                               <Badge
                                 variant={index === 0 ? "success" : "outline"}
-                                className="font-mono text-[10px]"
+                                className="font-mono text-[11px]"
                               >
                                 {id}
                                 {modelMap.get(id)?.is_active === false && "（已停用）"}
@@ -350,6 +380,16 @@ export function AdminQualityRulesPage() {
                       </td>
                       <td className="px-4 py-3 font-mono">{rule.reasoning_effort ?? "不指定"}</td>
                       <td className="px-4 py-3">
+                        <div className="whitespace-nowrap text-foreground">
+                          {formatInterval(rule.interval_secs)}
+                        </div>
+                        <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
+                          {rule.last_run_at_ms === null
+                            ? "未检查"
+                            : `上次 ${formatTimestampMinutes(rule.last_run_at_ms)}`}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
                         <Switch
                           checked={rule.enabled}
                           disabled={busyId === rule.id}
@@ -357,7 +397,7 @@ export function AdminQualityRulesPage() {
                           aria-label="切换启用"
                         />
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-muted-foreground">
+                      <td className="px-4 py-3 font-mono text-[12px] text-muted-foreground">
                         {formatTimestampMinutes(rule.updated_at_ms)}
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -397,7 +437,7 @@ export function AdminQualityRulesPage() {
             </DialogDescription>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <form noValidate onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div className="space-y-1.5">
               <Label>适用分组</Label>
               <Select
@@ -434,7 +474,7 @@ export function AdminQualityRulesPage() {
               <Label>出题模型（第一个为首选，其余按顺序兜底）</Label>
               <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2">
                 {form.modelIds.length === 0 && (
-                  <div className="px-1 py-2 text-[11px] text-muted-foreground">
+                  <div className="px-1 py-2 text-[12px] text-muted-foreground">
                     还没有选择模型
                   </div>
                 )}
@@ -446,7 +486,7 @@ export function AdminQualityRulesPage() {
                       className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-1.5"
                     >
                       <div className="flex min-w-0 items-center gap-2">
-                        <Badge variant={index === 0 ? "success" : "outline"} className="text-[10px]">
+                        <Badge variant={index === 0 ? "success" : "outline"} className="text-[11px]">
                           {index === 0 ? "首选" : `兜底 ${index}`}
                         </Badge>
                         {model && <ProviderIcon provider={model.vendor} className="size-3.5" />}
@@ -506,7 +546,7 @@ export function AdminQualityRulesPage() {
                           <ProviderIcon provider={model.vendor} className="size-3.5 shrink-0" />
                           <span className="truncate font-mono">{model.id}</span>
                           {!model.is_active && (
-                            <span className="text-[10px] text-muted-foreground">已停用</span>
+                            <span className="text-[11px] text-muted-foreground">已停用</span>
                           )}
                         </span>
                       </SelectItem>
@@ -540,15 +580,58 @@ export function AdminQualityRulesPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <label className="flex items-end gap-2 pb-2 text-xs">
-                <Switch
-                  checked={form.enabled}
-                  onCheckedChange={(checked) => setForm((f) => ({ ...f, enabled: checked }))}
-                  aria-label="启用"
-                />
-                启用
-              </label>
+              <div className="space-y-1.5">
+                <Label htmlFor="quality-rule-interval">检查间隔</Label>
+                <div className="relative">
+                  <Input
+                    id="quality-rule-interval"
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_INTERVAL_MINUTES}
+                    max={MAX_INTERVAL_MINUTES}
+                    step={1}
+                    value={form.intervalMinutes}
+                    onChange={(e) => setForm((f) => ({ ...f, intervalMinutes: e.target.value }))}
+                    className="h-9 pr-12 text-xs"
+                  />
+                  <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                    分钟
+                  </span>
+                </div>
+              </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[12px] text-muted-foreground">快捷选择</span>
+              {INTERVAL_PRESETS.map((preset) => (
+                <button
+                  key={preset.minutes}
+                  type="button"
+                  onClick={() =>
+                    setForm((f) => ({ ...f, intervalMinutes: String(preset.minutes) }))
+                  }
+                  className={
+                    form.intervalMinutes === String(preset.minutes)
+                      ? "rounded-lg border border-primary bg-primary/10 px-2 py-0.5 text-[12px] font-medium text-primary"
+                      : "rounded-lg border bg-background px-2 py-0.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+                  }
+                >
+                  {preset.label}
+                </button>
+              ))}
+              <span className="text-[12px] text-muted-foreground">
+                （{MIN_INTERVAL_MINUTES} ~ {MAX_INTERVAL_MINUTES} 分钟）
+              </span>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs">
+              <Switch
+                checked={form.enabled}
+                onCheckedChange={(checked) => setForm((f) => ({ ...f, enabled: checked }))}
+                aria-label="启用"
+              />
+              启用
+            </label>
 
             <label className="flex items-start gap-2 rounded-xl border bg-muted/20 p-3 text-xs">
               <Switch
@@ -558,7 +641,7 @@ export function AdminQualityRulesPage() {
               />
               <span>
                 <span className="font-medium text-foreground">列表模型都不在售时，任选一个在售模型出题</span>
-                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                <span className="mt-0.5 block text-[12px] text-muted-foreground">
                   关闭时，该渠道本轮跳过此题型。
                 </span>
               </span>

@@ -112,7 +112,7 @@ export function SearchableSelect({
         id={id}
         aria-label={ariaLabel}
         className={cn(
-          "flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 text-xs text-foreground transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-50",
+          "flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 text-xs text-foreground transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-50",
           className,
         )}
       >

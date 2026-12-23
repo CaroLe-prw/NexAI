@@ -35,6 +35,7 @@ export type MerchantChannel = {
   base_url: string
   api_key_hint: string
   rpm_limit: number | null
+  description: string | null
   status: ChannelStatus
   last_latency_ms: number | null
   last_error: string | null
@@ -78,6 +79,7 @@ export type ChannelInput = {
   base_url: string
   api_key?: string
   rpm_limit: number | null
+  description: string | null
   models: ListingInput[]
 }
 
@@ -86,6 +88,7 @@ export type ListingPatch = {
   status?: "active" | "paused"
 }
 
+export const MAX_CHANNEL_DESCRIPTION_CHARS = 200
 export const MIN_MULTIPLIER_BPS = 10
 export const MAX_MULTIPLIER_BPS = 50_000
 export const DEFAULT_MULTIPLIER_BPS = 10_000

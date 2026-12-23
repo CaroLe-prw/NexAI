@@ -472,7 +472,7 @@ export function MerchantChannelsPage() {
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.totalChannels}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 text-[12px] text-muted-foreground">
             其中 {stats.activeChannels} 条健康在线
           </div>
         </div>
@@ -485,7 +485,7 @@ export function MerchantChannelsPage() {
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.activeModels}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 text-[12px] text-muted-foreground">
             共配置 {stats.totalModels} 个模型映射
           </div>
         </div>
@@ -498,7 +498,7 @@ export function MerchantChannelsPage() {
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {formatPercentFromBps(10_000 - platformFeeBps)}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 text-[12px] text-muted-foreground">
             平台抽成 {formatPercentFromBps(platformFeeBps)}（{platformFeeBps} bps）
           </div>
         </div>
@@ -511,7 +511,7 @@ export function MerchantChannelsPage() {
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.avgLatency !== null ? `${stats.avgLatency} ms` : "—"}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 text-[12px] text-muted-foreground">
             支持一键连通性测速
           </div>
         </div>
@@ -629,35 +629,55 @@ export function MerchantChannelsPage() {
               >
                 {/* 渠道头部 */}
                 <div className="flex flex-col gap-3 border-b bg-muted/20 px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
                       <ProviderIcon
                         provider={channel.tier_vendor ?? channel.protocol}
-                        className="size-4.5"
+                        className="size-4.5 shrink-0"
                       />
-                      <span className="font-mono text-sm font-bold text-foreground">
+                      <span className="shrink-0 font-mono text-sm font-bold text-foreground">
                         {channel.name}
                       </span>
                       {channel.tier_vendor && (
-                        <Badge variant="secondary" className="text-[11px]">
+                        <Badge variant="secondary" className="shrink-0 text-[12px]">
                           {channel.tier_vendor}
                         </Badge>
                       )}
                       {!channel.tier_id && (
-                        <Badge variant="warning" className="text-[11px]">
+                        <Badge variant="warning" className="shrink-0 text-[12px]">
                           未分类，请编辑选择渠道类型
                         </Badge>
                       )}
-                      <Badge variant="outline" className="font-mono text-[11px]">
-                        {protocolMeta.label}
+                      {(!channel.tier_vendor ||
+                        channel.tier_vendor.toLowerCase() !==
+                          protocolMeta.label.toLowerCase()) && (
+                        <Badge variant="outline" className="shrink-0 font-mono text-[12px]">
+                          {protocolMeta.label}
+                        </Badge>
+                      )}
+                      <Badge variant={statusMeta.variant} className="shrink-0">
+                        {statusMeta.label}
                       </Badge>
-                      <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-                      <span className="text-[11px] text-muted-foreground">
+                      <span className="shrink-0 text-[12px] text-muted-foreground">
                         {activeCount}/{channel.models.length} 个模型在售
                       </span>
+                      {channel.description && (
+                        <>
+                          <span
+                            aria-hidden
+                            className="hidden h-3 w-px shrink-0 bg-border xl:inline-block"
+                          />
+                          <span
+                            className="min-w-0 truncate text-[12px] text-muted-foreground"
+                            title={channel.description}
+                          >
+                            {channel.description}
+                          </span>
+                        </>
+                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] text-muted-foreground">
                       <span className="truncate">{channel.base_url}</span>
                       <span>Key: {channel.api_key_hint}</span>
                       <span>
@@ -670,7 +690,7 @@ export function MerchantChannelsPage() {
                     </div>
 
                     {tripped && (
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-destructive">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-destructive">
                         <AlertTriangleIcon className="size-3.5 shrink-0" />
                         <span>
                           {formatCheckedAt(channel.breaker_tripped_at_ms)} 探测成功率过低，已自动熔断停用并从商户广场下架
@@ -682,14 +702,14 @@ export function MerchantChannelsPage() {
                       </div>
                     )}
                     {channel.status === "unhealthy" && channel.last_error && (
-                      <div className="flex items-center gap-1.5 text-[11px] text-destructive">
+                      <div className="flex items-center gap-1.5 text-[12px] text-destructive">
                         <AlertTriangleIcon className="size-3.5 shrink-0" />
                         <span>{channel.last_error}</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <Button
                       size="xs"
                       variant="outline"
@@ -807,12 +827,12 @@ export function MerchantChannelsPage() {
                                     <div className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
                                       {model.base_model_id}
                                       {!model.base_model_active && (
-                                        <Badge variant="secondary" className="text-[10px]">
+                                        <Badge variant="secondary" className="text-[11px]">
                                           平台已停用
                                         </Badge>
                                       )}
                                     </div>
-                                    <div className="font-mono text-[11px] text-muted-foreground">
+                                    <div className="font-mono text-[12px] text-muted-foreground">
                                       → {model.upstream_model}
                                     </div>
                                   </div>
@@ -823,12 +843,12 @@ export function MerchantChannelsPage() {
                                 <div className="inline-flex items-center rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs font-semibold text-foreground">
                                   {formatMultiplierFromBps(model.multiplier_bps)}
                                 </div>
-                                <div className="mt-1 font-mono text-[10px] text-success">
+                                <div className="mt-1 font-mono text-[11px] text-success">
                                   实得 {formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps))}
                                 </div>
                               </td>
 
-                              <td className="px-4 py-3 font-mono text-[11px]">
+                              <td className="px-4 py-3 font-mono text-[12px]">
                                 <div>
                                   <div className="text-muted-foreground">
                                     用户 {formatUnitPrice(inCalc.userPriceMicros)} /{" "}
@@ -841,7 +861,7 @@ export function MerchantChannelsPage() {
                                 </div>
                               </td>
 
-                              <td className="px-4 py-3 font-mono text-[11px]">
+                              <td className="px-4 py-3 font-mono text-[12px]">
                                 <div className="text-muted-foreground">
                                   {model.rpm_limit
                                     ? `${model.rpm_limit.toLocaleString("en-US")} RPM`
@@ -893,14 +913,14 @@ export function MerchantChannelsPage() {
                                   )}
                                 </div>
                                 {model.status === "banned" && model.ban_reason && (
-                                  <div className="mt-1 max-w-56 text-[11px] text-destructive">
+                                  <div className="mt-1 max-w-56 text-[12px] text-destructive">
                                     下架原因：{model.ban_reason}
                                   </div>
                                 )}
                                 {!isSuspended && isTestFailed(model) && (
                                   <div className="mt-1 flex max-w-64 items-start gap-1.5">
                                     <span
-                                      className="line-clamp-2 text-[11px] text-destructive"
+                                      className="line-clamp-2 text-[12px] text-destructive"
                                       title={model.test_error ?? undefined}
                                     >
                                       {model.test_error ?? "上游未正常响应"}

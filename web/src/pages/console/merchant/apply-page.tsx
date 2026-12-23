@@ -163,6 +163,7 @@ export function MerchantApplyPage() {
       {showForm && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <form
+            noValidate
             onSubmit={(e) => void handleSubmit(e)}
             className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs sm:p-6 lg:col-span-2"
           >
@@ -197,7 +198,7 @@ export function MerchantApplyPage() {
                   placeholder="例如：极速云算力 / Nebula Compute"
                   maxLength={40}
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[12px] text-muted-foreground">
                   展示在模型广场与开发者的商户报价列表中（2 ~ 40 字）。
                 </p>
               </div>
@@ -213,7 +214,7 @@ export function MerchantApplyPage() {
                   onChange={(e) => setContactEmail(e.target.value)}
                   placeholder="noc@your-domain.com"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[12px] text-muted-foreground">
                   用于接收审核结果、上游节点健康告警与财务通知。
                 </p>
               </div>
@@ -231,7 +232,7 @@ export function MerchantApplyPage() {
                 placeholder="请描述您的上游算力来源（例如：AWS Bedrock 美东企业配额 / OpenAI Tier-5 官方账号池 / 自有 8×H800 集群）、预计稳定并发（RPM/TPM）及所在地区。"
                 className="w-full min-w-0 rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[12px] text-muted-foreground">
                 清晰的配额与节点说明可加快人工审核速度，严禁接入网页逆向或非授权抓取接口。
               </p>
             </div>
@@ -274,7 +275,7 @@ export function MerchantApplyPage() {
           <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs sm:p-6 lg:col-span-2">
             <div className="flex items-center justify-between border-b pb-3.5">
               <h2 className="text-sm font-semibold">已提交的申请资料</h2>
-              <span className="font-mono text-[11px] text-muted-foreground">
+              <span className="font-mono text-[12px] text-muted-foreground">
                 提交于 {formatTimestampMinutes(myMerchant.created_at_ms)}
               </span>
             </div>
@@ -338,7 +339,7 @@ function RejectedBanner({ merchant }: { merchant: MerchantRecord }) {
             <span className="text-sm font-semibold text-foreground">入驻申请未通过</span>
             <Badge variant="destructive">已驳回</Badge>
             {merchant.reviewed_at_ms !== null && (
-              <span className="font-mono text-[11px] text-muted-foreground">
+              <span className="font-mono text-[12px] text-muted-foreground">
                 审核于 {formatTimestampMinutes(merchant.reviewed_at_ms)}
               </span>
             )}
@@ -413,7 +414,7 @@ function ApprovedOverview({
               </Button>
             )}
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-[12px] text-muted-foreground">
             开发者指定此前缀时请求将定向路由至您名下通道
           </p>
         </div>
@@ -424,11 +425,11 @@ function ApprovedOverview({
             <span className="font-mono text-xl font-bold tabular-nums">
               {formatPercentFromBps(merchant.fee_bps)}
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-[12px] text-muted-foreground">
               ({merchant.fee_bps} bps)
             </span>
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-[12px] text-muted-foreground">
             每笔调用实时按此比例扣除平台服务费
           </p>
         </div>
@@ -439,9 +440,9 @@ function ApprovedOverview({
             <span className="font-mono text-xl font-bold text-success tabular-nums">
               {formatPercentFromBps(netShareBps)}
             </span>
-            <span className="text-[11px] text-muted-foreground">实时进收益钱包</span>
+            <span className="text-[12px] text-muted-foreground">实时进收益钱包</span>
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-[12px] text-muted-foreground">
             开发者实付 cost_micros = 商户净收益 + 平台抽成
           </p>
         </div>
@@ -511,7 +512,7 @@ function MerchantInfoGrid({
                 <button
                   type="button"
                   onClick={() => onCopyPrefix(merchant.slug!)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-primary hover:underline"
                 >
                   <CopyIcon className="size-3" />
                   复制调用示例
@@ -554,7 +555,7 @@ function GuideSidebar() {
         </div>
         <ol className="mt-4 space-y-3.5 text-xs">
           <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] font-bold text-primary">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] font-bold text-primary">
               1
             </span>
             <div>
@@ -565,7 +566,7 @@ function GuideSidebar() {
             </div>
           </li>
           <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] font-bold text-primary">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] font-bold text-primary">
               2
             </span>
             <div>
@@ -581,7 +582,7 @@ function GuideSidebar() {
             </div>
           </li>
           <li className="flex gap-2.5">
-            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[11px] font-bold text-primary">
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/12 font-mono text-[12px] font-bold text-primary">
               3
             </span>
             <div>

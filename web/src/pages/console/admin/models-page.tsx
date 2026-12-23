@@ -729,7 +729,7 @@ export function AdminModelsPage() {
           <span>标准模型目录</span>
           <span
             className={cn(
-              "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+              "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
               tab === "models" ? "bg-primary-foreground/20" : "bg-muted",
             )}
           >
@@ -751,7 +751,7 @@ export function AdminModelsPage() {
           <span>分时定价（峰谷 / 闲时）</span>
           <span
             className={cn(
-              "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+              "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
               tab === "time-prices" ? "bg-primary-foreground/20" : "bg-muted",
             )}
           >
@@ -773,7 +773,7 @@ export function AdminModelsPage() {
           <span>能力标签字典</span>
           <span
             className={cn(
-              "rounded-md px-1.5 py-0.5 font-mono text-[10px]",
+              "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
               tab === "tags" ? "bg-primary-foreground/20" : "bg-muted",
             )}
           >
@@ -804,7 +804,7 @@ export function AdminModelsPage() {
                     </span>
                   </div>
                   {catalogStatus.last_run && (
-                    <div className="text-[11px] text-muted-foreground">
+                    <div className="text-[12px] text-muted-foreground">
                       上次{catalogStatus.last_run.trigger === "manual" ? "手动" : "定时"}同步：
                       <span
                         className={cn(
@@ -931,7 +931,7 @@ export function AdminModelsPage() {
                         )}
                       >
                         <td className="py-3.5 pr-2.5 pl-4 whitespace-nowrap">
-                          <Badge variant="outline" className="text-[11px]">
+                          <Badge variant="outline" className="text-[12px]">
                             <ProviderIcon provider={model.vendor} className="size-3.5" />
                             {model.vendor}
                           </Badge>
@@ -939,7 +939,7 @@ export function AdminModelsPage() {
 
                         <td className="px-2.5 py-3.5 whitespace-nowrap">
                           <div className="font-semibold text-foreground">{model.display_name}</div>
-                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                          <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
                             {model.id}
                           </div>
                         </td>
@@ -950,7 +950,7 @@ export function AdminModelsPage() {
                               {modelTags.slice(0, MAX_VISIBLE_MODEL_TAGS).map((t) => (
                                 <span
                                   key={t.id}
-                                  className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                                  className="rounded-md bg-secondary px-1.5 py-0.5 text-[12px] text-secondary-foreground"
                                 >
                                   {t.name}
                                 </span>
@@ -960,19 +960,19 @@ export function AdminModelsPage() {
                                   <TooltipTrigger
                                     type="button"
                                     aria-label={`查看全部 ${modelTags.length} 个能力标签`}
-                                    className="inline-flex cursor-default items-center rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+                                    className="inline-flex cursor-default items-center rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 font-mono text-[12px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
                                   >
                                     +{modelTags.length - MAX_VISIBLE_MODEL_TAGS}
                                   </TooltipTrigger>
                                   <TooltipContent align="start" className="max-w-64 p-2.5">
-                                    <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+                                    <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
                                       全部能力标签 ({modelTags.length})
                                     </div>
                                     <div className="flex flex-wrap gap-1">
                                       {modelTags.map((t) => (
                                         <span
                                           key={t.id}
-                                          className="rounded-md bg-secondary px-1.5 py-0.5 text-[11px] text-secondary-foreground"
+                                          className="rounded-md bg-secondary px-1.5 py-0.5 text-[12px] text-secondary-foreground"
                                         >
                                           {t.name}
                                         </span>
@@ -1001,7 +1001,7 @@ export function AdminModelsPage() {
                           {drifted && catalogEntry && (
                             <Badge
                               variant="warning"
-                              className="mt-1 text-[10px]"
+                              className="mt-1 text-[11px]"
                               title={`价格库 ${catalogEntry.model_key}：入 ${formatUnitPrice(catalogEntry.input_price_micros)} / 出 ${formatUnitPrice(catalogEntry.output_price_micros)}`}
                             >
                               参考价已变更
@@ -1019,7 +1019,7 @@ export function AdminModelsPage() {
                           )}
                         </td>
 
-                        <td className="px-2.5 py-3.5 font-mono text-[11px] whitespace-nowrap">
+                        <td className="px-2.5 py-3.5 font-mono text-[12px] whitespace-nowrap">
                           <div className="text-foreground">
                             <span className="text-muted-foreground">5m </span>
                             {model.cache_write_5m_price_micros !== null
@@ -1050,13 +1050,13 @@ export function AdminModelsPage() {
                             <>
                               <div className="font-medium text-foreground">
                                 入 {formatUnitPrice(longContextInputPriceMicros)}{" "}
-                                <span className="text-[11px] font-normal text-muted-foreground">
+                                <span className="text-[12px] font-normal text-muted-foreground">
                                   ({formatMultiplierFromBps(model.long_context_input_multiplier_bps)})
                                 </span>
                               </div>
                               <div className="mt-0.5 text-muted-foreground">
                                 出 {formatUnitPrice(longContextOutputPriceMicros)}{" "}
-                                <span className="text-[11px]">
+                                <span className="text-[12px]">
                                   ({formatMultiplierFromBps(model.long_context_output_multiplier_bps)})
                                 </span>
                               </div>
@@ -1213,7 +1213,7 @@ export function AdminModelsPage() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold">{tp.name}</span>
-                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                             {tp.timezone}
                           </span>
                           {crossMidnight && <Badge variant="outline">跨零点</Badge>}
@@ -1235,19 +1235,19 @@ export function AdminModelsPage() {
 
                     <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border bg-background p-2.5 text-xs">
                       <div>
-                        <div className="text-[11px] text-muted-foreground">生效时段</div>
+                        <div className="text-[12px] text-muted-foreground">生效时段</div>
                         <div className="mt-0.5 font-mono font-semibold">
                           {tp.start_time} ~ {tp.end_time}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-muted-foreground">输入倍数</div>
+                        <div className="text-[12px] text-muted-foreground">输入倍数</div>
                         <div className="mt-0.5 font-mono font-semibold text-success">
                           {formatMultiplierFromBps(tp.input_multiplier_bps)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[11px] text-muted-foreground">输出倍数</div>
+                        <div className="text-[12px] text-muted-foreground">输出倍数</div>
                         <div className="mt-0.5 font-mono font-semibold text-success">
                           {formatMultiplierFromBps(tp.output_multiplier_bps)}
                         </div>
@@ -1256,7 +1256,7 @@ export function AdminModelsPage() {
 
                     {/* 24 小时时间轴可视化覆盖条 */}
                     <div className="mt-3 space-y-1">
-                      <div className="relative h-3.5 font-mono text-[10px] leading-none font-semibold text-primary">
+                      <div className="relative h-4 font-mono text-[11px] leading-none font-semibold text-primary">
                         {markers.map((m, i) => (
                           <span key={i} style={m.style} className="absolute whitespace-nowrap">
                             {m.label}
@@ -1278,7 +1278,7 @@ export function AdminModelsPage() {
                         <span className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-background/70" />
                         <span className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-background/70" />
                       </div>
-                      <div className="relative h-3.5 font-mono text-[10px] leading-none text-muted-foreground">
+                      <div className="relative h-4 font-mono text-[11px] leading-none text-muted-foreground">
                         <span className="absolute left-0">00:00</span>
                         <span className="absolute left-1/4 -translate-x-1/2">06:00</span>
                         <span className="absolute left-1/2 -translate-x-1/2">12:00</span>
@@ -1356,7 +1356,7 @@ export function AdminModelsPage() {
                       >
                         <div className="min-w-0">
                           <div className="truncate font-semibold text-foreground">{t.name}</div>
-                          <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                          <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
                             {t.id} · 排序 {t.sort_order} · {usedCount} 个模型
                           </div>
                         </div>
@@ -1428,7 +1428,7 @@ export function AdminModelsPage() {
             </DialogDescription>
           </div>
 
-          <form onSubmit={(e) => void handleSaveTimePrice(e)} className="mt-4 space-y-3.5">
+          <form noValidate onSubmit={(e) => void handleSaveTimePrice(e)} className="mt-4 space-y-3.5">
             <div className="space-y-1.5">
               <Label htmlFor="tp-model">关联标准模型</Label>
               <SearchableSelect
@@ -1541,7 +1541,7 @@ export function AdminModelsPage() {
             <DialogDescription>统一管理模型广场筛选标签，避免拼写不一致。</DialogDescription>
           </div>
 
-          <form onSubmit={handleSaveTag} className="mt-4 space-y-3.5">
+          <form noValidate onSubmit={handleSaveTag} className="mt-4 space-y-3.5">
             <div className="space-y-1.5">
               <Label htmlFor="tag-id">标签标识 (小写英文/连字符)</Label>
               <Input

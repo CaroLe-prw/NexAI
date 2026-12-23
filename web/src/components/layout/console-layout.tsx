@@ -66,7 +66,8 @@ export function ConsoleLayout() {
     myMerchant,
     refreshMyMerchant,
     channels,
-    withdrawals,
+    pendingWithdrawalCount,
+    refreshWithdrawalQueue,
   } = useAdminMock()
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -85,14 +86,14 @@ export function ConsoleLayout() {
     if (!isRealAdmin) return
     const controller = new AbortController()
     void refreshMerchants(controller.signal)
+    void refreshWithdrawalQueue(controller.signal)
     return () => controller.abort()
-  }, [isRealAdmin, refreshMerchants])
+  }, [isRealAdmin, refreshMerchants, refreshWithdrawalQueue])
 
   const isMerchantActive = myMerchant?.status === "approved" || myMerchant?.status === "suspended"
 
   const pendingMerchantsCount = merchants.filter((m) => m.status === "pending").length
   const unhealthyChannelsCount = channels.filter((c) => c.status === "unhealthy").length
-  const pendingWithdrawalsCount = withdrawals.length
 
   const developerItems: NavItem[] = isMerchantActive
     ? DEVELOPER_ITEMS
@@ -144,7 +145,7 @@ export function ConsoleLayout() {
       to: "/console/admin/finance",
       label: "财务审核",
       icon: ReceiptTextIcon,
-      badge: pendingWithdrawalsCount || undefined,
+      badge: pendingWithdrawalCount || undefined,
       badgeTone: "warning",
     },
     { to: "/console/admin/payment-config", label: "充提配置", icon: SlidersHorizontalIcon },
@@ -178,7 +179,7 @@ export function ConsoleLayout() {
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-sidebar-border px-4">
         <div className="flex items-center gap-2">
           <Logo />
-          <span className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+          <span className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium text-muted-foreground">
             CONSOLE
           </span>
         </div>
@@ -199,12 +200,12 @@ export function ConsoleLayout() {
             className={cn(group.adminOnly && "border-t border-sidebar-border pt-4")}
           >
             <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              <span className="text-[12px] font-semibold tracking-wider text-muted-foreground uppercase">
                 {group.title}
               </span>
               {group.adminOnly && (
-                <span className="inline-flex items-center gap-1 rounded bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
-                  <ShieldCheckIcon className="size-2.5" />
+                <span className="inline-flex items-center gap-1 rounded bg-primary/12 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-primary">
+                  <ShieldCheckIcon className="size-3" />
                   ADMIN
                 </span>
               )}
@@ -236,7 +237,7 @@ export function ConsoleLayout() {
                       <Badge
                         variant={item.badgeTone ?? "secondary"}
                         className={cn(
-                          "h-4.5 min-w-5 justify-center px-1.5 text-[10px]",
+                          "h-5 min-w-5 justify-center px-1.5 text-[11px]",
                           typeof item.badge === "number" && "font-mono",
                         )}
                       >
@@ -256,7 +257,7 @@ export function ConsoleLayout() {
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-2.5 py-2">
             <div className="min-w-0">
               <div className="truncate text-xs font-medium text-foreground">{user.email}</div>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
                 <span>{user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
               </div>
@@ -322,7 +323,7 @@ export function ConsoleLayout() {
           <div className="flex shrink-0 items-center gap-2">
             <Link
               to="/"
-              className="inline-flex h-7 items-center gap-1 rounded-lg border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="inline-flex h-8 items-center gap-1 rounded-lg border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ArrowLeftIcon className="size-3.5" />
               <span className="hidden sm:inline">返回首页</span>
@@ -339,7 +340,7 @@ export function ConsoleLayout() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1400px] flex-1 p-4 sm:p-6 lg:p-7">
+        <main className="w-full flex-1 p-4 sm:p-6 lg:p-8">
           {isOnAdminRoute && !isRealAdmin ? (
             <div className="mx-auto my-16 max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
               <div className="text-base font-bold">无平台管理权限</div>

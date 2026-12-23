@@ -59,7 +59,7 @@ export function CatalogPicker({
         <DatabaseZapIcon className="size-4 text-primary" />
         <div className="text-xs font-semibold">从价格库选择模型（自动填入价格）</div>
       </div>
-      <div className="text-[11px] text-muted-foreground">
+      <div className="text-[12px] text-muted-foreground">
         价格库由后台定时从 LiteLLM 拉取；选中后自动填写下方信息，价格库里没有的字段需要手动补齐。
       </div>
 
@@ -122,8 +122,8 @@ export function CatalogPicker({
               >
                 <div className="min-w-0">
                   <div className="truncate font-mono text-xs font-medium">{entry.model_key}</div>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                    <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                    <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
                       <ProviderIcon provider={entry.provider} className="size-3" />
                       {entry.provider}
                     </Badge>
@@ -134,7 +134,7 @@ export function CatalogPicker({
                     {entry.long_context_threshold !== null && <span>· 长上下文阶梯</span>}
                   </div>
                 </div>
-                <div className="shrink-0 text-right font-mono text-[11px]">
+                <div className="shrink-0 text-right font-mono text-[12px]">
                   <div>入 {formatUnitPrice(entry.input_price_micros)}</div>
                   <div className="text-muted-foreground">出 {formatUnitPrice(entry.output_price_micros)}</div>
                 </div>

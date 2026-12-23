@@ -79,3 +79,31 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 export function errorMessage(error: unknown, fallback = "操作失败，请重试"): string {
   return error instanceof ApiError ? error.message : fallback
 }
+
+export type Page<T> = {
+  items: T[]
+  total: number
+  next_cursor: string | null
+}
+
+export function withQuery(
+  path: string,
+  params: Record<string, string | number | boolean | null | undefined>,
+) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === "" || value === false) continue
+    search.set(key, String(value))
+  }
+  const qs = search.toString()
+  return qs ? `${path}?${qs}` : path
+}
+
+export function normalizePage<T>(page: Partial<Page<T>> | null | undefined): Page<T> {
+  const items = page?.items ?? []
+  return {
+    items,
+    total: page?.total ?? items.length,
+    next_cursor: page?.next_cursor ?? null,
+  }
+}

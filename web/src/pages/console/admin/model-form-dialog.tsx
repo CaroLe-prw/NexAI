@@ -328,7 +328,7 @@ function ModelFormBody({
   const previewOutMicros = usdInputToMicros(outputPrice)
 
   return (
-    <form onSubmit={handleSubmit} className="mt-4 space-y-5">
+    <form noValidate onSubmit={handleSubmit} className="mt-4 space-y-5">
       <CatalogPicker
         initialQuery={editing ? (editing.price_source_key ?? editing.id) : ""}
         selectedKey={priceSourceKey}
@@ -336,7 +336,7 @@ function ModelFormBody({
       />
 
       {priceSourceKey && (
-        <div className="space-y-1.5 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-[11px]">
+        <div className="space-y-1.5 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-[12px]">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <LinkIcon className="size-3.5 shrink-0 text-primary" />
@@ -426,7 +426,7 @@ function ModelFormBody({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold">基准单价（USD / 100 万 tokens）</div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-[12px] text-muted-foreground">
               底层自动换算为整数 micros 存储，杜绝浮点误差
             </div>
           </div>
@@ -451,7 +451,7 @@ function ModelFormBody({
               placeholder="如 3.00"
               className="h-9 font-mono text-xs"
             />
-            <div className="font-mono text-[10px] text-muted-foreground">
+            <div className="font-mono text-[11px] text-muted-foreground">
               {previewInMicros !== null
                 ? `= ${previewInMicros.toLocaleString("en-US")} micros`
                 : "请输入非负数字"}
@@ -467,7 +467,7 @@ function ModelFormBody({
               placeholder="如 15.00"
               className="h-9 font-mono text-xs"
             />
-            <div className="font-mono text-[10px] text-muted-foreground">
+            <div className="font-mono text-[11px] text-muted-foreground">
               {previewOutMicros !== null
                 ? `= ${previewOutMicros.toLocaleString("en-US")} micros`
                 : "请输入非负数字"}
@@ -516,7 +516,7 @@ function ModelFormBody({
         <div className="flex items-center justify-between gap-3">
           <div>
             <div className="text-xs font-semibold">长上下文阶梯加价</div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-[12px] text-muted-foreground">
               单次总输入（含缓存读写）超过阈值时，整次请求按加价倍数计费
             </div>
           </div>

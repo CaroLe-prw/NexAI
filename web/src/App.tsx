@@ -5,7 +5,6 @@ import { AuthDialog } from "@/components/auth/auth-dialog"
 import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { AdminMockProvider } from "@/pages/console/admin/admin-mock-provider"
-import { ConsolePlaceholderPage } from "@/pages/console/placeholder-page"
 import { HomePage } from "@/pages/home"
 import { useAuth } from "@/providers/auth-context"
 import { AuthProvider } from "@/providers/auth-provider"
@@ -54,6 +53,11 @@ const MerchantApplyPage = lazy(() =>
 )
 const MerchantChannelsPage = lazy(() =>
   import("@/pages/console/merchant/channels-page").then((m) => ({ default: m.MerchantChannelsPage })),
+)
+const MerchantSettlementsPage = lazy(() =>
+  import("@/pages/console/merchant/settlements-page").then((m) => ({
+    default: m.MerchantSettlementsPage,
+  })),
 )
 const ApiKeysPage = lazy(() =>
   import("@/pages/console/developer/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
@@ -145,21 +149,7 @@ function App() {
                     path="merchant/listings"
                     element={<Navigate to="/console/merchant/channels" replace />}
                   />
-                  <Route
-                    path="merchant/settlements"
-                    element={
-                      <ConsolePlaceholderPage
-                        scope="商户中心 · 待绘制"
-                        title="商户收益与提现"
-                        summary="查阅网关实时分账收益钱包余额、冻结中金额并发起提现申请。"
-                        tables={["wallets", "withdrawals", "ledger_entries"]}
-                        features={[
-                          "展示可提现净收益、历史累计分账与提现审核进度",
-                          "按平台配置的提现渠道动态填写收款账户并发起提现",
-                        ]}
-                      />
-                    }
-                  />
+                  <Route path="merchant/settlements" element={<MerchantSettlementsPage />} />
                 </Route>
               </Route>
 

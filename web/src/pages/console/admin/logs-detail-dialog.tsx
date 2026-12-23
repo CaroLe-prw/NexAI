@@ -16,33 +16,31 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import type { AdminUsageLog } from "@/lib/admin-usage"
 import {
   formatDurationMs,
   formatMultiplierFromBps,
-  formatPercentFromBps,
   formatTokens,
   formatUnitPrice,
 } from "@/lib/format"
+import {
+  estimateOutputTps,
+  formatMicroUsdSmart,
+  formatTimestampSeconds,
+  protocolLabel,
+  statusBadgeVariant,
+  totalInputTokens,
+  usageBreakdown,
+} from "@/lib/usage"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
-
-import {
-  calculateAdminBreakdown,
-  estimateGlobalTps,
-  formatMicroUsdPrecise,
-  formatTimeSec,
-  GLOBAL_PROTOCOL_LABELS,
-  globalStatusBadgeVariant,
-  totalInputTokensGlobal,
-  type AdminUsageLogRecord,
-} from "./logs-mock"
 
 export function AdminLogDetailDialog({
   log,
   open,
   onOpenChange,
 }: {
-  log: AdminUsageLogRecord | null
+  log: AdminUsageLog | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -51,8 +49,8 @@ export function AdminLogDetailDialog({
 
   if (!log) return null
 
-  const breakdown = calculateAdminBreakdown(log)
-  const tps = estimateGlobalTps(log)
+  const breakdown = usageBreakdown(log)
+  const tps = estimateOutputTps(log)
   const isError = log.status_code >= 400
   const splitBalanced = log.cost_micros === log.merchant_earning_micros + log.platform_fee_micros
   const merchantSharePct =
@@ -71,48 +69,15 @@ export function AdminLogDetailDialog({
     }
   }
 
-  const tokenRows = [
-    {
-      label: "未缓存输入",
-      field: "prompt_tokens",
-      tokens: log.prompt_tokens,
-      unitPrice: log.base_input_price_micros,
-      cost: breakdown.promptCost,
-      highlight: false,
-    },
-    {
-      label: "缓存命中读取",
-      field: "cache_read_tokens",
-      tokens: log.cache_read_tokens,
-      unitPrice: log.cache_read_price_micros,
-      cost: breakdown.cacheReadCost,
-      highlight: log.cache_read_tokens > 0,
-    },
-    {
-      label: "5 分钟缓存写入",
-      field: "cache_write_5m_tokens",
-      tokens: log.cache_write_5m_tokens,
-      unitPrice: log.cache_write_5m_price_micros,
-      cost: breakdown.cacheWrite5mCost,
-      highlight: false,
-    },
-    {
-      label: "1 小时缓存写入",
-      field: "cache_write_1h_tokens",
-      tokens: log.cache_write_1h_tokens,
-      unitPrice: log.cache_write_1h_price_micros,
-      cost: breakdown.cacheWrite1hCost,
-      highlight: false,
-    },
-    {
-      label: "模型输出",
-      field: "completion_tokens",
-      tokens: log.completion_tokens,
-      unitPrice: log.base_output_price_micros,
-      cost: breakdown.completionCost,
-      highlight: false,
-    },
-  ]
+  const tokenRows =
+    breakdown?.rows ??
+    [
+      { label: "未缓存输入", field: "prompt_tokens", tokens: log.prompt_tokens },
+      { label: "缓存命中读取", field: "cache_read_tokens", tokens: log.cache_read_tokens },
+      { label: "5 分钟缓存写入", field: "cache_write_5m_tokens", tokens: log.cache_write_5m_tokens },
+      { label: "1 小时缓存写入", field: "cache_write_1h_tokens", tokens: log.cache_write_1h_tokens },
+      { label: "模型输出", field: "completion_tokens", tokens: log.completion_tokens },
+    ].map((row) => ({ ...row, unitPriceMicros: null, costMicros: null }))
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -120,20 +85,20 @@ export function AdminLogDetailDialog({
         {/* 页头 */}
         <div className="shrink-0 space-y-2 border-b px-6 py-4 pr-12">
           <div className="flex flex-wrap items-center gap-2">
-            <ProviderIcon provider={log.vendor} className="size-4.5 shrink-0" />
+            <ProviderIcon provider={log.vendor ?? ""} className="size-4.5 shrink-0" />
             <DialogTitle className="font-mono text-base">{log.base_model_id}</DialogTitle>
-            <Badge variant={globalStatusBadgeVariant(log.status_code)} className="font-mono">
+            <Badge variant={statusBadgeVariant(log.status_code)} className="font-mono">
               HTTP {log.status_code}
             </Badge>
-            <Badge variant="outline" className="text-[11px]">
-              {GLOBAL_PROTOCOL_LABELS[log.protocol]} · {log.stream ? "SSE 流式" : "同步"}
+            <Badge variant="outline" className="text-[12px]">
+              {protocolLabel(log.protocol)} · {log.stream ? "SSE 流式" : "同步"}
             </Badge>
           </div>
           <DialogDescription className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void handleCopyReqId(log.request_id)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-muted"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground hover:bg-muted"
             >
               <span>{log.request_id}</span>
               {copiedReqId ? (
@@ -142,8 +107,8 @@ export function AdminLogDetailDialog({
                 <CopyIcon className="size-3 text-muted-foreground" />
               )}
             </button>
-            <span className="font-mono text-[11px]">{formatTimeSec(log.created_at_ms)}</span>
-            <span className="font-mono text-[11px]">日志 #{log.id}</span>
+            <span className="font-mono text-[12px]">{formatTimestampSeconds(log.created_at_ms)}</span>
+            <span className="font-mono text-[12px]">日志 #{log.id}</span>
           </DialogDescription>
         </div>
 
@@ -152,43 +117,45 @@ export function AdminLogDetailDialog({
           {/* 链路参与方 */}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <UserIcon className="size-3" />
                 <span>调用开发者</span>
               </div>
               <div className="mt-1 truncate font-mono text-xs font-semibold text-foreground">
                 {log.user_email}
               </div>
-              <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                Key {log.api_key_prefix}••••
+              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                {log.api_key_prefix ? `Key ${log.api_key_prefix}••••` : "密钥已删除"}
               </div>
             </div>
 
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <NetworkIcon className="size-3" />
                 <span>承接商户与报价</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
-                {log.merchant_name}
+                {log.merchant_name ?? "—"}
                 {log.merchant_slug ? ` (${log.merchant_slug})` : ""}
               </div>
-              <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                {log.channel_label}
-                {log.listing_id ? ` · ${log.listing_id}` : ""}
+              <div
+                title={log.listing_id ? `报价 ID ${log.listing_id}` : undefined}
+                className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground"
+              >
+                {log.channel_name ?? "报价已删除"}
               </div>
             </div>
 
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ActivityIcon className="size-3" />
                 <span>客户端 IP</span>
               </div>
               <div className="mt-1 font-mono text-xs font-semibold text-foreground">
-                {log.client_ip}
+                {log.client_ip ?? "—"}
               </div>
-              <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                抽成快照 {formatPercentFromBps(log.merchant_fee_bps)}
+              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                实际抽成 {log.cost_micros > 0 ? `${platformSharePct.toFixed(2)}%` : "—"}
               </div>
             </div>
           </div>
@@ -198,7 +165,7 @@ export function AdminLogDetailDialog({
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
               <div className="min-w-0 space-y-1">
                 <div className="font-semibold text-destructive">请求异常 · 错误信息</div>
-                <p className="font-mono text-[11px] leading-relaxed break-all text-foreground">
+                <p className="font-mono text-[12px] leading-relaxed break-all text-foreground">
                   {log.error_message}
                 </p>
               </div>
@@ -212,43 +179,43 @@ export function AdminLogDetailDialog({
                 <CoinsIcon className="size-3.5 text-primary" />
                 <span>三方分账核对（cost_micros = 商户净收益 + 平台抽成）</span>
               </div>
-              <Badge variant={splitBalanced ? "success" : "destructive"} className="text-[10px]">
-                <CheckCircle2Icon />
+              <Badge variant={splitBalanced ? "success" : "destructive"} className="text-[11px]">
+                {splitBalanced ? <CheckCircle2Icon /> : <AlertTriangleIcon />}
                 {splitBalanced ? "账目恒等无误差" : "分账差额告警"}
               </Badge>
             </div>
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div className="rounded-xl border bg-background px-3 py-2.5">
-                <div className="text-[11px] text-muted-foreground">开发者实付 (cost_micros)</div>
+                <div className="text-[12px] text-muted-foreground">开发者实付 (cost_micros)</div>
                 <div className="mt-1 font-mono text-base font-bold text-foreground">
-                  {formatMicroUsdPrecise(log.cost_micros)}
+                  {formatMicroUsdSmart(log.cost_micros)}
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                   {log.cost_micros.toLocaleString("en-US")} micros
                 </div>
               </div>
 
               <div className="rounded-xl border bg-background px-3 py-2.5">
-                <div className="text-[11px] text-muted-foreground">
+                <div className="text-[12px] text-muted-foreground">
                   商户净收益 ({merchantSharePct.toFixed(1)}%)
                 </div>
                 <div className="mt-1 font-mono text-base font-bold text-success">
-                  {formatMicroUsdPrecise(log.merchant_earning_micros)}
+                  {formatMicroUsdSmart(log.merchant_earning_micros)}
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                   {log.merchant_earning_micros.toLocaleString("en-US")} micros
                 </div>
               </div>
 
               <div className="rounded-xl border bg-background px-3 py-2.5">
-                <div className="text-[11px] text-muted-foreground">
+                <div className="text-[12px] text-muted-foreground">
                   平台抽成 ({platformSharePct.toFixed(1)}%)
                 </div>
                 <div className="mt-1 font-mono text-base font-bold text-primary">
-                  {formatMicroUsdPrecise(log.platform_fee_micros)}
+                  {formatMicroUsdSmart(log.platform_fee_micros)}
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                   {log.platform_fee_micros.toLocaleString("en-US")} micros
                 </div>
               </div>
@@ -274,15 +241,15 @@ export function AdminLogDetailDialog({
               <span className="font-semibold text-foreground">
                 五类 Token × 长上下文 × 分时 × 商户倍率
               </span>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                总输入 {formatTokens(totalInputTokensGlobal(log))} · 输出{" "}
+              <span className="font-mono text-[12px] text-muted-foreground">
+                总输入 {formatTokens(totalInputTokens(log))} · 输出{" "}
                 {formatTokens(log.completion_tokens)}
               </span>
             </div>
 
             <div className="overflow-x-auto rounded-xl border bg-background">
               <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+                <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 font-medium">Token 类别</th>
                     <th className="px-3 py-2 text-right font-medium">数量</th>
@@ -300,13 +267,13 @@ export function AdminLogDetailDialog({
                         <span
                           className={cn(
                             "font-medium",
-                            r.highlight ? "text-success" : "text-foreground",
+                            r.field === "cache_read_tokens" ? "text-success" : "text-foreground",
                             r.tokens === 0 && "text-muted-foreground",
                           )}
                         >
                           {r.label}
                         </span>{" "}
-                        <code className="font-mono text-[10px] text-muted-foreground">
+                        <code className="font-mono text-[11px] text-muted-foreground">
                           {r.field}
                         </code>
                       </td>
@@ -314,10 +281,10 @@ export function AdminLogDetailDialog({
                         {r.tokens.toLocaleString("en-US")}
                       </td>
                       <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                        {r.unitPrice > 0 ? formatUnitPrice(r.unitPrice) : "—"}
+                        {r.unitPriceMicros !== null ? formatUnitPrice(r.unitPriceMicros) : "—"}
                       </td>
                       <td className="px-3 py-2 text-right font-mono font-medium">
-                        {r.tokens > 0 && !isError ? formatMicroUsdPrecise(r.cost) : "$0.00"}
+                        {r.costMicros === null ? "—" : formatMicroUsdSmart(r.costMicros)}
                       </td>
                     </tr>
                   ))}
@@ -325,30 +292,53 @@ export function AdminLogDetailDialog({
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3.5 py-2.5 text-[11px]">
-              <span className="text-muted-foreground">倍率乘积算式</span>
-              <div className="flex flex-wrap items-center gap-1.5 font-mono">
-                <span className="rounded border bg-muted/40 px-1.5 py-0.5">
-                  商户 {formatMultiplierFromBps(log.multiplier_bps)}
-                </span>
-                <span>×</span>
-                <span className="rounded border bg-muted/40 px-1.5 py-0.5">
-                  长上下文 {formatMultiplierFromBps(log.long_context_multiplier_bps)}
-                </span>
-                <span>×</span>
-                <span className="rounded border bg-muted/40 px-1.5 py-0.5">
-                  {log.time_price_label ?? "分时 1.00x"}
-                </span>
-                <span>=</span>
-                <strong className="text-foreground">{breakdown.factor.toFixed(3)}x</strong>
+            {!breakdown && (
+              <p className="text-[12px] text-muted-foreground">
+                该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。
+              </p>
+            )}
+
+            <div className="space-y-2 rounded-xl border bg-background px-3.5 py-2.5 text-[12px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">生效倍率快照</span>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                  <span className="rounded border bg-muted/40 px-1.5 py-0.5">
+                    商户 {formatMultiplierFromBps(log.multiplier_bps)}
+                  </span>
+                  <span className="rounded border bg-muted/40 px-1.5 py-0.5">
+                    长上下文{" "}
+                    {!log.long_context
+                      ? "未触发"
+                      : log.long_context_input_bps !== null && log.long_context_output_bps !== null
+                        ? `入 ${formatMultiplierFromBps(log.long_context_input_bps)} / 出 ${formatMultiplierFromBps(log.long_context_output_bps)}`
+                        : "已触发"}
+                  </span>
+                  <span className="rounded border bg-muted/40 px-1.5 py-0.5">
+                    {log.time_price_name ?? "分时"}{" "}
+                    {log.time_input_bps !== null && log.time_output_bps !== null
+                      ? `入 ${formatMultiplierFromBps(log.time_input_bps)} / 出 ${formatMultiplierFromBps(log.time_output_bps)}`
+                      : log.time_price_name
+                        ? "已命中"
+                        : "未命中"}
+                  </span>
+                </div>
               </div>
+              {breakdown && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-muted-foreground">综合倍数</span>
+                  <span className="font-mono">
+                    输入侧 <strong>{breakdown.inputFactor.toFixed(3)}x</strong> · 输出侧{" "}
+                    <strong>{breakdown.outputFactor.toFixed(3)}x</strong>
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
           {/* 延迟指标 */}
           <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ClockIcon className="size-3" />
                 <span>首字延迟 TTFT</span>
               </div>
@@ -357,7 +347,7 @@ export function AdminLogDetailDialog({
               </div>
             </div>
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ClockIcon className="size-3" />
                 <span>总耗时</span>
               </div>
@@ -366,7 +356,7 @@ export function AdminLogDetailDialog({
               </div>
             </div>
             <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <GaugeIcon className="size-3" />
                 <span>输出吞吐</span>
               </div>

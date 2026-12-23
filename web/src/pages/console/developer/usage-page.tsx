@@ -1,167 +1,145 @@
 import {
   ActivityIcon,
   AlertTriangleIcon,
-  CheckCircle2Icon,
   CheckIcon,
   ClockIcon,
   CoinsIcon,
+  ChevronDownIcon,
   CopyIcon,
   DownloadIcon,
   EyeIcon,
-  RotateCcwIcon,
+  Loader2Icon,
+  RefreshCwIcon,
   SearchIcon,
   SparklesIcon,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
   formatDurationMs,
   formatMultiplierFromBps,
   formatTokens,
   formatUsdFromMicros,
 } from "@/lib/format"
+import { errorMessage } from "@/lib/api"
+import { listApiKeys, listModelOptions } from "@/lib/api-keys"
+import { csvCell } from "@/lib/csv"
+import {
+  cacheHitRatePct,
+  formatMicroUsdSmart,
+  formatTimestampSeconds,
+  getUsageSummary,
+  listUsageLogs,
+  protocolLabel,
+  statusBadgeVariant,
+  totalInputTokens,
+  type UsageLog,
+  type UsageProtocol,
+  type UsageQuery,
+  type UsageRange,
+  type UsageStatusFilter,
+  type UsageSummary,
+} from "@/lib/usage"
+import { isAbortError, useDebounced, usePagedList } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { UsageLogDetailDialog } from "./usage-detail-dialog"
-import {
-  cacheHitRatePct,
-  calculateLogBreakdown,
-  createInitialUsageLogs,
-  formatMicroUsdSmart,
-  formatTimestampSeconds,
-  PROTOCOL_LABELS,
-  statusBadgeVariant,
-  totalInputTokens,
-  type UsageLogRecord,
-  type UsageProtocol,
-} from "./usage-mock"
 
-type TimeRangeFilter = "today" | "7d" | "30d" | "all"
-type StatusFilter = "all" | "ok" | "error"
-
-const DAY_MS = 24 * 60 * 60 * 1000
+const EXPORT_PAGE_SIZE = 100
+const EXPORT_MAX_ROWS = 5000
 
 export function UsagePage() {
   const { toast } = useToast()
 
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  const [logs, setLogs] = useState<UsageLogRecord[]>(() => createInitialUsageLogs())
-
-  // 筛选条件
   const [search, setSearch] = useState("")
-  const [timeRange, setTimeRange] = useState<TimeRangeFilter>("all")
+  const [timeRange, setTimeRange] = useState<UsageRange>("all")
   const [apiKeyFilter, setApiKeyFilter] = useState<string>("all")
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [protocolFilter, setProtocolFilter] = useState<"all" | UsageProtocol>("all")
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  const [statusFilter, setStatusFilter] = useState<UsageStatusFilter>("all")
+  const debouncedSearch = useDebounced(search, 300)
 
-  // 交互状态
-  const [detailLog, setDetailLog] = useState<UsageLogRecord | null>(null)
+  const [detailLog, setDetailLog] = useState<UsageLog | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [apiKeyOptions, setApiKeyOptions] = useState<[string, string][]>([])
+  const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [summary, setSummary] = useState<UsageSummary | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [refreshToken, setRefreshToken] = useState(0)
 
-  const apiKeyOptions = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const log of logs) map.set(log.api_key_id, log.api_key_name)
-    return Array.from(map.entries())
-  }, [logs])
+  const query = useMemo<UsageQuery>(
+    () => ({
+      range: timeRange,
+      status: statusFilter,
+      api_key_id: apiKeyFilter,
+      model: modelFilter,
+      protocol: protocolFilter,
+      q: debouncedSearch,
+    }),
+    [timeRange, statusFilter, apiKeyFilter, modelFilter, protocolFilter, debouncedSearch],
+  )
 
-  const modelOptions = useMemo(() => {
-    return Array.from(new Set(logs.map((l) => l.base_model_id))).sort()
-  }, [logs])
+  const loadLogs = useCallback(
+    (cursor: string | null, signal?: AbortSignal) =>
+      listUsageLogs({ ...query, cursor }, signal),
+    [query],
+  )
+  const logs = usePagedList(loadLogs, true, "调用明细加载失败")
 
-  const filteredLogs = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    const cutoff =
-      timeRange === "today"
-        ? nowMs - DAY_MS
-        : timeRange === "7d"
-          ? nowMs - 7 * DAY_MS
-          : timeRange === "30d"
-            ? nowMs - 30 * DAY_MS
-            : null
+  useEffect(() => {
+    const controller = new AbortController()
+    getUsageSummary(query, controller.signal)
+      .then(setSummary)
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        setSummary(null)
+      })
+    return () => controller.abort()
+  }, [query, refreshToken])
 
-    return logs.filter((log) => {
-      if (cutoff !== null && log.created_at_ms < cutoff) return false
-      if (apiKeyFilter !== "all" && log.api_key_id !== apiKeyFilter) return false
-      if (modelFilter !== "all" && log.base_model_id !== modelFilter) return false
-      if (protocolFilter !== "all" && log.protocol !== protocolFilter) return false
-      if (statusFilter === "ok" && (log.status_code < 200 || log.status_code >= 300)) return false
-      if (statusFilter === "error" && log.status_code < 400) return false
-      if (!q) return true
-      return (
-        log.request_id.toLowerCase().includes(q) ||
-        log.base_model_id.toLowerCase().includes(q) ||
-        log.api_key_name.toLowerCase().includes(q) ||
-        log.merchant_name.toLowerCase().includes(q) ||
-        log.merchant_slug.toLowerCase().includes(q) ||
-        log.client_ip.toLowerCase().includes(q) ||
-        (log.error_message ?? "").toLowerCase().includes(q)
-      )
-    })
-  }, [logs, search, timeRange, apiKeyFilter, modelFilter, protocolFilter, statusFilter, nowMs])
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([listApiKeys(controller.signal), listModelOptions(controller.signal)])
+      .then(([keys, models]) => {
+        setApiKeyOptions(keys.map((k) => [k.id, k.name]))
+        setModelOptions(models.map((m) => m.id).sort())
+      })
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        toast.error(errorMessage(error), "筛选项加载失败")
+      })
+    return () => controller.abort()
+  }, [toast])
 
-  // 随筛选结果实时联动的 KPI 统计
-  const metrics = useMemo(() => {
-    let totalCostMicros = 0
-    let totalSavedMicros = 0
-    let totalIn = 0
-    let totalOut = 0
-    let totalCacheRead = 0
-    let okCount = 0
-    let errorCount = 0
-    let ttftSum = 0
-    let ttftCount = 0
-    let latencySum = 0
-    let latencyCount = 0
-
-    for (const log of filteredLogs) {
-      totalCostMicros += log.cost_micros
-      const isOk = log.status_code >= 200 && log.status_code < 300
-      if (isOk) {
-        okCount += 1
-        totalSavedMicros += calculateLogBreakdown(log).cacheSavedMicros
-      } else if (log.status_code >= 400) {
-        errorCount += 1
-      }
-      totalIn += totalInputTokens(log)
-      totalOut += log.completion_tokens
-      totalCacheRead += log.cache_read_tokens
-      if (log.ttft_ms !== null) {
-        ttftSum += log.ttft_ms
-        ttftCount += 1
-      }
-      if (log.latency_ms !== null) {
-        latencySum += log.latency_ms
-        latencyCount += 1
-      }
-    }
-
-    const total = filteredLogs.length
-    const successRatePct = total > 0 ? (okCount / total) * 100 : null
-    const cacheRatePct = totalIn > 0 ? (totalCacheRead / totalIn) * 100 : null
-    const avgTtftMs = ttftCount > 0 ? ttftSum / ttftCount : null
-    const avgLatencyMs = latencyCount > 0 ? latencySum / latencyCount : null
-
-    return {
-      total,
-      okCount,
-      errorCount,
-      successRatePct,
-      totalCostMicros,
-      totalSavedMicros,
-      totalIn,
-      totalOut,
-      totalCacheRead,
-      cacheRatePct,
-      avgTtftMs,
-      avgLatencyMs,
-    }
-  }, [filteredLogs])
+  const metrics = {
+    total: summary?.total ?? 0,
+    errorCount: summary?.error_count ?? 0,
+    successRatePct:
+      summary && summary.total > 0 ? (summary.ok_count / summary.total) * 100 : null,
+    totalCostMicros: summary?.cost_micros ?? 0,
+    totalSavedMicros: summary?.cache_saved_micros ?? 0,
+    totalIn: summary?.input_tokens ?? 0,
+    totalOut: summary?.output_tokens ?? 0,
+    totalCacheRead: summary?.cache_read_tokens ?? 0,
+    cacheRatePct:
+      summary && summary.input_tokens > 0
+        ? (summary.cache_read_tokens / summary.input_tokens) * 100
+        : null,
+    avgTtftMs: summary?.avg_ttft_ms ?? null,
+    avgLatencyMs: summary?.avg_latency_ms ?? null,
+  }
 
   async function handleCopyRequestId(requestId: string) {
     try {
@@ -174,11 +152,34 @@ export function UsagePage() {
     }
   }
 
-  function handleExportCsv() {
-    if (filteredLogs.length === 0) {
+  async function fetchAllForExport(): Promise<UsageLog[]> {
+    const base = query
+    const rows: UsageLog[] = []
+    let cursor: string | null = null
+    do {
+      const page = await listUsageLogs({ ...base, cursor, limit: EXPORT_PAGE_SIZE })
+      rows.push(...page.items)
+      cursor = page.next_cursor
+    } while (cursor && rows.length < EXPORT_MAX_ROWS)
+    return rows.slice(0, EXPORT_MAX_ROWS)
+  }
+
+  async function handleExportCsv() {
+    if (exporting) return
+    if (logs.total === 0) {
       toast.error("当前筛选条件下没有可导出的调用记录")
       return
     }
+    setExporting(true)
+    let exportRows: UsageLog[]
+    try {
+      exportRows = await fetchAllForExport()
+    } catch (error) {
+      toast.error(errorMessage(error), "导出失败")
+      setExporting(false)
+      return
+    }
+    setExporting(false)
     const headers = [
       "request_id",
       "created_at",
@@ -200,11 +201,7 @@ export function UsagePage() {
       "client_ip",
       "error_message",
     ]
-    const escape = (value: string | number | boolean | null) => {
-      const str = value === null ? "" : String(value)
-      return `"${str.replace(/"/g, '""')}"`
-    }
-    const rows = filteredLogs.map((l) =>
+    const rows = exportRows.map((l) =>
       [
         l.request_id,
         formatTimestampSeconds(l.created_at_ms),
@@ -226,7 +223,7 @@ export function UsagePage() {
         l.client_ip,
         l.error_message,
       ]
-        .map(escape)
+        .map(csvCell)
         .join(","),
     )
     const csv = `\uFEFF${headers.join(",")}\n${rows.join("\n")}`
@@ -234,10 +231,27 @@ export function UsagePage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `nexai-usage-logs-${filteredLogs.length}.csv`
+    link.download = `nexai-usage-logs-${exportRows.length}.csv`
     link.click()
     URL.revokeObjectURL(url)
-    toast.success(`已导出当前筛选的 ${filteredLogs.length} 条调用明细 CSV`)
+    toast.success(
+      logs.total > exportRows.length
+        ? `已导出最近 ${exportRows.length} 条（共 ${logs.total} 条，单次最多导出 ${EXPORT_MAX_ROWS} 条）`
+        : `已导出当前筛选的 ${exportRows.length} 条调用明细 CSV`,
+    )
+  }
+
+  async function handleLoadMore() {
+    try {
+      await logs.loadMore()
+    } catch (error) {
+      toast.error(errorMessage(error), "加载更多失败")
+    }
+  }
+
+  function handleRefresh() {
+    logs.reload()
+    setRefreshToken((n) => n + 1)
   }
 
   function handleResetFilters() {
@@ -247,14 +261,6 @@ export function UsagePage() {
     setModelFilter("all")
     setProtocolFilter("all")
     setStatusFilter("all")
-  }
-
-  function handleResetDemo() {
-    const ts = Date.now()
-    setNowMs(ts)
-    setLogs(createInitialUsageLogs(ts))
-    handleResetFilters()
-    toast.success("已恢复默认调用明细演示数据")
   }
 
   const hasActiveFilters =
@@ -270,23 +276,20 @@ export function UsagePage() {
       {/* 页头 */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">我的调用明细</h1>
-            <Badge variant="default">前端原型</Badge>
-          </div>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">我的调用明细</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             按 API Key、模型与时间范围查阅个人调用日志，核对五类 Token 消耗、缓存命中节省金额、命中倍率快照与响应延迟
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={handleExportCsv}>
-            <DownloadIcon />
+          <Button size="sm" variant="outline" disabled={exporting} onClick={() => void handleExportCsv()}>
+            {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
             导出 CSV
           </Button>
-          <Button size="sm" variant="outline" onClick={handleResetDemo}>
-            <RotateCcwIcon />
-            重置示例
+          <Button size="sm" variant="outline" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            刷新
           </Button>
         </div>
       </div>
@@ -301,7 +304,7 @@ export function UsagePage() {
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatUsdFromMicros(metrics.totalCostMicros, metrics.totalCostMicros < 10_000 ? 4 : 2)}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
             <span>共 {metrics.total} 次调用</span>
             <span className="font-mono text-foreground">
               成功率 {metrics.successRatePct !== null ? `${metrics.successRatePct.toFixed(1)}%` : "—"}
@@ -317,7 +320,7 @@ export function UsagePage() {
           <div className="mt-2 font-mono text-2xl font-bold text-success">
             {formatUsdFromMicros(metrics.totalSavedMicros, metrics.totalSavedMicros < 10_000 ? 4 : 2)}
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
             <span>缓存读 {formatTokens(metrics.totalCacheRead)}</span>
             <span className="font-mono text-success">
               命中率 {metrics.cacheRatePct !== null ? `${metrics.cacheRatePct.toFixed(1)}%` : "—"}
@@ -333,7 +336,7 @@ export function UsagePage() {
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatTokens(metrics.totalIn + metrics.totalOut)}
           </div>
-          <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+          <div className="mt-2 flex items-center justify-between font-mono text-[12px] text-muted-foreground">
             <span>输入 {formatTokens(metrics.totalIn)}</span>
             <span>输出 {formatTokens(metrics.totalOut)}</span>
           </div>
@@ -350,7 +353,7 @@ export function UsagePage() {
             </span>
             <span className="text-xs text-muted-foreground">TTFT</span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px]">
+          <div className="mt-2 flex items-center justify-between text-[12px]">
             <span className="font-mono text-muted-foreground">
               总耗时 {formatDurationMs(metrics.avgLatencyMs)}
             </span>
@@ -387,7 +390,7 @@ export function UsagePage() {
             <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
               {(
                 [
-                  ["today", "24 小时"],
+                  ["24h", "24 小时"],
                   ["7d", "近 7 天"],
                   ["30d", "近 30 天"],
                   ["all", "全部"],
@@ -437,33 +440,57 @@ export function UsagePage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              aria-label="按 API Key 筛选"
+            <Select
               value={apiKeyFilter}
-              onChange={(e) => setApiKeyFilter(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:border-ring"
+              onValueChange={(next) => {
+                if (next) setApiKeyFilter(next)
+              }}
             >
-              <option value="all">全部 API Key</option>
-              {apiKeyOptions.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="按 API Key 筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) =>
+                    val === "all" || !val
+                      ? "全部 API Key"
+                      : (apiKeyOptions.find(([id]) => id === val)?.[1] ?? val)
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部 API Key</SelectItem>
+                {apiKeyOptions.map(([id, name]) => (
+                  <SelectItem key={id} value={id}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-            <select
-              aria-label="按模型筛选"
+            <Select
               value={modelFilter}
-              onChange={(e) => setModelFilter(e.target.value)}
-              className="h-8 rounded-lg border border-input bg-background px-2.5 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
+              onValueChange={(next) => {
+                if (next) setModelFilter(next)
+              }}
             >
-              <option value="all">全部模型</option>
-              {modelOptions.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label="按模型筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 font-mono text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) => (val === "all" || !val ? "全部模型" : val)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部模型</SelectItem>
+                {modelOptions.map((id) => (
+                  <SelectItem key={id} value={id} className="font-mono">
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
               {(
@@ -479,7 +506,7 @@ export function UsagePage() {
                   type="button"
                   onClick={() => setProtocolFilter(key)}
                   className={cn(
-                    "cursor-pointer rounded-lg px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    "cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-medium transition-colors",
                     protocolFilter === key
                       ? "bg-card text-foreground shadow-2xs"
                       : "text-muted-foreground hover:text-foreground",
@@ -491,8 +518,8 @@ export function UsagePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-            <span>共匹配 {filteredLogs.length} 条记录</span>
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            <span>共匹配 {logs.total} 条记录</span>
             {hasActiveFilters && (
               <Button size="xs" variant="ghost" onClick={handleResetFilters}>
                 清空筛选
@@ -503,22 +530,46 @@ export function UsagePage() {
       </div>
 
       {/* 调用明细列表 */}
-      {filteredLogs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
-          <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
-          <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的调用日志</div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            尝试放宽时间范围、切换模型/密钥筛选，或清空搜索关键词。
-          </p>
-          <Button className="mt-4" size="sm" variant="outline" onClick={handleResetFilters}>
-            清空筛选条件
+      {logs.loading && logs.items.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          正在加载调用明细...
+        </div>
+      ) : logs.error && logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-destructive/30 bg-card p-10 text-center">
+          <div className="text-sm font-semibold text-destructive">{logs.error}</div>
+          <Button size="xs" variant="outline" className="mt-3" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            重试
           </Button>
         </div>
+      ) : logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
+          <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
+          <div className="mt-3 text-sm font-semibold">
+            {hasActiveFilters ? "没有匹配当前筛选条件的调用日志" : "暂无调用记录"}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {hasActiveFilters
+              ? "尝试放宽时间范围、切换模型/密钥筛选，或清空搜索关键词。"
+              : "使用 API Key 调用网关后，每次请求的 Token 消耗与扣费会显示在这里。"}
+          </p>
+          {hasActiveFilters && (
+            <Button className="mt-4" size="sm" variant="outline" onClick={handleResetFilters}>
+              清空筛选条件
+            </Button>
+          )}
+        </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+        <div
+          className={cn(
+            "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+            logs.loading && "opacity-60",
+          )}
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+              <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 font-medium">请求 ID / 时间</th>
                   <th className="px-4 py-3 font-medium">模型与密钥</th>
@@ -529,10 +580,10 @@ export function UsagePage() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {filteredLogs.map((log) => {
+                {logs.items.map((log) => {
                   const isError = log.status_code >= 400
                   const hitPct = cacheHitRatePct(log)
-                  const breakdown = calculateLogBreakdown(log)
+                  const savedMicros = log.cache_saved_micros ?? 0
                   const cacheWriteTotal = log.cache_write_5m_tokens + log.cache_write_1h_tokens
 
                   return (
@@ -566,31 +617,33 @@ export function UsagePage() {
                             )}
                           </button>
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                           {formatTimestampSeconds(log.created_at_ms)}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground/80">
-                          IP {log.client_ip}
-                        </div>
+                        {log.client_ip && (
+                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground/80">
+                            IP {log.client_ip}
+                          </div>
+                        )}
                       </td>
 
                       {/* 模型与密钥 */}
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
-                          <ProviderIcon provider={log.vendor} className="size-3.5 shrink-0" />
+                          <ProviderIcon provider={log.vendor ?? ""} className="size-3.5 shrink-0" />
                           <span className="font-mono font-semibold text-foreground">
                             {log.base_model_id}
                           </span>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1">
-                          <span className="rounded border bg-background px-1.5 py-0.2 text-[10px] text-muted-foreground">
-                            {PROTOCOL_LABELS[log.protocol]}
+                          <span className="rounded border bg-background px-1.5 py-0.2 text-[11px] text-muted-foreground">
+                            {protocolLabel(log.protocol)}
                           </span>
-                          <span className="rounded border bg-background px-1.5 py-0.2 font-mono text-[10px] text-muted-foreground">
+                          <span className="rounded border bg-background px-1.5 py-0.2 font-mono text-[11px] text-muted-foreground">
                             {log.stream ? "SSE" : "Sync"}
                           </span>
-                          <span className="truncate text-[11px] text-muted-foreground">
-                            {log.api_key_name}
+                          <span className="truncate text-[12px] text-muted-foreground">
+                            {log.api_key_name ?? "已删除的密钥"}
                           </span>
                         </div>
                       </td>
@@ -598,15 +651,15 @@ export function UsagePage() {
                       {/* 五类 Token 消耗 */}
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
                         {isError && totalInputTokens(log) === 0 ? (
-                          <span className="text-[11px] text-muted-foreground">未产生 Token 消耗</span>
+                          <span className="text-[12px] text-muted-foreground">未产生 Token 消耗</span>
                         ) : (
-                          <div className="space-y-1 font-mono text-[11px]">
+                          <div className="space-y-1 font-mono text-[12px]">
                             <div className="flex items-center gap-2 text-foreground">
                               <span>入 {formatTokens(log.prompt_tokens)}</span>
                               <span className="text-muted-foreground">/</span>
                               <span>出 {formatTokens(log.completion_tokens)}</span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                               {log.cache_read_tokens > 0 && (
                                 <span className="rounded bg-success/12 px-1.5 py-0.2 font-medium text-success">
                                   缓存读 {formatTokens(log.cache_read_tokens)}
@@ -637,9 +690,9 @@ export function UsagePage() {
                         <div className="font-mono text-sm font-semibold text-foreground">
                           {formatMicroUsdSmart(log.cost_micros)}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1 text-[10px]">
+                        <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1 text-[11px]">
                           <span className="text-muted-foreground">
-                            {log.merchant_slug || log.merchant_name}
+                            {log.merchant_slug || log.merchant_name || "—"}
                           </span>
                           <span className="rounded border bg-background px-1 py-0.2 font-mono text-foreground">
                             {formatMultiplierFromBps(log.multiplier_bps)}
@@ -649,15 +702,15 @@ export function UsagePage() {
                               长上下文
                             </span>
                           )}
-                          {log.time_price_label && (
+                          {log.time_price_name && (
                             <span className="rounded bg-success/12 px-1 py-0.2 font-medium text-success">
                               分时
                             </span>
                           )}
                         </div>
-                        {breakdown.cacheSavedMicros > 0 && !isError && (
-                          <div className="mt-0.5 font-mono text-[10px] text-success">
-                            省 {formatMicroUsdSmart(breakdown.cacheSavedMicros)}
+                        {savedMicros > 0 && !isError && (
+                          <div className="mt-0.5 font-mono text-[11px] text-success">
+                            省 {formatMicroUsdSmart(savedMicros)}
                           </div>
                         )}
                       </td>
@@ -668,17 +721,17 @@ export function UsagePage() {
                           <Badge variant={statusBadgeVariant(log.status_code)} className="font-mono">
                             {log.status_code}
                           </Badge>
-                          <span className="font-mono text-[11px] text-foreground">
+                          <span className="font-mono text-[12px] text-foreground">
                             TTFT {formatDurationMs(log.ttft_ms)}
                           </span>
-                          <span className="font-mono text-[10px] text-muted-foreground">
+                          <span className="font-mono text-[11px] text-muted-foreground">
                             总 {formatDurationMs(log.latency_ms)}
                           </span>
                         </div>
                         {log.error_message && (
                           <p
                             title={log.error_message}
-                            className="mt-1 truncate text-[11px] text-destructive"
+                            className="mt-1 truncate text-[12px] text-destructive"
                           >
                             {log.error_message}
                           </p>
@@ -698,20 +751,24 @@ export function UsagePage() {
               </tbody>
             </table>
           </div>
+          <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+            <span>
+              已显示 {logs.items.length} / {logs.total} 条
+            </span>
+            {logs.hasMore && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={logs.moreLoading}
+                onClick={() => void handleLoadMore()}
+              >
+                {logs.moreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
+                加载更多
+              </Button>
+            )}
+          </div>
         </div>
       )}
-
-      {/* 底部原型说明条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <CheckCircle2Icon className="size-3.5 text-primary" />
-          当前页面为前端 UI 原型（对应数据库表 <code className="font-mono">usage_logs</code>），点击任意记录「详情」可展开五类 Token 计费算式与报错信息。
-        </span>
-        <Button size="xs" variant="ghost" onClick={handleResetDemo}>
-          <RotateCcwIcon />
-          重置示例数据
-        </Button>
-      </div>
 
       {/* 单笔调用详情弹窗 */}
       <UsageLogDetailDialog

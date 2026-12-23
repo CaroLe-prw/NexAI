@@ -173,7 +173,7 @@ resp = client.chat.completions.create(
           </span>
         </div>
         <DialogDescription className="mt-1.5">
-          {merchant.description || "该商户暂未填写介绍"}
+          {merchant.description || "该渠道暂未填写描述"}
         </DialogDescription>
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -207,7 +207,7 @@ resp = client.chat.completions.create(
               该商户在售模型与实时倍率（{sortedListings.length} 个）
             </h3>
             {slug && (
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-[12px] text-muted-foreground">
                 使用 <code className="font-mono">{slug}/模型ID</code> 即可锁定路由到此商户
               </span>
             )}
@@ -244,27 +244,27 @@ resp = client.chat.completions.create(
                       <span className="text-xs font-bold text-foreground">
                         {listing.base_model_name}
                       </span>
-                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
                         {listing.base_model_id}
                       </code>
                       {listing.tier_name && (
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge variant="outline" className="font-mono text-[11px]">
                           {listing.tier_vendor ? `${listing.tier_vendor} · ` : ""}
                           {listing.tier_name}
                         </Badge>
                       )}
-                      <Badge variant="secondary" className="font-mono text-[10px]">
+                      <Badge variant="secondary" className="font-mono text-[11px]">
                         {PROTOCOL_META[listing.protocol].label}
                       </Badge>
                       {listing.has_time_discount && (
-                        <Badge variant="warning" className="text-[10px]">
+                        <Badge variant="warning" className="text-[11px]">
                           <ClockIcon />
                           含闲时优惠
                         </Badge>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground">
                       <span className="inline-flex items-center gap-1">
                         <GaugeIcon className="size-3" />
                         TTFT {formatDurationMs(listing.avg_ttft_ms)}
@@ -291,7 +291,7 @@ resp = client.chat.completions.create(
                           {formatUnitPrice(effectiveIn)} / {formatUnitPrice(effectiveOut)}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[10px] text-muted-foreground">
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">
                         实付输入 / 输出（每 1M Tokens）
                       </div>
                     </div>
@@ -328,7 +328,7 @@ resp = client.chat.completions.create(
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <TerminalIcon className="size-3.5 text-primary" />
               <span>锁定此商户调用示例</span>
-              <code className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+              <code className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[12px] text-primary">
                 {prefixedTarget}
               </code>
             </div>
@@ -345,7 +345,7 @@ resp = client.chat.completions.create(
                   type="button"
                   onClick={() => setSnippetMode(mode)}
                   className={cn(
-                    "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                    "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
                     snippetMode === mode
                       ? "border-primary bg-primary/10 text-primary"
                       : "bg-card text-muted-foreground hover:text-foreground",
@@ -358,7 +358,7 @@ resp = client.chat.completions.create(
           </div>
 
           <div className="relative">
-            <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+            <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3 font-mono text-[12px] leading-relaxed text-foreground">
               <code>{snippet}</code>
             </pre>
             <Button
@@ -376,7 +376,7 @@ resp = client.chat.completions.create(
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-6 py-3">
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-[12px] text-muted-foreground">
           点击任意模型行即可切换下方代码片段的调用目标
         </span>
         <div className="flex items-center gap-2">
@@ -408,7 +408,7 @@ function MiniStat({
 }) {
   return (
     <div className="rounded-xl border bg-muted/25 px-3 py-2">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="text-[12px] text-muted-foreground">{label}</div>
       <div
         className={cn(
           "mt-0.5 font-mono text-xs font-bold",
@@ -476,7 +476,7 @@ function QualitySection({ channelId }: { channelId: string }) {
                 setKind(k)
               }}
               className={cn(
-                "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
                 kind === k
                   ? "border-primary bg-primary/10 text-primary"
                   : "bg-card text-muted-foreground hover:text-foreground",
@@ -489,16 +489,16 @@ function QualitySection({ channelId }: { channelId: string }) {
       </div>
 
       {error ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[11px] text-destructive">
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-[12px] text-destructive">
           {error}
         </div>
       ) : loading ? (
-        <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-4 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-4 text-[12px] text-muted-foreground">
           <Loader2Icon className="size-3.5 animate-spin" />
           正在加载…
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-dashed bg-card px-3 py-4 text-center text-[11px] text-muted-foreground">
+        <div className="rounded-xl border border-dashed bg-card px-3 py-4 text-center text-[12px] text-muted-foreground">
           暂无{QUALITY_KIND_LABEL[kind]}检测记录（平台未配置规则，或该渠道没有可用的出题模型）
         </div>
       ) : kind === "pelican" ? (
@@ -519,21 +519,21 @@ function QualitySection({ channelId }: { channelId: string }) {
                     loading="lazy"
                   />
                 ) : (
-                  <span className="px-2 text-center text-[10px] text-muted-foreground">
+                  <span className="px-2 text-center text-[11px] text-muted-foreground">
                     {item.reasons[0] ?? "无 SVG"}
                   </span>
                 )}
               </div>
               <div className="space-y-0.5 px-2 py-1.5">
                 <div className="flex items-center justify-between gap-1">
-                  <Badge variant={VERDICT_META[item.verdict].variant} className="text-[10px]">
+                  <Badge variant={VERDICT_META[item.verdict].variant} className="text-[11px]">
                     {VERDICT_META[item.verdict].label}
                   </Badge>
-                  <span className="font-mono text-[10px] text-muted-foreground">
+                  <span className="font-mono text-[11px] text-muted-foreground">
                     {formatProbeTime(item.created_at_ms)}
                   </span>
                 </div>
-                <div className="truncate font-mono text-[10px] text-muted-foreground">
+                <div className="truncate font-mono text-[11px] text-muted-foreground">
                   {item.base_model_id}
                 </div>
               </div>
@@ -548,12 +548,12 @@ function QualitySection({ channelId }: { channelId: string }) {
                 type="button"
                 onClick={() => setPreview((current) => (current?.id === item.id ? null : item))}
                 className={cn(
-                  "flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-[11px] transition-colors hover:bg-muted/30",
+                  "flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/30",
                   preview?.id === item.id && "bg-primary/5",
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <Badge variant={VERDICT_META[item.verdict].variant} className="text-[10px]">
+                  <Badge variant={VERDICT_META[item.verdict].variant} className="text-[11px]">
                     {VERDICT_META[item.verdict].label}
                   </Badge>
                   <span className="font-mono text-muted-foreground">
@@ -612,7 +612,7 @@ function ProbeDetail({
   return (
     <div className="space-y-2">
       {!inline && (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={VERDICT_META[probe.verdict].variant}>
               {VERDICT_META[probe.verdict].label}
@@ -644,24 +644,24 @@ function ProbeDetail({
         </div>
       )}
       {probe.reasons.length > 0 && (
-        <ul className="list-inside list-disc text-[11px] text-destructive">
+        <ul className="list-inside list-disc text-[12px] text-destructive">
           {probe.reasons.map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>
       )}
       {probe.truncated && (
-        <div className="text-[11px] text-destructive">回答达到输出上限被截断</div>
+        <div className="text-[12px] text-destructive">回答达到输出上限被截断</div>
       )}
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
-        <summary className="cursor-pointer text-[11px] font-medium text-foreground">题目</summary>
-        <pre className="mt-2 max-h-64 overflow-auto font-sans text-[11px] leading-relaxed whitespace-pre-wrap text-foreground">
+        <summary className="cursor-pointer text-[12px] font-medium text-foreground">题目</summary>
+        <pre className="mt-2 max-h-64 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
           {probe.prompt}
         </pre>
       </details>
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
-        <summary className="cursor-pointer text-[11px] font-medium text-foreground">模型回答</summary>
-        <pre className="mt-2 max-h-80 overflow-auto font-sans text-[11px] leading-relaxed whitespace-pre-wrap text-foreground">
+        <summary className="cursor-pointer text-[12px] font-medium text-foreground">模型回答</summary>
+        <pre className="mt-2 max-h-80 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
           {probe.output || "（没有拿到回答，可能是请求失败或超时）"}
         </pre>
       </details>

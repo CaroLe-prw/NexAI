@@ -53,7 +53,7 @@ export function SiteHeader() {
               </Button>
             </div>
           ) : status === "loading" ? (
-            <div className="h-7 w-32" />
+            <div className="h-8 w-32" />
           ) : (
             <div className="flex items-center gap-2">
               <Button
