@@ -1,83 +1,5 @@
-use common::upstream::Protocol;
+use common::{sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
-
-const MAX_PENDING_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct SseEvent {
-    pub event: Option<String>,
-    pub data: String,
-}
-
-#[derive(Debug, Default)]
-pub struct SseDecoder {
-    buffer: Vec<u8>,
-    event: Option<String>,
-    data: Vec<String>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct DecodeOverflow;
-
-impl SseDecoder {
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<SseEvent>, DecodeOverflow> {
-        self.buffer.extend_from_slice(bytes);
-        let mut events = Vec::new();
-        while let Some(pos) = self.buffer.iter().position(|b| *b == b'\n') {
-            let line: Vec<u8> = self.buffer.drain(..=pos).collect();
-            let line = String::from_utf8_lossy(&line[..line.len() - 1]);
-            let line = line.strip_suffix('\r').unwrap_or(&line);
-            if let Some(event) = self.feed_line(line) {
-                events.push(event);
-            }
-        }
-        let pending: usize = self.buffer.len() + self.data.iter().map(String::len).sum::<usize>();
-        if pending > MAX_PENDING_BYTES {
-            return Err(DecodeOverflow);
-        }
-        Ok(events)
-    }
-
-    pub fn finish(&mut self) -> Option<SseEvent> {
-        if !self.buffer.is_empty() {
-            let rest = std::mem::take(&mut self.buffer);
-            let line = String::from_utf8_lossy(&rest);
-            let line = line.strip_suffix('\r').unwrap_or(&line).to_owned();
-            if let Some(event) = self.feed_line(&line) {
-                return Some(event);
-            }
-        }
-        self.dispatch()
-    }
-
-    fn feed_line(&mut self, line: &str) -> Option<SseEvent> {
-        if line.is_empty() {
-            return self.dispatch();
-        }
-        if line.starts_with(':') {
-            return None;
-        }
-        let (field, value) = match line.split_once(':') {
-            Some((field, value)) => (field, value.strip_prefix(' ').unwrap_or(value)),
-            None => (line, ""),
-        };
-        match field {
-            "event" => self.event = Some(value.to_owned()),
-            "data" => self.data.push(value.to_owned()),
-            _ => {}
-        }
-        None
-    }
-
-    fn dispatch(&mut self) -> Option<SseEvent> {
-        let event = self.event.take();
-        if self.data.is_empty() {
-            return None;
-        }
-        let data = std::mem::take(&mut self.data).join("\n");
-        Some(SseEvent { event, data })
-    }
-}
 
 #[derive(Debug)]
 pub struct StreamTracker {
@@ -266,6 +188,8 @@ fn error_text(error: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    use common::sse::SseDecoder;
+
     use super::*;
 
     fn decode_all(chunks: &[&str]) -> Vec<SseEvent> {
@@ -276,39 +200,6 @@ mod tests {
         }
         events.extend(decoder.finish());
         events
-    }
-
-    #[test]
-    fn decoder_handles_split_chunks_and_crlf() {
-        let events = decode_all(&[
-            "event: message_start\r\nda",
-            "ta: {\"a\":1}\r\n\r\n: ping\n\ndata: x\ndata: y\n\n",
-            "data: tail",
-        ]);
-        assert_eq!(
-            events,
-            vec![
-                SseEvent {
-                    event: Some("message_start".into()),
-                    data: "{\"a\":1}".into()
-                },
-                SseEvent {
-                    event: None,
-                    data: "x\ny".into()
-                },
-                SseEvent {
-                    event: None,
-                    data: "tail".into()
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn decoder_rejects_unbounded_line() {
-        let mut decoder = SseDecoder::default();
-        let big = vec![b'a'; MAX_PENDING_BYTES + 1];
-        assert_eq!(decoder.push(&big), Err(DecodeOverflow));
     }
 
     fn track(protocol: Protocol, chunks: &[&str]) -> (StreamTracker, Vec<bool>) {

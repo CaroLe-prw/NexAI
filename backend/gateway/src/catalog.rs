@@ -1,0 +1,159 @@
+use axum::{
+    Json,
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+};
+use common::{PgPool, upstream::Protocol};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{
+    auth::AuthedKey,
+    billing::ModelPricing,
+    error::{GatewayError, internal},
+    routing::Candidate,
+};
+
+#[derive(sqlx::FromRow)]
+struct ListedModel {
+    id: String,
+    display_name: String,
+    vendor: String,
+    created_at_secs: i64,
+    created_at_iso: String,
+}
+
+pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, GatewayError> {
+    sqlx::query_as(
+        "SELECT b.id, b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
+            b.cache_write_5m_price_micros, b.cache_write_1h_price_micros, b.long_context_enabled,
+            b.long_context_threshold, b.long_context_input_multiplier_bps,
+            b.long_context_output_multiplier_bps, tp.id AS time_price_id,
+            tp.input_multiplier_bps AS time_input_bps, tp.output_multiplier_bps AS time_output_bps
+         FROM base_models b
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE t.timezone)::time AS at) local
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND CASE WHEN t.start_time < t.end_time
+                        THEN local.at >= t.start_time AND local.at < t.end_time
+                        ELSE local.at >= t.start_time OR local.at < t.end_time END
+             ORDER BY t.id
+             LIMIT 1
+         ) tp ON true
+         WHERE b.id = $1 AND b.is_active",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+    .map_err(internal("load model pricing"))
+}
+
+pub async fn load_candidates(
+    db: &PgPool,
+    key_id: Uuid,
+    model: &str,
+    merchant: Option<&str>,
+) -> Result<Vec<Candidate>, GatewayError> {
+    sqlx::query_as(
+        "SELECT l.id AS listing_id, c.id AS channel_id, m.id AS merchant_id,
+            m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
+            c.api_key_ciphertext, c.api_key_nonce, l.multiplier_bps, m.fee_bps,
+            l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
+            CASE WHEN lm.probe_total > 0
+                 THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int END AS success_bps,
+            lm.avg_ttft_ms, lm.cache_hit_bps, kb.position, kb.weight
+         FROM listings l
+         JOIN channels c ON c.id = l.channel_id
+         JOIN merchants m ON m.id = l.merchant_id
+         LEFT JOIN listing_metrics lm ON lm.listing_id = l.id
+         LEFT JOIN api_key_bindings kb ON kb.channel_id = c.id AND kb.api_key_id = $2
+         WHERE l.base_model_id = $1 AND l.status = 'active' AND c.status = 'active'
+           AND m.status = 'approved' AND ($3::text IS NULL OR lower(m.slug) = lower($3))",
+    )
+    .bind(model)
+    .bind(key_id)
+    .bind(merchant)
+    .fetch_all(db)
+    .await
+    .map_err(internal("load route candidates"))
+}
+
+pub async fn list_models(
+    db: &PgPool,
+    key: &AuthedKey,
+    protocol: Protocol,
+    headers: &HeaderMap,
+) -> Result<Response, GatewayError> {
+    let gemini_only = protocol == Protocol::Gemini;
+    let models: Vec<ListedModel> = sqlx::query_as(
+        "SELECT b.id, b.display_name, b.vendor,
+            EXTRACT(EPOCH FROM b.created_at)::bigint AS created_at_secs,
+            to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
+                AS created_at_iso
+         FROM base_models b
+         WHERE b.is_active AND EXISTS (
+             SELECT 1 FROM listings l
+             JOIN channels c ON c.id = l.channel_id
+             JOIN merchants m ON m.id = l.merchant_id
+             WHERE l.base_model_id = b.id AND l.status = 'active' AND c.status = 'active'
+               AND m.status = 'approved' AND (NOT $1 OR c.protocol = 'gemini'))
+         ORDER BY b.vendor, b.id",
+    )
+    .bind(gemini_only)
+    .fetch_all(db)
+    .await
+    .map_err(internal("list gateway models"))?;
+    let models: Vec<ListedModel> = models
+        .into_iter()
+        .filter(|model| key.allows_model(&model.id))
+        .collect();
+    let body = if gemini_only {
+        gemini_list(&models)
+    } else if headers.contains_key("anthropic-version") {
+        anthropic_list(&models)
+    } else {
+        openai_list(&models)
+    };
+    Ok(Json(body).into_response())
+}
+
+fn openai_list(models: &[ListedModel]) -> Value {
+    let data: Vec<Value> = models
+        .iter()
+        .map(|m| {
+            json!({ "id": m.id, "object": "model", "created": m.created_at_secs, "owned_by": m.vendor })
+        })
+        .collect();
+    json!({ "object": "list", "data": data })
+}
+
+fn anthropic_list(models: &[ListedModel]) -> Value {
+    let data: Vec<Value> = models
+        .iter()
+        .map(|m| {
+            json!({ "type": "model", "id": m.id, "display_name": m.display_name, "created_at": m.created_at_iso })
+        })
+        .collect();
+    json!({
+        "data": data,
+        "has_more": false,
+        "first_id": models.first().map(|m| &m.id),
+        "last_id": models.last().map(|m| &m.id),
+    })
+}
+
+fn gemini_list(models: &[ListedModel]) -> Value {
+    let models: Vec<Value> = models
+        .iter()
+        .map(|m| {
+            json!({
+                "name": format!("models/{}", m.id),
+                "displayName": m.display_name,
+                "supportedGenerationMethods": ["generateContent", "streamGenerateContent"],
+            })
+        })
+        .collect();
+    json!({ "models": models })
+}

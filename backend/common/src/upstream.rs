@@ -1,6 +1,6 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-use reqwest::{RequestBuilder, Url};
+use reqwest::{RequestBuilder, Response, Url};
 
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
 
@@ -46,6 +46,42 @@ pub fn authorize(request: RequestBuilder, protocol: Protocol, api_key: &str) -> 
             .header("anthropic-version", ANTHROPIC_VERSION),
         Protocol::Gemini => request.header("x-goog-api-key", api_key),
     }
+}
+
+pub fn endpoint(protocol: Protocol, base_url: &str, model: &str, stream: bool) -> Option<Url> {
+    let base = base_url.trim_end_matches('/');
+    match protocol {
+        Protocol::OpenAi => Url::parse(&format!("{base}/chat/completions")).ok(),
+        Protocol::Anthropic => Url::parse(&format!("{base}/messages")).ok(),
+        Protocol::Gemini => {
+            let action = if stream {
+                "streamGenerateContent"
+            } else {
+                "generateContent"
+            };
+            let mut url = Url::parse(&format!("{base}/models")).ok()?;
+            url.path_segments_mut()
+                .ok()?
+                .pop_if_empty()
+                .push(&format!("{model}:{action}"));
+            if stream {
+                url.query_pairs_mut().append_pair("alt", "sse");
+            }
+            Some(url)
+        }
+    }
+}
+
+pub async fn read_limited(response: &mut Response, limit: usize) -> Vec<u8> {
+    let mut body = Vec::new();
+    while body.len() < limit {
+        match response.chunk().await {
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            _ => break,
+        }
+    }
+    body.truncate(limit);
+    body
 }
 
 pub async fn resolve_public(url: &Url) -> Result<PinnedAddrs, ResolveError> {
@@ -146,6 +182,36 @@ mod tests {
         ] {
             assert!(!is_public_ip(raw.parse().unwrap()), "{raw}");
         }
+    }
+
+    #[test]
+    fn endpoints_per_protocol() {
+        let url = |protocol, base, model, stream| {
+            endpoint(protocol, base, model, stream)
+                .map(String::from)
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            url(Protocol::OpenAi, "https://a.example.com/v1/", "m", true),
+            "https://a.example.com/v1/chat/completions"
+        );
+        assert_eq!(
+            url(Protocol::Anthropic, "https://a.example.com/v1", "m", false),
+            "https://a.example.com/v1/messages"
+        );
+        assert_eq!(
+            url(Protocol::Gemini, "https://g.example.com/v1beta", "m", false),
+            "https://g.example.com/v1beta/models/m:generateContent"
+        );
+        assert_eq!(
+            url(
+                Protocol::Gemini,
+                "https://g.example.com/v1beta",
+                "../e?x=1",
+                true
+            ),
+            "https://g.example.com/v1beta/models/..%2Fe%3Fx=1:streamGenerateContent?alt=sse"
+        );
     }
 
     #[test]

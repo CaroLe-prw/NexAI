@@ -1,0 +1,604 @@
+mod attempt;
+mod deliver;
+
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    time::Instant,
+};
+
+use axum::{
+    extract::{ConnectInfo, Path, Query, Request, State},
+    http::{HeaderMap, StatusCode, header::CONTENT_LENGTH},
+    response::Response,
+};
+use common::upstream::Protocol;
+use serde_json::{Value, json};
+use tokio::sync::oneshot;
+use uuid::Uuid;
+
+use self::attempt::{Failure, attempt};
+use crate::{
+    auth::{self, AuthedKey},
+    billing::{ModelPricing, TokenUsage, bill},
+    catalog,
+    error::{GatewayError, set_request_id},
+    ip,
+    routing::{Candidate, Route, Selection, select},
+    session,
+    settle::{self, UsageRecord, now_ms},
+    state::AppState,
+    traffic,
+};
+
+const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
+const MAX_ERROR_CHARS: usize = 500;
+const UNROUTED_MULTIPLIER_BPS: i32 = 10_000;
+const CLIENT_CLOSED_REQUEST: u16 = 499;
+
+type QueryMap = HashMap<String, String>;
+
+pub struct Call {
+    pub request_id: String,
+    pub protocol: Protocol,
+    pub stream: bool,
+    pub body: Value,
+    pub hide_usage: bool,
+    pub anthropic_beta: Vec<String>,
+    pub started: Instant,
+    key: AuthedKey,
+    pricing: ModelPricing,
+    merchant: Option<String>,
+    session: String,
+    client_ip: IpAddr,
+    received_at_ms: i64,
+}
+
+struct Target {
+    model: String,
+    merchant: Option<String>,
+    stream: bool,
+}
+
+pub async fn openai_chat(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Protocol::OpenAi, None).await
+}
+
+pub async fn anthropic_messages(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Protocol::Anthropic, None).await
+}
+
+pub async fn gemini_generate(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Path(action): Path<String>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Protocol::Gemini, Some(action)).await
+}
+
+pub async fn models(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Query(query): Query<QueryMap>,
+    headers: HeaderMap,
+) -> Response {
+    list_models(state, peer, query, headers, Protocol::OpenAi).await
+}
+
+pub async fn gemini_models(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Query(query): Query<QueryMap>,
+    headers: HeaderMap,
+) -> Response {
+    list_models(state, peer, query, headers, Protocol::Gemini).await
+}
+
+pub async fn not_found() -> Response {
+    GatewayError::new(StatusCode::NOT_FOUND, "not_found", "接口不存在")
+        .into_response(Protocol::OpenAi, &new_request_id())
+}
+
+async fn list_models(
+    state: AppState,
+    peer: SocketAddr,
+    query: QueryMap,
+    headers: HeaderMap,
+    protocol: Protocol,
+) -> Response {
+    let request_id = new_request_id();
+    let error_protocol = if headers.contains_key("anthropic-version") {
+        Protocol::Anthropic
+    } else {
+        protocol
+    };
+    let result = async {
+        let client_ip = ip::client_ip(peer, &headers, &state.config.trusted_proxies);
+        let query_key = query_key(protocol, &query);
+        let key = auth::authenticate(&state.db, &headers, query_key, client_ip).await?;
+        catalog::list_models(&state.db, &key, protocol, &headers).await
+    }
+    .await;
+    match result {
+        Ok(mut response) => {
+            set_request_id(&mut response, &request_id);
+            response
+        }
+        Err(error) => error.into_response(error_protocol, &request_id),
+    }
+}
+
+async fn handle(
+    state: AppState,
+    peer: SocketAddr,
+    request: Request,
+    protocol: Protocol,
+    action: Option<String>,
+) -> Response {
+    let request_id = new_request_id();
+    let (call, candidates) =
+        match prepare(&state, peer, request, protocol, action, &request_id).await {
+            Ok(prepared) => prepared,
+            Err(error) => return error.into_response(protocol, &request_id),
+        };
+    let (reply, response) = oneshot::channel();
+    state
+        .tasks
+        .spawn(run(state.clone(), call, candidates, reply));
+    match response.await {
+        Ok(response) => response,
+        Err(_) => GatewayError::internal().into_response(protocol, &request_id),
+    }
+}
+
+async fn prepare(
+    state: &AppState,
+    peer: SocketAddr,
+    request: Request,
+    protocol: Protocol,
+    action: Option<String>,
+    request_id: &str,
+) -> Result<(Call, Vec<Candidate>), GatewayError> {
+    let started = Instant::now();
+    let received_at_ms = now_ms();
+    let (parts, body) = request.into_parts();
+    let headers = parts.headers;
+    let query = Query::<QueryMap>::try_from_uri(&parts.uri)
+        .map(|Query(query)| query)
+        .unwrap_or_default();
+    let client_ip = ip::client_ip(peer, &headers, &state.config.trusted_proxies);
+    let key =
+        auth::authenticate(&state.db, &headers, query_key(protocol, &query), client_ip).await?;
+
+    let too_large = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<usize>().ok())
+        .is_some_and(|length| length > MAX_BODY_BYTES);
+    if too_large {
+        return Err(body_error());
+    }
+    let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
+        .await
+        .map_err(|_| body_error())?;
+    let mut body: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| GatewayError::invalid("请求体不是合法的 JSON"))?;
+    if !body.is_object() {
+        return Err(GatewayError::invalid("请求体必须是 JSON 对象"));
+    }
+    let target = match action {
+        Some(action) => gemini_target(&action, &query)?,
+        None => body_target(&body)?,
+    };
+
+    let unknown_model = || {
+        GatewayError::new(
+            StatusCode::NOT_FOUND,
+            "model_not_found",
+            format!("模型 {} 不存在或未上架", target.model),
+        )
+    };
+    let pricing = catalog::load_model(&state.db, &target.model)
+        .await?
+        .ok_or_else(unknown_model)?;
+    if !key.allows_model(&pricing.id) {
+        return Err(auth::forbidden(
+            "model_not_allowed",
+            format!("该 API Key 不允许调用模型 {}", pricing.id),
+        ));
+    }
+    key.ensure_funds()?;
+    let candidates =
+        catalog::load_candidates(&state.db, key.id, &pricing.id, target.merchant.as_deref())
+            .await?;
+    let session = session::fingerprint(
+        protocol,
+        &pricing.id,
+        target.merchant.as_deref(),
+        &headers,
+        &body,
+    );
+    let hide_usage = protocol == Protocol::OpenAi && target.stream && request_usage(&mut body);
+    let call = Call {
+        request_id: request_id.to_owned(),
+        protocol,
+        stream: target.stream,
+        body,
+        hide_usage,
+        anthropic_beta: headers
+            .get_all("anthropic-beta")
+            .iter()
+            .filter_map(|value| value.to_str().ok().map(str::to_owned))
+            .collect(),
+        started,
+        key,
+        pricing,
+        merchant: target.merchant,
+        session,
+        client_ip,
+        received_at_ms,
+    };
+    Ok((call, candidates))
+}
+
+async fn run(
+    state: AppState,
+    mut call: Call,
+    candidates: Vec<Candidate>,
+    reply: oneshot::Sender<Response>,
+) {
+    auth::touch_last_used(&state.db, call.key.id).await;
+    let routes = match plan(&state, &call, candidates).await {
+        Ok(routes) => routes,
+        Err(error) => return fail(&state, &call, None, error, None, reply).await,
+    };
+
+    let mut attempts = 0;
+    let mut rate_limited = false;
+    let mut last: Option<(Failure, Candidate)> = None;
+    for route in routes {
+        let expired = attempts > 0 && call.started.elapsed() >= state.config.first_byte_timeout;
+        if attempts >= state.config.max_attempts || expired {
+            break;
+        }
+        if reply.is_closed() {
+            let status =
+                StatusCode::from_u16(CLIENT_CLOSED_REQUEST).unwrap_or(StatusCode::BAD_REQUEST);
+            let error = GatewayError::new(status, "client_closed", "客户端已断开连接");
+            let candidate = last.map(|(_, candidate)| candidate);
+            return fail(&state, &call, candidate.as_ref(), error, None, reply).await;
+        }
+        let candidate = route.candidate;
+        if !traffic::acquire_rpm(&state.redis, &candidate, now_ms() / 60_000).await {
+            rate_limited = true;
+            continue;
+        }
+        attempts += 1;
+        let attempt_started = Instant::now();
+        match attempt(&state, &mut call, &candidate).await {
+            Ok(outcome) => {
+                if route.primary && outcome.succeeded() {
+                    traffic::remember_session(
+                        &state.redis,
+                        call.key.id,
+                        &call.session,
+                        candidate.listing_id,
+                    )
+                    .await;
+                }
+                return deliver::deliver(
+                    &state,
+                    &call,
+                    &candidate,
+                    outcome,
+                    attempt_started,
+                    reply,
+                )
+                .await;
+            }
+            Err(failure) => {
+                tracing::warn!(
+                    request_id = call.request_id,
+                    listing_id = %candidate.listing_id,
+                    attempt = attempts,
+                    detail = failure.detail,
+                    "upstream attempt failed"
+                );
+                traffic::cool_down(&state.redis, candidate.listing_id).await;
+                last = Some((failure, candidate));
+            }
+        }
+    }
+
+    match last {
+        Some((failure, candidate)) => {
+            let error = failure.to_error();
+            fail(
+                &state,
+                &call,
+                Some(&candidate),
+                error,
+                Some(failure.detail),
+                reply,
+            )
+            .await;
+        }
+        None => {
+            debug_assert!(rate_limited);
+            let error = GatewayError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate_limited",
+                "可用线路均已达到每分钟请求上限，请稍后重试",
+            );
+            fail(&state, &call, None, error, None, reply).await;
+        }
+    }
+}
+
+async fn plan(
+    state: &AppState,
+    call: &Call,
+    candidates: Vec<Candidate>,
+) -> Result<Vec<Route>, GatewayError> {
+    let any_protocol = !candidates.is_empty();
+    let candidates: Vec<Candidate> = candidates
+        .into_iter()
+        .filter(|c| c.protocol == call.protocol.as_str())
+        .collect();
+    let model = &call.pricing.id;
+    let unavailable = |message: String| {
+        GatewayError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no_available_route",
+            message,
+        )
+    };
+    if candidates.is_empty() {
+        return Err(unavailable(match (&call.merchant, any_protocol) {
+            (_, true) => format!(
+                "模型 {model} 当前没有支持 {} 协议的线路，请改用该模型的原生接口",
+                call.protocol.as_str()
+            ),
+            (Some(merchant), false) => format!("商户 {merchant} 当前没有可用的 {model} 线路"),
+            (None, false) => format!("模型 {model} 当前没有可用线路"),
+        }));
+    }
+    let (sticky, cooling) = tokio::join!(
+        traffic::sticky_listing(&state.redis, call.key.id, &call.session),
+        traffic::cooling_listings(&state.redis, &candidates),
+    );
+    let (seed, _) = Uuid::new_v4().as_u64_pair();
+    let routes = select(
+        &call.key.policy,
+        candidates,
+        &Selection {
+            sticky,
+            merchant_locked: call.merchant.is_some(),
+            cooling: &cooling,
+            seed,
+        },
+    );
+    if routes.is_empty() {
+        return Err(unavailable(format!(
+            "模型 {model} 没有符合该 API Key 路由条件的线路，请检查倍率上限、绑定线路或质量要求"
+        )));
+    }
+    Ok(routes)
+}
+
+async fn fail(
+    state: &AppState,
+    call: &Call,
+    candidate: Option<&Candidate>,
+    error: GatewayError,
+    detail: Option<String>,
+    reply: oneshot::Sender<Response>,
+) {
+    let status = error.status;
+    let message = detail.unwrap_or_else(|| error.message.clone());
+    let _ = reply.send(error.into_response(call.protocol, &call.request_id));
+    let outcome = Outcome {
+        status,
+        usage: None,
+        error: Some(message),
+        ttft_ms: None,
+        latency_ms: elapsed_ms(call.started),
+    };
+    record(state, call, candidate, outcome).await;
+}
+
+pub struct Outcome {
+    pub status: StatusCode,
+    pub usage: Option<TokenUsage>,
+    pub error: Option<String>,
+    pub ttft_ms: Option<i32>,
+    pub latency_ms: i32,
+}
+
+pub async fn record(
+    state: &AppState,
+    call: &Call,
+    candidate: Option<&Candidate>,
+    outcome: Outcome,
+) {
+    let (multiplier, fee) = candidate.map_or((UNROUTED_MULTIPLIER_BPS, 0), |c| {
+        (c.multiplier_bps, c.fee_bps)
+    });
+    let mut usage = outcome.usage.unwrap_or_default();
+    let mut error = outcome.error;
+    let bill = match bill(&call.pricing, multiplier, fee, &usage) {
+        Some(bill) => bill,
+        None => {
+            tracing::error!(request_id = call.request_id, ?usage, "bill overflow");
+            usage = TokenUsage::default();
+            error = Some("上游用量数值异常，本次未计费".into());
+            match bill(&call.pricing, multiplier, fee, &usage) {
+                Some(bill) => bill,
+                None => return,
+            }
+        }
+    };
+    let record = UsageRecord {
+        request_id: call.request_id.clone(),
+        user_id: call.key.user_id,
+        api_key_id: call.key.id,
+        merchant_id: candidate.map(|c| c.merchant_id),
+        merchant_user_id: candidate.map(|c| c.merchant_user_id),
+        listing_id: candidate.map(|c| c.listing_id),
+        base_model_id: call.pricing.id.clone(),
+        protocol: call.protocol.as_str().to_owned(),
+        stream: call.stream,
+        usage,
+        bill,
+        status_code: i32::from(outcome.status.as_u16()),
+        error_message: error.map(|text| {
+            text.chars()
+                .filter(|c| *c != '\0')
+                .take(MAX_ERROR_CHARS)
+                .collect()
+        }),
+        ttft_ms: outcome.ttft_ms,
+        latency_ms: Some(outcome.latency_ms),
+        client_ip: call.client_ip.to_string(),
+        received_at_ms: call.received_at_ms,
+        queued_at_ms: 0,
+    };
+    settle::finalize(state, record).await;
+}
+
+pub fn elapsed_ms(started: Instant) -> i32 {
+    i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX)
+}
+
+fn new_request_id() -> String {
+    format!("req_{}", Uuid::new_v4().simple())
+}
+
+fn query_key(protocol: Protocol, query: &QueryMap) -> Option<&str> {
+    (protocol == Protocol::Gemini)
+        .then(|| query.get("key").map(String::as_str))
+        .flatten()
+}
+
+fn body_error() -> GatewayError {
+    GatewayError::new(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "request_too_large",
+        format!("请求体读取失败或超过 {} MB", MAX_BODY_BYTES / 1024 / 1024),
+    )
+}
+
+fn body_target(body: &Value) -> Result<Target, GatewayError> {
+    let model = body
+        .get("model")
+        .and_then(Value::as_str)
+        .ok_or_else(|| GatewayError::invalid("缺少 model 参数"))?;
+    let stream = match body.get("stream") {
+        None | Some(Value::Null) => false,
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| GatewayError::invalid("stream 参数必须是布尔值"))?,
+    };
+    target(model, stream)
+}
+
+fn gemini_target(action: &str, query: &QueryMap) -> Result<Target, GatewayError> {
+    let unsupported = || GatewayError::new(StatusCode::NOT_FOUND, "not_found", "接口不存在");
+    let (model, method) = action.rsplit_once(':').ok_or_else(unsupported)?;
+    match method {
+        "generateContent" => target(model, false),
+        "streamGenerateContent" if query.get("alt").is_some_and(|alt| alt == "sse") => {
+            target(model, true)
+        }
+        "streamGenerateContent" => Err(GatewayError::invalid(
+            "流式接口仅支持 SSE 格式，请在地址后加上 ?alt=sse",
+        )),
+        _ => Err(unsupported()),
+    }
+}
+
+fn target(raw: &str, stream: bool) -> Result<Target, GatewayError> {
+    let raw = raw.trim();
+    let (merchant, model) = match raw.split_once('/') {
+        Some((merchant, model)) => (Some(merchant), model),
+        None => (None, raw),
+    };
+    if model.is_empty() || model.contains('/') || merchant.is_some_and(str::is_empty) {
+        return Err(GatewayError::invalid(
+            "model 参数无效，格式应为 模型ID 或 商户前缀/模型ID",
+        ));
+    }
+    Ok(Target {
+        model: model.to_lowercase(),
+        merchant: merchant.map(str::to_owned),
+        stream,
+    })
+}
+
+fn request_usage(body: &mut Value) -> bool {
+    let requested = body
+        .pointer("/stream_options/include_usage")
+        .and_then(Value::as_bool)
+        == Some(true);
+    if requested {
+        return false;
+    }
+    match body.get_mut("stream_options") {
+        Some(Value::Object(options)) => {
+            options.insert("include_usage".into(), json!(true));
+        }
+        _ => body["stream_options"] = json!({ "include_usage": true }),
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_names_split_merchant_prefix() {
+        let parsed = target(" S001/GPT-4o ", true).unwrap();
+        assert_eq!(parsed.model, "gpt-4o");
+        assert_eq!(parsed.merchant.as_deref(), Some("S001"));
+        assert_eq!(target("gpt-4o", false).unwrap().merchant, None);
+        for bad in ["", "/m", "a/", "a/b/c"] {
+            assert!(target(bad, false).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn gemini_actions() {
+        let sse = QueryMap::from([("alt".to_owned(), "sse".to_owned())]);
+        let none = QueryMap::new();
+        assert!(
+            gemini_target("m:streamGenerateContent", &sse)
+                .unwrap()
+                .stream
+        );
+        assert!(gemini_target("m:streamGenerateContent", &none).is_err());
+        assert!(!gemini_target("s1/m:generateContent", &none).unwrap().stream);
+        assert!(gemini_target("m:countTokens", &none).is_err());
+        assert!(gemini_target("m", &none).is_err());
+    }
+
+    #[test]
+    fn usage_is_injected_only_when_missing() {
+        let mut body = json!({"stream_options":{"include_usage":true}});
+        assert!(!request_usage(&mut body));
+        let mut body = json!({"stream_options":{"x":1}});
+        assert!(request_usage(&mut body));
+        assert_eq!(body, json!({"stream_options":{"x":1,"include_usage":true}}));
+        let mut body = json!({"model":"m"});
+        assert!(request_usage(&mut body));
+        assert_eq!(body["stream_options"]["include_usage"], true);
+    }
+}

@@ -43,6 +43,8 @@ Anthropic 缓存写入：
 - 存在 `usage.cache_creation` 时：5 分钟取 `ephemeral_5m_input_tokens`，1 小时取 `ephemeral_1h_input_tokens`，**不再**使用 `cache_creation_input_tokens`（它是两者之和，重复使用会重复计费）。
 - 只有 `usage.cache_creation_input_tokens` 时：全部记入 `cache_write_5m_tokens`，`cache_write_1h_tokens` 记 0。
 
+输出 `completion_tokens`：OpenAI 取 `usage.completion_tokens`；Anthropic 取 `usage.output_tokens`；Gemini 取 `candidatesTokenCount + thoughtsTokenCount`（思考内容按输出计费）。
+
 上游缺失的字段一律按 0 处理。换算结果出现负数视为上游数据异常，按 0 记并告警。
 
 ## 3. 基准单价
@@ -113,6 +115,16 @@ merchant_earning_micros = cost_micros - platform_fee_micros
 
 商户收益用减法得出，保证 `platform_fee_micros + merchant_earning_micros = cost_micros` 恒成立。
 
+### 6.1 不计费与异常情况
+
+| 情况 | 处理 |
+|---|---|
+| 上游请求失败，或流式响应中途断开 | 不计费，记录失败日志 |
+| 上游成功但没有返回用量 | 不计费，日志标注「上游未返回用量」 |
+| 客户端提前断开 | 网关继续读完上游响应，按实际用量计费 |
+
+扣费、商户入账、调用日志和资金流水在同一个数据库事务里写入，以 `request_id` 保证只结算一次。
+
 ## 7. 计算示例
 
 模型基准价：输入 3000000、输出 15000000、缓存读 300000、5 分钟缓存写 3750000、1 小时缓存写 6000000；长上下文阈值 200000，输入加价 20000（2x），输出加价 15000（1.5x）。
@@ -132,4 +144,4 @@ usage：`prompt_tokens` 1000，`cache_read_tokens` 200000，`cache_write_5m_toke
 ## 8. 后续可能的扩展
 
 - 若某厂商的长上下文档位不对缓存单价加价，在 `base_models` 增加开关，届时修改第 4 节。
-- 路由策略（指定商户、优先级、回退）尚未设计，计费不依赖它。
+- 跨协议转换（如用 OpenAI 接口调用 Anthropic 渠道）尚未支持，届时补充用量换算规则。

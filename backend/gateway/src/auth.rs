@@ -1,0 +1,187 @@
+use std::net::IpAddr;
+
+use axum::http::{HeaderMap, StatusCode};
+use common::PgPool;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{
+    error::{GatewayError, internal},
+    ip,
+    routing::RoutingPolicy,
+};
+
+const KEY_SCHEME: &str = "nx-live-";
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct AuthedKey {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    status: String,
+    expired: bool,
+    user_status: String,
+    ip_whitelist: Vec<String>,
+    ip_blacklist: Vec<String>,
+    allowed_models: Option<Vec<String>>,
+    monthly_limit_micros: Option<i64>,
+    monthly_spent_micros: i64,
+    balance_micros: i64,
+    #[sqlx(flatten)]
+    pub policy: RoutingPolicy,
+}
+
+impl AuthedKey {
+    pub fn allows_model(&self, model: &str) -> bool {
+        self.allowed_models
+            .as_ref()
+            .is_none_or(|models| models.iter().any(|m| m == model))
+    }
+
+    pub fn ensure_funds(&self) -> Result<(), GatewayError> {
+        if self
+            .monthly_limit_micros
+            .is_some_and(|limit| self.monthly_spent_micros >= limit)
+        {
+            return Err(GatewayError::new(
+                StatusCode::PAYMENT_REQUIRED,
+                "monthly_limit_exceeded",
+                "该 API Key 本月消费已达到限额",
+            ));
+        }
+        if self.balance_micros <= 0 {
+            return Err(GatewayError::new(
+                StatusCode::PAYMENT_REQUIRED,
+                "insufficient_balance",
+                "账户余额不足，请充值后重试",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub async fn authenticate(
+    db: &PgPool,
+    headers: &HeaderMap,
+    query_key: Option<&str>,
+    client_ip: IpAddr,
+) -> Result<AuthedKey, GatewayError> {
+    let raw = extract_key(headers, query_key).ok_or_else(|| {
+        unauthorized("缺少 API Key，请通过 Authorization: Bearer 或 x-api-key 传入")
+    })?;
+    if !raw.starts_with(KEY_SCHEME) {
+        return Err(unauthorized("API Key 无效"));
+    }
+    let hash = Sha256::digest(raw.as_bytes()).to_vec();
+    let key: Option<AuthedKey> = sqlx::query_as(
+        "SELECT k.id, k.user_id, k.status, COALESCE(k.expires_at <= now(), false) AS expired,
+            u.status AS user_status, k.ip_whitelist, k.ip_blacklist, k.allowed_models,
+            k.monthly_limit_micros,
+            CASE WHEN k.monthly_limit_micros IS NULL THEN 0
+                 ELSE COALESCE((
+                    SELECT sum(ul.cost_micros) FROM usage_logs ul
+                    WHERE ul.api_key_id = k.id
+                      AND ul.created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Shanghai')
+                                           AT TIME ZONE 'Asia/Shanghai'), 0)
+            END::bigint AS monthly_spent_micros,
+            COALESCE(w.balance_micros, 0) AS balance_micros,
+            COALESCE(r.mode, 'smart') AS mode,
+            COALESCE(r.smart_preset, 'recommended') AS smart_preset,
+            r.smart_min_multiplier_bps, r.smart_max_multiplier_bps, r.smart_min_cache_hit_bps,
+            r.smart_min_success_rate_bps, r.smart_max_ttft_ms, r.smart_session_cache_margin_bps,
+            r.smart_session_success_margin_bps,
+            COALESCE(r.dispatch_strategy, 'session_first') AS dispatch_strategy,
+            r.max_acceptable_multiplier_bps, COALESCE(r.auto_fallback, false) AS auto_fallback,
+            r.fallback_min_multiplier_bps
+         FROM api_keys k
+         JOIN users u ON u.id = k.user_id
+         LEFT JOIN wallets w ON w.user_id = k.user_id AND w.kind = 'consumer'
+         LEFT JOIN api_key_routing r ON r.api_key_id = k.id
+         WHERE k.key_hash = $1",
+    )
+    .bind(hash)
+    .fetch_optional(db)
+    .await
+    .map_err(internal("load api key"))?;
+    let key = key.ok_or_else(|| unauthorized("API Key 无效"))?;
+    check_key(&key, client_ip)?;
+    Ok(key)
+}
+
+pub async fn touch_last_used(db: &PgPool, key_id: Uuid) {
+    let result = sqlx::query(
+        "UPDATE api_keys SET last_used_at = now()
+         WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+    )
+    .bind(key_id)
+    .execute(db)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(%error, %key_id, "update api key last_used_at failed");
+    }
+}
+
+fn check_key(key: &AuthedKey, client_ip: IpAddr) -> Result<(), GatewayError> {
+    if key.status != "active" {
+        return Err(unauthorized("API Key 已停用或已吊销"));
+    }
+    if key.expired {
+        return Err(unauthorized("API Key 已过期"));
+    }
+    if key.user_status != "active" {
+        return Err(forbidden("account_disabled", "账号已被禁用"));
+    }
+    if !ip::allowed(client_ip, &key.ip_whitelist, &key.ip_blacklist) {
+        return Err(forbidden(
+            "ip_not_allowed",
+            format!("来源 IP {client_ip} 不允许使用该 API Key"),
+        ));
+    }
+    Ok(())
+}
+
+fn extract_key(headers: &HeaderMap, query_key: Option<&str>) -> Option<String> {
+    let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    let bearer = header("authorization").and_then(|value| {
+        let (scheme, token) = value.split_once(' ')?;
+        scheme.eq_ignore_ascii_case("bearer").then_some(token)
+    });
+    [
+        bearer,
+        header("x-api-key"),
+        header("x-goog-api-key"),
+        query_key,
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|key| !key.is_empty())
+    .map(str::to_owned)
+}
+
+fn unauthorized(message: impl Into<String>) -> GatewayError {
+    GatewayError::new(StatusCode::UNAUTHORIZED, "invalid_api_key", message)
+}
+
+pub fn forbidden(code: &'static str, message: impl Into<String>) -> GatewayError {
+    GatewayError::new(StatusCode::FORBIDDEN, code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_is_read_from_every_supported_place() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(extract_key(&headers, None), None);
+        assert_eq!(extract_key(&headers, Some("q")).as_deref(), Some("q"));
+        headers.insert("x-goog-api-key", "g".parse().unwrap());
+        assert_eq!(extract_key(&headers, Some("q")).as_deref(), Some("g"));
+        headers.insert("x-api-key", "a".parse().unwrap());
+        assert_eq!(extract_key(&headers, None).as_deref(), Some("a"));
+        headers.insert("authorization", "bearer b".parse().unwrap());
+        assert_eq!(extract_key(&headers, None).as_deref(), Some("b"));
+        headers.insert("authorization", "Basic zzz".parse().unwrap());
+        assert_eq!(extract_key(&headers, None).as_deref(), Some("a"));
+    }
+}

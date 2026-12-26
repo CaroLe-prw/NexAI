@@ -2,11 +2,14 @@ mod sse;
 
 use std::time::{Duration, Instant};
 
-use common::upstream::{Protocol, ResolveError, authorize, resolve_public};
+use common::{
+    sse::SseDecoder,
+    upstream::{self, Protocol, ResolveError, authorize, resolve_public},
+};
 use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
 use serde_json::{Value, json};
 
-use self::sse::{SseDecoder, StreamTracker};
+use self::sse::StreamTracker;
 use crate::config::MonitorConfig;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -328,19 +331,7 @@ impl ChannelProber {
     }
 
     fn endpoint(&self, model: &str) -> Option<Url> {
-        match self.protocol {
-            Protocol::OpenAi => Url::parse(&format!("{}/chat/completions", self.base_url)).ok(),
-            Protocol::Anthropic => Url::parse(&format!("{}/messages", self.base_url)).ok(),
-            Protocol::Gemini => {
-                let mut url = Url::parse(&format!("{}/models", self.base_url)).ok()?;
-                url.path_segments_mut()
-                    .ok()?
-                    .pop_if_empty()
-                    .push(&format!("{model}:streamGenerateContent"));
-                url.query_pairs_mut().append_pair("alt", "sse");
-                Some(url)
-            }
-        }
+        upstream::endpoint(self.protocol, &self.base_url, model, true)
     }
 
     fn request_body(&self, model: &str, spec: ChatSpec<'_>, token_param: TokenParam) -> Value {
@@ -407,14 +398,7 @@ fn classify_status(status: StatusCode, body: &str) -> ProbeResult {
 }
 
 async fn read_error_body(response: &mut Response) -> String {
-    let mut body = Vec::new();
-    while body.len() < MAX_ERROR_BODY_BYTES {
-        match response.chunk().await {
-            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
-            _ => break,
-        }
-    }
-    body.truncate(MAX_ERROR_BODY_BYTES);
+    let body = upstream::read_limited(response, MAX_ERROR_BODY_BYTES).await;
     String::from_utf8_lossy(&body).into_owned()
 }
 
