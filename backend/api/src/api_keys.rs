@@ -19,9 +19,9 @@ use crate::{
     state::AppState,
 };
 
-const KEY_SCHEME: &str = "nx-live-";
+const KEY_SCHEME: &str = "sk-";
 const KEY_RANDOM_LEN: usize = 32;
-const KEY_PREFIX_LEN: usize = 12;
+const KEY_PREFIX_LEN: usize = 7;
 const BASE62: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const MAX_KEYS_PER_USER: i64 = 50;
 const MAX_NAME_CHARS: usize = 64;
@@ -994,10 +994,10 @@ mod tests {
 
     #[test]
     fn hash_is_sha256_bytes() {
-        let digest = hash_key("nx-live-abc");
+        let digest = hash_key("sk-abc");
         assert_eq!(digest.len(), 32);
-        assert_eq!(digest, hash_key("nx-live-abc"));
-        assert_ne!(digest, hash_key("nx-live-abd"));
+        assert_eq!(digest, hash_key("sk-abc"));
+        assert_ne!(digest, hash_key("sk-abd"));
     }
 
     #[test]

@@ -341,7 +341,7 @@ export function ApiKeysPage() {
     setReloadToken((t) => t + 1)
   }
 
-  const guideSnippet = buildIntegrationSnippet(guideProtocol, "nx-live-YOUR_API_KEY")
+  const guideSnippet = buildIntegrationSnippet(guideProtocol, "sk-YOUR_API_KEY")
 
   return (
     <TooltipProvider>
@@ -352,7 +352,7 @@ export function ApiKeysPage() {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight">API 密钥管理</h1>
               <Badge variant="outline" className="font-mono">
-                nx-live-*
+                sk-*
               </Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
@@ -516,7 +516,7 @@ export function ApiKeysPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索 Key 名称、前缀 nx-live-... 或白名单模型..."
+              placeholder="搜索 Key 名称、前缀 sk-... 或白名单模型..."
               className="h-9 pl-8 text-xs"
             />
           </div>
@@ -598,7 +598,7 @@ export function ApiKeysPage() {
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {keys.length === 0
-                ? "点击右上方「创建 API Key」，即可生成 nx-live- 前缀网关调用密钥。"
+                ? "点击右上方「创建 API Key」，即可生成 sk- 前缀网关调用密钥。"
                 : "尝试清空搜索关键词或切换状态/权限筛选。"}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">

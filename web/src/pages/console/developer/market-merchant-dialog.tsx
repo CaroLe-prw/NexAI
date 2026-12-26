@@ -123,7 +123,7 @@ function MarketMerchantDialogBody({
   const snippet =
     snippetMode === "curl"
       ? `curl ${GATEWAY_BASE_URL}/chat/completions \\
-  -H "Authorization: Bearer nx-live-YOUR_API_KEY" \\
+  -H "Authorization: Bearer sk-YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${prefixedTarget}",
@@ -133,7 +133,7 @@ function MarketMerchantDialogBody({
 
 client = OpenAI(
     base_url="${GATEWAY_BASE_URL}",
-    api_key="nx-live-YOUR_API_KEY",
+    api_key="sk-YOUR_API_KEY",
 )
 
 resp = client.chat.completions.create(

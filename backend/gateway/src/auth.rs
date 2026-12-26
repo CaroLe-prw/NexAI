@@ -11,7 +11,7 @@ use crate::{
     routing::RoutingPolicy,
 };
 
-const KEY_SCHEME: &str = "nx-live-";
+const KEY_SCHEMES: [&str; 2] = ["sk-", "nx-live-"];
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct AuthedKey {
@@ -68,7 +68,7 @@ pub async fn authenticate(
     let raw = extract_key(headers, query_key).ok_or_else(|| {
         unauthorized("缺少 API Key，请通过 Authorization: Bearer 或 x-api-key 传入")
     })?;
-    if !raw.starts_with(KEY_SCHEME) {
+    if !has_known_scheme(&raw) {
         return Err(unauthorized("API Key 无效"));
     }
     let hash = Sha256::digest(raw.as_bytes()).to_vec();
@@ -158,6 +158,10 @@ fn extract_key(headers: &HeaderMap, query_key: Option<&str>) -> Option<String> {
     .map(str::to_owned)
 }
 
+fn has_known_scheme(key: &str) -> bool {
+    KEY_SCHEMES.iter().any(|scheme| key.starts_with(scheme))
+}
+
 fn unauthorized(message: impl Into<String>) -> GatewayError {
     GatewayError::new(StatusCode::UNAUTHORIZED, "invalid_api_key", message)
 }
@@ -169,6 +173,13 @@ pub fn forbidden(code: &'static str, message: impl Into<String>) -> GatewayError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn current_and_legacy_schemes_are_accepted() {
+        assert!(has_known_scheme("sk-abc"));
+        assert!(has_known_scheme("nx-live-abc"));
+        assert!(!has_known_scheme("abc"));
+    }
 
     #[test]
     fn key_is_read_from_every_supported_place() {
