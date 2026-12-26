@@ -37,6 +37,7 @@ export type ApiKeyRecord = {
   id: string
   name: string
   key_prefix: string
+  can_reveal: boolean
   monthly_limit_micros: number | null
   monthly_spent_micros: number
   monthly_requests: number

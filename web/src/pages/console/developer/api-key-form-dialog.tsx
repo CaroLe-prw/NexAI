@@ -564,12 +564,11 @@ function ApiKeyFormBody({
 
     const parsedMaxAcceptable = parseOptionalNumber(maxAcceptableMult)
     const parsedFallbackMin = autoFallback ? parseOptionalNumber(fallbackMinMult) : null
-    if (
-      routingMode === "merchants" &&
+    const fallbackMinConflict =
       parsedMaxAcceptable !== null &&
       parsedFallbackMin !== null &&
       parsedFallbackMin > parsedMaxAcceptable
-    ) {
+    if (routingMode === "merchants" && fallbackMinConflict) {
       setError("自动兜底的最低倍率不能高于最高可接受倍率。")
       return
     }
@@ -600,7 +599,7 @@ function ApiKeyFormBody({
             dispatch_strategy: dispatchStrategy,
             max_acceptable_multiplier: parsedMaxAcceptable,
             auto_fallback: autoFallback,
-            fallback_min_multiplier: parsedFallbackMin,
+            fallback_min_multiplier: fallbackMinConflict ? null : parsedFallbackMin,
           },
         },
         expires_at_ms: expiresAtMs,
@@ -1277,6 +1276,20 @@ function ApiKeyFormBody({
                   </p>
                 </div>
               </div>
+
+              <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border bg-background/80 px-3 py-2 text-xs">
+                <Switch
+                  checked={autoFallback}
+                  onCheckedChange={setAutoFallback}
+                  aria-label="开启自动兜底"
+                />
+                <span>
+                  <span className="font-medium text-foreground">自动兜底</span>
+                  <span className="ml-2 text-[12px] text-muted-foreground">
+                    符合条件的商户都用不了时，放宽缓存命中率、成功率和首字耗时要求，倍率范围仍然生效
+                  </span>
+                </span>
+              </label>
             </div>
           )}
 

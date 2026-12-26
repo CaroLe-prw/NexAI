@@ -46,7 +46,9 @@ import {
   formatUsdFromMicros,
 } from "@/lib/format"
 import { listMerchants } from "@/lib/merchants"
+import { listAdminChannels } from "@/lib/supervision"
 import {
+  configuredProtocols,
   formatMicroUsdSmart,
   formatTimestampSeconds,
   protocolLabel,
@@ -60,6 +62,7 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { AdminLogDetailDialog } from "./logs-detail-dialog"
+
 const EXPORT_PAGE_SIZE = 100
 const EXPORT_MAX_ROWS = 5000
 
@@ -80,6 +83,7 @@ export function AdminLogsPage() {
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [merchantOptions, setMerchantOptions] = useState<[string, string][]>([])
   const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [protocolOptions, setProtocolOptions] = useState<UsageProtocol[]>([])
   const [summary, setSummary] = useState<AdminUsageSummary | null>(null)
   const [exporting, setExporting] = useState(false)
   const [refreshToken, setRefreshToken] = useState(0)
@@ -126,14 +130,19 @@ export function AdminLogsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([listMerchants(controller.signal), listBaseModels(controller.signal)])
-      .then(([merchants, models]) => {
+    Promise.all([
+      listMerchants(controller.signal),
+      listBaseModels(controller.signal),
+      listAdminChannels(controller.signal),
+    ])
+      .then(([merchants, models, channels]) => {
         setMerchantOptions(
           (merchants?.items ?? [])
             .filter((m) => m.status === "approved" || m.status === "suspended")
             .map((m) => [m.id, m.slug ? `${m.name} (${m.slug})` : m.name]),
         )
         setModelOptions((models?.items ?? []).map((m) => m.id).sort())
+        setProtocolOptions(configuredProtocols((channels?.items ?? []).map((c) => c.protocol)))
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
@@ -551,30 +560,25 @@ export function AdminLogsPage() {
               </SelectContent>
             </Select>
 
-            <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
-              {(
-                [
-                  ["all", "全部协议"],
-                  ["anthropic", "Anthropic"],
-                  ["openai", "OpenAI"],
-                  ["gemini", "Gemini"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setProtocolFilter(key)}
-                  className={cn(
-                    "cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-medium transition-colors",
-                    protocolFilter === key
-                      ? "bg-card text-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {protocolOptions.length > 0 && (
+              <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+                {(["all", ...protocolOptions] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setProtocolFilter(key)}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-medium transition-colors",
+                      protocolFilter === key
+                        ? "bg-card text-foreground shadow-2xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {key === "all" ? "全部协议" : protocolLabel(key)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 text-[12px] text-muted-foreground">

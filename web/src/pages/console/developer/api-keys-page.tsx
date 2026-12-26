@@ -35,6 +35,7 @@ import {
   deleteApiKey,
   listApiKeys,
   listModelOptions,
+  revealApiKey,
   revokeApiKey,
   setApiKeyStatus,
   updateApiKey,
@@ -113,7 +114,8 @@ export function ApiKeysPage() {
   const [guideProtocol, setGuideProtocol] = useState<SnippetProtocol>("curl")
   const [copiedBaseUrl, setCopiedBaseUrl] = useState(false)
   const [copiedGuideSnippet, setCopiedGuideSnippet] = useState(false)
-  const [copiedPrefixId, setCopiedPrefixId] = useState<string | null>(null)
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null)
+  const [copyingKeyId, setCopyingKeyId] = useState<string | null>(null)
 
   const [formOpen, setFormOpen] = useState(() => hasAutoOpenParams)
   const [initialDialogMode, setInitialDialogMode] = useState<KeyRoutingMode>(() =>
@@ -309,6 +311,30 @@ export function ApiKeysPage() {
     }
   }
 
+  async function handleCopyKey(key: ApiKeyRecord) {
+    setCopyingKeyId(key.id)
+    const pending = revealApiKey(key.id)
+    try {
+      if (typeof ClipboardItem === "undefined") {
+        await navigator.clipboard.writeText(await pending)
+      } else {
+        const blob = pending.then((text) => new Blob([text], { type: "text/plain" }))
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
+      }
+      setCopiedKeyId(key.id)
+      window.setTimeout(() => setCopiedKeyId((prev) => (prev === key.id ? null : prev)), 1600)
+      toast.success(`「${key.name}」的完整密钥已复制`)
+    } catch {
+      const reason = await pending.then(
+        () => "浏览器拒绝写入剪贴板，请检查权限后重试",
+        (error: unknown) => errorMessage(error),
+      )
+      toast.error(reason, "复制失败")
+    } finally {
+      setCopyingKeyId(null)
+    }
+  }
+
   function handleReload() {
     setLoading(true)
     setLoadError(null)
@@ -330,7 +356,7 @@ export function ApiKeysPage() {
               </Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整明文仅在创建时展示一次。
+              创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整密钥加密保存，可随时复制。
             </p>
           </div>
 
@@ -643,31 +669,36 @@ export function ApiKeysPage() {
                         <Tooltip>
                           <TooltipTrigger
                             render={
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void handleCopyText(
-                                    item.key_prefix,
-                                    () => {
-                                      setCopiedPrefixId(item.id)
-                                      window.setTimeout(() => setCopiedPrefixId(null), 1600)
-                                    },
-                                    `已复制密钥前缀 ${item.key_prefix}`,
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[12px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
-                              >
-                                <span>{item.key_prefix}••••</span>
-                                {copiedPrefixId === item.id ? (
-                                  <CheckIcon className="size-3 text-success" />
-                                ) : (
-                                  <CopyIcon className="size-3" />
-                                )}
-                              </button>
+                              item.can_reveal ? (
+                                <button
+                                  type="button"
+                                  aria-label={`复制「${item.name}」的完整密钥`}
+                                  disabled={copyingKeyId === item.id}
+                                  onClick={() => void handleCopyKey(item)}
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[12px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+                                >
+                                  <span>{item.key_prefix}••••</span>
+                                  {copyingKeyId === item.id ? (
+                                    <Loader2Icon className="size-3 animate-spin" />
+                                  ) : copiedKeyId === item.id ? (
+                                    <CheckIcon className="size-3 text-success" />
+                                  ) : (
+                                    <CopyIcon className="size-3" />
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[12px] text-muted-foreground">
+                                  {item.key_prefix}••••
+                                </span>
+                              )
                             }
                           />
                           <TooltipContent>
-                            点击复制前缀（完整明文仅创建时展示一次）
+                            {item.can_reveal
+                              ? "点击复制完整密钥"
+                              : item.status === "revoked"
+                                ? "密钥已吊销，无法复制"
+                                : "该密钥创建时未保存完整内容，无法复制，请新建密钥替换"}
                           </TooltipContent>
                         </Tooltip>
 
@@ -816,6 +847,7 @@ export function ApiKeysPage() {
                             {item.routing.smart.min_multiplier ?? 0}x~
                             {item.routing.smart.max_multiplier ?? "不限"}x · 成功率≥
                             {item.routing.smart.min_success_rate_pct ?? 0}%
+                            {item.routing.merchants.auto_fallback ? " · 开启兜底" : ""}
                           </div>
                         </div>
                       ) : (
@@ -998,7 +1030,7 @@ export function ApiKeysPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
           <span>
-            完整密钥仅在创建时显示一次，平台只保存哈希；本月花费与请求数来自网关调用日志。
+            完整密钥加密保存，点击密钥即可复制，请勿泄露给他人；本月花费与请求数来自网关调用日志。
           </span>
           <Button size="xs" variant="ghost" onClick={handleReload} disabled={loading}>
             <RefreshCwIcon className={cn(loading && "animate-spin")} />
@@ -1018,7 +1050,7 @@ export function ApiKeysPage() {
           onSubmit={handleSaveForm}
         />
 
-        {/* 一次性明文展示弹窗 */}
+        {/* 创建成功后的明文展示弹窗 */}
         {revealedSecret && (
           <ApiKeySecretDialog
             key={revealedSecret.plaintext}

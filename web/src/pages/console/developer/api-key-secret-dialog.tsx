@@ -1,7 +1,6 @@
 import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon, TerminalIcon } from "lucide-react"
 import { useState } from "react"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
@@ -64,9 +63,6 @@ export function ApiKeySecretDialog({
               <KeyRoundIcon className="size-4" />
             </span>
             <DialogTitle>API Key 已创建</DialogTitle>
-            <Badge variant="success" className="text-[12px]">
-              仅展示一次
-            </Badge>
           </div>
           <DialogDescription>
             密钥名称：<span className="font-medium text-foreground">{keyName}</span>
@@ -76,7 +72,7 @@ export function ApiKeySecretDialog({
         <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed">
           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="text-foreground">
-            请立即复制并妥善保存此密钥。出于安全考虑，系统数据库仅保存 SHA-256 哈希，关闭窗口后将无法再次查看完整明文。
+            持有此密钥的人可以直接消费你的余额，请妥善保管。密钥已加密保存，之后可在密钥列表中随时复制，吊销后不可再复制。
           </div>
         </div>
 
@@ -146,7 +142,7 @@ export function ApiKeySecretDialog({
         </div>
 
         <div className="flex justify-end pt-1">
-          <Button onClick={() => onOpenChange(false)}>我已保存密钥，完成</Button>
+          <Button onClick={() => onOpenChange(false)}>完成</Button>
         </div>
       </DialogContent>
     </Dialog>

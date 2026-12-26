@@ -34,6 +34,7 @@ type ApiKeyView = {
   id: string
   name: string
   key_prefix: string
+  can_reveal?: boolean
   monthly_limit_micros: number | null
   monthly_spent_micros: number
   monthly_requests: number
@@ -125,6 +126,7 @@ function toRecord(view: ApiKeyView): ApiKeyRecord {
     id: view.id,
     name: view.name,
     key_prefix: view.key_prefix,
+    can_reveal: view.can_reveal ?? false,
     monthly_limit_micros: view.monthly_limit_micros ?? null,
     monthly_spent_micros: view.monthly_spent_micros ?? 0,
     monthly_requests: view.monthly_requests ?? 0,
@@ -189,6 +191,11 @@ export async function setApiKeyStatus(
 
 export async function revokeApiKey(id: string): Promise<ApiKeyRecord> {
   return toRecord(await request<ApiKeyView>(keyPath(id, "revoke"), { method: "POST" }))
+}
+
+export async function revealApiKey(id: string): Promise<string> {
+  const res = await request<{ plaintext: string }>(keyPath(id, "reveal"), { method: "POST" })
+  return res.plaintext
 }
 
 export function deleteApiKey(id: string) {

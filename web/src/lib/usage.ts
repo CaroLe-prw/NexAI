@@ -117,6 +117,17 @@ export async function getUsageSummary(
   return { ...EMPTY_SUMMARY, ...data }
 }
 
+const PROTOCOLS: UsageProtocol[] = ["anthropic", "openai", "gemini"]
+
+export function configuredProtocols(values: string[]): UsageProtocol[] {
+  return PROTOCOLS.filter((protocol) => values.includes(protocol))
+}
+
+export async function listUsageProtocols(signal?: AbortSignal): Promise<UsageProtocol[]> {
+  const data = await request<{ items?: string[] } | null>("/api/usage/protocols", { signal })
+  return configuredProtocols(data?.items ?? [])
+}
+
 export const PROTOCOL_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
   openai: "OpenAI",
