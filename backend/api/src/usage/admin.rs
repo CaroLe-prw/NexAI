@@ -19,7 +19,8 @@ macro_rules! admin_usage_from {
             "JOIN users usr ON usr.id = u.user_id",
             "($1::text IS NULL OR lower(usr.email) = lower($1))
              AND ($8::uuid IS NULL OR u.merchant_id = $8)",
-            "OR usr.email ILIKE $7 ESCAPE '\\'"
+            "OR usr.email ILIKE $7 ESCAPE '\\' OR k.name ILIKE $7 ESCAPE '\\'
+             OR host(u.client_ip) ILIKE $7 ESCAPE '\\'"
         )
     };
 }

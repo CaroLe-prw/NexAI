@@ -1,0 +1,757 @@
+import {
+  ActivityIcon,
+  AlertTriangleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ClockIcon,
+  CoinsIcon,
+  CopyIcon,
+  DownloadIcon,
+  EyeIcon,
+  Loader2Icon,
+  PercentIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  StoreIcon,
+} from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+
+import { ProviderIcon } from "@/components/brand/provider-icon"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  getMerchantUsageSummary,
+  listMerchantUsageLogs,
+  type SplitUsageLog,
+  type MerchantUsageQuery,
+  type MerchantUsageStatus,
+  type MerchantUsageSummary,
+} from "@/lib/merchant-usage"
+import { errorMessage } from "@/lib/api"
+import { listChannels } from "@/lib/channels"
+import { csvCell } from "@/lib/csv"
+import {
+  formatDurationMs,
+  formatMultiplierFromBps,
+  formatTokens,
+  formatUsdFromMicros,
+} from "@/lib/format"
+import {
+  formatMicroUsdSmart,
+  formatTimestampSeconds,
+  protocolLabel,
+  statusBadgeVariant,
+  totalInputTokens,
+  type UsageRange,
+} from "@/lib/usage"
+import { isAbortError, useDebounced, usePagedList } from "@/lib/use-paged-list"
+import { cn } from "@/lib/utils"
+import { useToast } from "@/providers/toast-context"
+
+import { AdminLogDetailDialog } from "@/pages/console/admin/logs-detail-dialog"
+
+const EXPORT_PAGE_SIZE = 100
+const EXPORT_MAX_ROWS = 5000
+
+export function MerchantUsagePage() {
+  const { toast } = useToast()
+
+  const [search, setSearch] = useState("")
+  const [timeRange, setTimeRange] = useState<UsageRange>("all")
+  const [channelFilter, setChannelFilter] = useState("all")
+  const [modelFilter, setModelFilter] = useState("all")
+  const [statusGroup, setStatusGroup] = useState<MerchantUsageStatus>("all")
+  const debouncedSearch = useDebounced(search, 300)
+
+  const [detailLog, setDetailLog] = useState<SplitUsageLog | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [channelOptions, setChannelOptions] = useState<[string, string][]>([])
+  const [modelOptions, setModelOptions] = useState<string[]>([])
+  const [summary, setSummary] = useState<MerchantUsageSummary | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [refreshToken, setRefreshToken] = useState(0)
+
+  const query = useMemo<MerchantUsageQuery>(
+    () => ({
+      range: timeRange,
+      status: statusGroup,
+      channel_id: channelFilter,
+      model: modelFilter,
+      q: debouncedSearch,
+    }),
+    [
+      timeRange,
+      statusGroup,
+      channelFilter,
+      modelFilter,
+      debouncedSearch,
+    ],
+  )
+
+  const loadLogs = useCallback(
+    (cursor: string | null, signal?: AbortSignal) =>
+      listMerchantUsageLogs({ ...query, cursor }, signal),
+    [query],
+  )
+  const logs = usePagedList(loadLogs, true, "调用记录加载失败")
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getMerchantUsageSummary(query, controller.signal)
+      .then(setSummary)
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        setSummary(null)
+        toast.error(errorMessage(error), "统计数据加载失败")
+      })
+    return () => controller.abort()
+  }, [query, refreshToken, toast])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listChannels(controller.signal)
+      .then((data) => {
+        const channels = data ?? []
+        setChannelOptions(channels.map((c) => [c.id, c.name]))
+        const models = channels.flatMap((c) => (c.models ?? []).map((l) => l.base_model_id))
+        setModelOptions([...new Set(models)].sort())
+      })
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        toast.error(errorMessage(error), "筛选项加载失败")
+      })
+    return () => controller.abort()
+  }, [toast])
+
+  const gmvMicros = summary?.cost_micros ?? 0
+  const merchantMicros = summary?.merchant_earning_micros ?? 0
+  const platformFeeMicros = summary?.platform_fee_micros ?? 0
+  const metrics = {
+    total: summary?.total ?? 0,
+    errorCount: summary?.error_count ?? 0,
+    successRate: summary && summary.total > 0 ? (summary.ok_count / summary.total) * 100 : null,
+    gmvMicros,
+    merchantMicros,
+    platformFeeMicros,
+    merchantSharePct: gmvMicros > 0 ? (merchantMicros / gmvMicros) * 100 : null,
+    effectiveFeePct: gmvMicros > 0 ? (platformFeeMicros / gmvMicros) * 100 : null,
+    avgTtftMs: summary?.avg_ttft_ms ?? null,
+    avgLatencyMs: summary?.avg_latency_ms ?? null,
+  }
+
+  async function handleCopyReqId(requestId: string) {
+    try {
+      await navigator.clipboard.writeText(requestId)
+      setCopiedId(requestId)
+      toast.success(`已复制 ${requestId}`)
+      window.setTimeout(() => setCopiedId((prev) => (prev === requestId ? null : prev)), 1500)
+    } catch {
+      toast.error("复制失败，请手动选中复制")
+    }
+  }
+
+  async function fetchAllForExport(): Promise<SplitUsageLog[]> {
+    const rows: SplitUsageLog[] = []
+    let cursor: string | null = null
+    do {
+      const page = await listMerchantUsageLogs({ ...query, cursor, limit: EXPORT_PAGE_SIZE })
+      rows.push(...page.items)
+      cursor = page.next_cursor
+    } while (cursor && rows.length < EXPORT_MAX_ROWS)
+    return rows.slice(0, EXPORT_MAX_ROWS)
+  }
+
+  async function handleExportCsv() {
+    if (exporting) return
+    if (logs.total === 0) {
+      toast.error("当前筛选条件下没有可导出的日志")
+      return
+    }
+    setExporting(true)
+    let exportRows: SplitUsageLog[]
+    try {
+      exportRows = await fetchAllForExport()
+    } catch (error) {
+      toast.error(errorMessage(error), "导出失败")
+      return
+    } finally {
+      setExporting(false)
+    }
+    const headers = [
+      "request_id",
+      "created_at",
+      "channel",
+      "base_model_id",
+      "protocol",
+      "stream",
+      "prompt_tokens",
+      "cache_read_tokens",
+      "cache_write_5m_tokens",
+      "cache_write_1h_tokens",
+      "completion_tokens",
+      "multiplier",
+      "cost_micros",
+      "merchant_earning_micros",
+      "platform_fee_micros",
+      "status_code",
+      "ttft_ms",
+      "latency_ms",
+      "error_message",
+    ]
+    const rows = exportRows.map((l) =>
+      [
+        l.request_id,
+        formatTimestampSeconds(l.created_at_ms),
+        l.channel_name,
+        l.base_model_id,
+        l.protocol,
+        l.stream,
+        l.prompt_tokens,
+        l.cache_read_tokens,
+        l.cache_write_5m_tokens,
+        l.cache_write_1h_tokens,
+        l.completion_tokens,
+        formatMultiplierFromBps(l.multiplier_bps),
+        l.cost_micros,
+        l.merchant_earning_micros,
+        l.platform_fee_micros,
+        l.status_code,
+        l.ttft_ms,
+        l.latency_ms,
+        l.error_message,
+      ]
+        .map(csvCell)
+        .join(","),
+    )
+    const csv = `\uFEFF${headers.join(",")}\n${rows.join("\n")}`
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `nexai-merchant-usage-${exportRows.length}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    toast.success(
+      logs.total > exportRows.length
+        ? `已导出最近 ${exportRows.length} 条（共 ${logs.total} 条，单次最多导出 ${EXPORT_MAX_ROWS} 条）`
+        : `已导出 ${exportRows.length} 条调用记录 CSV`,
+    )
+  }
+
+  function handleClearFilters() {
+    setSearch("")
+    setTimeRange("all")
+    setChannelFilter("all")
+    setModelFilter("all")
+    setStatusGroup("all")
+  }
+
+  async function handleLoadMore() {
+    try {
+      await logs.loadMore()
+    } catch (error) {
+      toast.error(errorMessage(error), "加载更多失败")
+    }
+  }
+
+  function handleRefresh() {
+    logs.reload()
+    setRefreshToken((n) => n + 1)
+  }
+
+  const hasFilters =
+    search.trim() !== "" ||
+    timeRange !== "all" ||
+    channelFilter !== "all" ||
+    modelFilter !== "all" ||
+    statusGroup !== "all"
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">调用记录</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            查看由你的渠道承接的每次调用，核对 Token 消耗、用户实付与净收益；不包含调用用户的信息
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={exporting}
+            onClick={() => void handleExportCsv()}
+          >
+            {exporting ? <Loader2Icon className="animate-spin" /> : <DownloadIcon />}
+            导出 CSV
+          </Button>
+          <Button size="sm" variant="outline" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            刷新
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>用户实付</span>
+            <CoinsIcon className="size-4 text-primary" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold text-foreground">
+            {formatUsdFromMicros(metrics.gmvMicros, metrics.gmvMicros < 10_000 ? 4 : 2)}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
+            <span>共 {metrics.total} 条请求</span>
+            <span className="font-mono text-foreground">
+              成功率 {metrics.successRate !== null ? `${metrics.successRate.toFixed(1)}%` : "—"}
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>我的净收益</span>
+            <StoreIcon className="size-4 text-success" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold text-success">
+            {formatUsdFromMicros(metrics.merchantMicros, metrics.merchantMicros < 10_000 ? 4 : 2)}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
+            <span>占实付比例</span>
+            <span className="font-mono text-success">
+              {metrics.merchantSharePct !== null ? `${metrics.merchantSharePct.toFixed(2)}%` : "—"}
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>平台抽成</span>
+            <PercentIcon className="size-4 text-primary" />
+          </div>
+          <div className="mt-2 font-mono text-2xl font-bold text-primary">
+            {formatUsdFromMicros(
+              metrics.platformFeeMicros,
+              metrics.platformFeeMicros < 10_000 ? 4 : 2,
+            )}
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[12px]">
+            <span className="font-mono text-muted-foreground">
+              综合抽成 {metrics.effectiveFeePct !== null ? `${metrics.effectiveFeePct.toFixed(2)}%` : "—"}
+            </span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>平均延迟与异常</span>
+            <ClockIcon className="size-4 text-primary" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-bold text-foreground">
+              {formatDurationMs(metrics.avgTtftMs)}
+            </span>
+            <span className="text-xs text-muted-foreground">TTFT</span>
+          </div>
+          <div className="mt-2 flex items-center justify-between text-[12px]">
+            <span className="font-mono text-muted-foreground">
+              总耗时 {formatDurationMs(metrics.avgLatencyMs)}
+            </span>
+            {metrics.errorCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => setStatusGroup(statusGroup === "error" ? "all" : "error")}
+                className="inline-flex cursor-pointer items-center gap-1 font-medium text-destructive hover:underline"
+              >
+                <AlertTriangleIcon className="size-3" />
+                {metrics.errorCount} 条异常
+              </button>
+            ) : (
+              <span className="text-success">全部正常</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-2xl border bg-card p-3.5 shadow-2xs">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1 lg:max-w-md">
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="按 request_id、模型或错误信息检索..."
+              className="h-9 pl-8 font-mono text-xs"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+              {(
+                [
+                  ["24h", "24 小时"],
+                  ["7d", "近 7 天"],
+                  ["30d", "近 30 天"],
+                  ["all", "全部"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTimeRange(key)}
+                  className={cn(
+                    "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                    timeRange === key
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+              {(
+                [
+                  ["all", "全部状态"],
+                  ["2xx", "2xx"],
+                  ["4xx", "4xx"],
+                  ["5xx", "5xx"],
+                  ["error", "全部异常"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusGroup(key)}
+                  className={cn(
+                    "cursor-pointer rounded-lg px-2.5 py-1 font-mono text-xs font-medium transition-colors",
+                    statusGroup === key
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={channelFilter}
+              onValueChange={(next) => {
+                if (next) setChannelFilter(next)
+              }}
+            >
+              <SelectTrigger
+                aria-label="按渠道筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) =>
+                    val === "all" || !val
+                      ? "全部渠道"
+                      : (channelOptions.find(([id]) => id === val)?.[1] ?? val)
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部渠道</SelectItem>
+                {channelOptions.map(([id, label]) => (
+                  <SelectItem key={id} value={id}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={modelFilter}
+              onValueChange={(next) => {
+                if (next) setModelFilter(next)
+              }}
+            >
+              <SelectTrigger
+                aria-label="按标准模型筛选"
+                className="h-8 w-auto min-w-32 rounded-lg px-2.5 font-mono text-xs"
+              >
+                <SelectValue>
+                  {(val: string | null) => (val === "all" || !val ? "全部模型" : val)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">全部模型</SelectItem>
+                {modelOptions.map((id) => (
+                  <SelectItem key={id} value={id} className="font-mono">
+                    {id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+          </div>
+
+          <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            <span>命中 {logs.total} 条</span>
+            {hasFilters && (
+              <Button size="xs" variant="ghost" onClick={handleClearFilters}>
+                清空筛选
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {logs.error && logs.items.length > 0 && !logs.loading && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
+          <span>{logs.error}，下方仍是上一次的查询结果</span>
+          <Button size="xs" variant="outline" onClick={handleRefresh}>
+            重试
+          </Button>
+        </div>
+      )}
+      {logs.loading && logs.items.length === 0 ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          正在加载调用记录...
+        </div>
+      ) : logs.error && logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-destructive/30 bg-card p-10 text-center">
+          <div className="text-sm font-semibold text-destructive">{logs.error}</div>
+          <Button size="xs" variant="outline" className="mt-3" onClick={handleRefresh}>
+            <RefreshCwIcon />
+            重试
+          </Button>
+        </div>
+      ) : logs.items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
+          <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
+          <div className="mt-3 text-sm font-semibold">
+            {hasFilters ? "没有匹配当前筛选条件的调用记录" : "暂无调用记录"}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {hasFilters
+              ? "可调整渠道、模型、时间或状态筛选条件重新检索。"
+              : "有用户调用你的渠道后，每次请求的 Token 消耗与收益会显示在这里。"}
+          </p>
+          {hasFilters && (
+            <Button className="mt-4" size="sm" variant="outline" onClick={handleClearFilters}>
+              清空筛选条件
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+            logs.loading && "opacity-60",
+          )}
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3 font-medium">request_id / 时间</th>
+                  <th className="px-4 py-3 font-medium">渠道 / 倍率</th>
+                  <th className="px-4 py-3 font-medium">模型与协议</th>
+                  <th className="px-4 py-3 font-medium">五类 Token</th>
+                  <th className="px-4 py-3 text-right font-medium">用户实付 / 我的净收益</th>
+                  <th className="px-4 py-3 font-medium">状态与延迟</th>
+                  <th className="px-4 py-3 text-right font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {logs.items.map((l) => {
+                  const isError = l.status_code >= 400
+                  const cacheWrite = l.cache_write_5m_tokens + l.cache_write_1h_tokens
+
+                  return (
+                    <tr
+                      key={l.id}
+                      className={cn(
+                        "transition-colors hover:bg-muted/25",
+                        isError && "bg-destructive/[0.025]",
+                      )}
+                    >
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setDetailLog(l)}
+                            className="cursor-pointer font-mono font-semibold text-foreground hover:text-primary hover:underline"
+                          >
+                            {l.request_id}
+                          </button>
+                          <button
+                            type="button"
+                            title="复制 request_id"
+                            onClick={() => void handleCopyReqId(l.request_id)}
+                            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            {copiedId === l.request_id ? (
+                              <CheckIcon className="size-3 text-success" />
+                            ) : (
+                              <CopyIcon className="size-3" />
+                            )}
+                          </button>
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                          {formatTimestampSeconds(l.created_at_ms)}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <div className="text-xs font-medium text-foreground">
+                          {l.channel_name ?? "报价已删除"}
+                        </div>
+                        <span className="mt-1 inline-block rounded border bg-background px-1 py-0.2 font-mono text-[11px] text-foreground">
+                          {formatMultiplierFromBps(l.multiplier_bps)}
+                        </span>
+                      </td>
+
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <ProviderIcon provider={l.vendor ?? ""} className="size-3.5 shrink-0" />
+                          <span className="font-mono font-semibold text-foreground">
+                            {l.base_model_id}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                          <span className="rounded border bg-background px-1.5 py-0.2 text-muted-foreground">
+                            {protocolLabel(l.protocol)}
+                          </span>
+                          <span className="rounded border bg-background px-1.5 py-0.2 font-mono text-muted-foreground">
+                            {l.stream ? "SSE" : "Sync"}
+                          </span>
+                          {l.long_context && (
+                            <span className="rounded bg-warning/15 px-1.5 py-0.2 font-medium text-warning">
+                              长上下文
+                            </span>
+                          )}
+                          {l.time_price_name && (
+                            <span className="rounded bg-success/12 px-1.5 py-0.2 font-medium text-success">
+                              分时
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                        {isError && totalInputTokens(l) === 0 ? (
+                          <span className="text-[12px] text-muted-foreground">无 Token 消耗</span>
+                        ) : (
+                          <div className="space-y-1 font-mono text-[12px]">
+                            <div>
+                              入 {formatTokens(l.prompt_tokens)} / 出{" "}
+                              {formatTokens(l.completion_tokens)}
+                            </div>
+                            <div className="flex flex-wrap gap-1 text-[11px]">
+                              {l.cache_read_tokens > 0 && (
+                                <span className="rounded bg-success/12 px-1.5 py-0.2 text-success">
+                                  读 {formatTokens(l.cache_read_tokens)}
+                                </span>
+                              )}
+                              {cacheWrite > 0 && (
+                                <span className="rounded bg-muted px-1.5 py-0.2 text-muted-foreground">
+                                  写 {formatTokens(cacheWrite)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3.5 text-right align-top whitespace-nowrap">
+                        <div className="font-mono text-sm font-semibold text-foreground">
+                          {formatMicroUsdSmart(l.cost_micros)}
+                        </div>
+                        {!isError && (
+                          <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[11px]">
+                            <span className="text-success">
+                              净收益 {formatMicroUsdSmart(l.merchant_earning_micros)}
+                            </span>
+                            <span className="text-muted-foreground">+</span>
+                            <span className="text-primary">
+                              平台 {formatMicroUsdSmart(l.platform_fee_micros)}
+                            </span>
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="max-w-[220px] px-4 py-3.5 align-top">
+                        <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
+                          <Badge variant={statusBadgeVariant(l.status_code)} className="font-mono">
+                            {l.status_code}
+                          </Badge>
+                          <span className="font-mono text-[12px] text-foreground">
+                            TTFT {formatDurationMs(l.ttft_ms)}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            总 {formatDurationMs(l.latency_ms)}
+                          </span>
+                        </div>
+                        {l.error_message && (
+                          <p
+                            title={l.error_message}
+                            className="mt-1 truncate text-[12px] text-destructive"
+                          >
+                            {l.error_message}
+                          </p>
+                        )}
+                      </td>
+
+                      <td className="px-4 py-3.5 text-right align-top whitespace-nowrap">
+                        <Button size="xs" variant="outline" onClick={() => setDetailLog(l)}>
+                          <EyeIcon />
+                          详情
+                        </Button>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
+            <span>
+              已显示 {logs.items.length} / {logs.total} 条
+            </span>
+            {logs.hasMore && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={logs.moreLoading || logs.loading}
+                onClick={() => void handleLoadMore()}
+              >
+                {logs.moreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
+                加载更多
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <AdminLogDetailDialog
+        log={detailLog}
+        open={detailLog !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailLog(null)
+        }}
+      />
+    </div>
+  )
+}

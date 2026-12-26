@@ -109,6 +109,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/merchant/withdrawals",
             get(finance::merchant::list_withdrawals).post(finance::merchant::create_withdrawal),
         )
+        .route("/api/merchant/usage/logs", get(usage::merchant::list_logs))
+        .route("/api/merchant/usage/summary", get(usage::merchant::summary))
         .route("/api/usage/logs", get(usage::list_logs))
         .route("/api/usage/summary", get(usage::summary))
         .route("/api/usage/protocols", get(usage::protocols))

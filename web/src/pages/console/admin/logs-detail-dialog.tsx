@@ -16,13 +16,13 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
-import type { AdminUsageLog } from "@/lib/admin-usage"
 import {
   formatDurationMs,
   formatMultiplierFromBps,
   formatTokens,
   formatUnitPrice,
 } from "@/lib/format"
+import type { SplitUsageLog } from "@/lib/merchant-usage"
 import {
   estimateOutputTps,
   formatMicroUsdSmart,
@@ -40,7 +40,7 @@ export function AdminLogDetailDialog({
   open,
   onOpenChange,
 }: {
-  log: AdminUsageLog | null
+  log: SplitUsageLog | null
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
@@ -57,6 +57,8 @@ export function AdminLogDetailDialog({
     log.cost_micros > 0 ? (log.merchant_earning_micros / log.cost_micros) * 100 : 0
   const platformSharePct =
     log.cost_micros > 0 ? (log.platform_fee_micros / log.cost_micros) * 100 : 0
+
+  const platformShareText = log.cost_micros > 0 ? `${platformSharePct.toFixed(2)}%` : "—"
 
   async function handleCopyReqId(requestId: string) {
     try {
@@ -115,48 +117,59 @@ export function AdminLogDetailDialog({
         {/* 内容滚动区 */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
           {/* 链路参与方 */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="rounded-xl border bg-background px-3 py-2.5">
-              <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
-                <UserIcon className="size-3" />
-                <span>调用开发者</span>
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-2.5",
+              log.user_email ? "sm:grid-cols-3" : "sm:grid-cols-2",
+            )}
+          >
+            {log.user_email && (
+              <div className="rounded-xl border bg-background px-3 py-2.5">
+                <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
+                  <UserIcon className="size-3" />
+                  <span>调用开发者</span>
+                </div>
+                <div className="mt-1 truncate font-mono text-xs font-semibold text-foreground">
+                  {log.user_email}
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                  {log.api_key_prefix ? `Key ${log.api_key_prefix}••••` : "密钥已删除"}
+                </div>
               </div>
-              <div className="mt-1 truncate font-mono text-xs font-semibold text-foreground">
-                {log.user_email}
-              </div>
-              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                {log.api_key_prefix ? `Key ${log.api_key_prefix}••••` : "密钥已删除"}
-              </div>
-            </div>
+            )}
 
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <NetworkIcon className="size-3" />
-                <span>承接商户与报价</span>
+                <span>{log.user_email ? "承接商户与报价" : "承接渠道"}</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
-                {log.merchant_name ?? "—"}
+                {log.user_email ? (log.merchant_name ?? "—") : (log.channel_name ?? "报价已删除")}
                 {log.merchant_slug ? ` (${log.merchant_slug})` : ""}
               </div>
               <div
                 title={log.listing_id ? `报价 ID ${log.listing_id}` : undefined}
                 className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground"
               >
-                {log.channel_name ?? "报价已删除"}
+                {log.user_email
+                  ? (log.channel_name ?? "报价已删除")
+                  : `倍率 ${formatMultiplierFromBps(log.multiplier_bps)}`}
               </div>
             </div>
 
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ActivityIcon className="size-3" />
-                <span>客户端 IP</span>
+                <span>{log.user_email ? "客户端 IP" : "平台实际抽成"}</span>
               </div>
               <div className="mt-1 font-mono text-xs font-semibold text-foreground">
-                {log.client_ip ?? "—"}
+                {log.user_email ? (log.client_ip ?? "—") : platformShareText}
               </div>
-              <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                实际抽成 {log.cost_micros > 0 ? `${platformSharePct.toFixed(2)}%` : "—"}
-              </div>
+              {log.user_email && (
+                <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                  实际抽成 {platformShareText}
+                </div>
+              )}
             </div>
           </div>
 

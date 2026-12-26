@@ -17,7 +17,11 @@ const PROTOCOLS: [&str; 3] = ["anthropic", "openai", "gemini"];
 
 macro_rules! usage_from {
     () => {
-        usage_from!("", "u.user_id = $1", "")
+        usage_from!(
+            "",
+            "u.user_id = $1",
+            "OR k.name ILIKE $7 ESCAPE '\\' OR host(u.client_ip) ILIKE $7 ESCAPE '\\'"
+        )
     };
     ($join:literal, $scope:literal, $search:literal) => {
         concat!(
@@ -43,10 +47,8 @@ macro_rules! usage_from {
            AND ($7::text IS NULL
                 OR u.request_id ILIKE $7 ESCAPE '\\'
                 OR u.base_model_id ILIKE $7 ESCAPE '\\'
-                OR k.name ILIKE $7 ESCAPE '\\'
                 OR m.name ILIKE $7 ESCAPE '\\'
                 OR m.slug ILIKE $7 ESCAPE '\\'
-                OR host(u.client_ip) ILIKE $7 ESCAPE '\\'
                 OR u.error_message ILIKE $7 ESCAPE '\\' ",
             $search,
             ") "
@@ -113,6 +115,7 @@ macro_rules! summary_columns {
 }
 
 pub mod admin;
+pub mod merchant;
 
 #[derive(Deserialize)]
 pub struct UsageParams {

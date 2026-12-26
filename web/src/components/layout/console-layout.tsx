@@ -51,6 +51,7 @@ const DEVELOPER_ITEMS: NavItem[] = [
 
 const MERCHANT_ITEMS: NavItem[] = [
   { to: "/console/merchant/channels", label: "渠道与报价", icon: NetworkIcon },
+  { to: "/console/merchant/usage", label: "调用记录", icon: ActivityIcon },
   { to: "/console/merchant/settlements", label: "收益与提现", icon: BanknoteIcon },
 ]
 

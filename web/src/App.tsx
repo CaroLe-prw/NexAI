@@ -59,6 +59,9 @@ const MerchantSettlementsPage = lazy(() =>
     default: m.MerchantSettlementsPage,
   })),
 )
+const MerchantUsagePage = lazy(() =>
+  import("@/pages/console/merchant/usage-page").then((m) => ({ default: m.MerchantUsagePage })),
+)
 const ApiKeysPage = lazy(() =>
   import("@/pages/console/developer/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
 )
@@ -149,6 +152,7 @@ function App() {
                     path="merchant/listings"
                     element={<Navigate to="/console/merchant/channels" replace />}
                   />
+                  <Route path="merchant/usage" element={<MerchantUsagePage />} />
                   <Route path="merchant/settlements" element={<MerchantSettlementsPage />} />
                 </Route>
               </Route>
