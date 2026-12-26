@@ -25,7 +25,7 @@ struct ListedModel {
 
 pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, GatewayError> {
     sqlx::query_as(
-        "SELECT b.id, b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
+        "SELECT b.id, b.context_length, b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
             b.cache_write_5m_price_micros, b.cache_write_1h_price_micros, b.long_context_enabled,
             b.long_context_threshold, b.long_context_input_multiplier_bps,
             b.long_context_output_multiplier_bps, tp.id AS time_price_id,

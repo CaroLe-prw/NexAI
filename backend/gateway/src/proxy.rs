@@ -23,6 +23,7 @@ use crate::{
     billing::{ModelPricing, TokenUsage, bill},
     catalog,
     error::{GatewayError, set_request_id},
+    hold::{self, HoldRequest},
     ip,
     routing::{Candidate, Route, Selection, select},
     session,
@@ -258,9 +259,55 @@ async fn run(
     auth::touch_last_used(&state.db, call.key.id).await;
     let routes = match plan(&state, &call, candidates).await {
         Ok(routes) => routes,
-        Err(error) => return fail(&state, &call, None, error, None, reply).await,
+        Err(error) => {
+            fail(&state, &call, None, error, None, reply).await;
+            return;
+        }
     };
+    if let Err(error) = hold_funds(&state, &call, &routes).await {
+        let _ = reply.send(error.into_response(call.protocol, &call.request_id));
+        return;
+    }
+    if forward(&state, &mut call, routes, reply).await {
+        hold::release(
+            &state.redis,
+            &call.request_id,
+            call.key.user_id,
+            call.key.id,
+        )
+        .await;
+    }
+}
 
+async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(), GatewayError> {
+    let multiplier = routes
+        .iter()
+        .map(|route| route.candidate.multiplier_bps)
+        .max()
+        .unwrap_or(UNROUTED_MULTIPLIER_BPS);
+    let config = &state.config;
+    let request = HoldRequest {
+        request_id: &call.request_id,
+        user_id: call.key.user_id,
+        key_id: call.key.id,
+        estimate_micros: hold::estimate_micros(
+            &call.pricing,
+            multiplier,
+            call.protocol,
+            &call.body,
+            config.default_output_tokens,
+        ),
+        lifetime: config.first_byte_timeout + config.request_timeout,
+    };
+    hold::place(&state.db, &state.redis, &request).await
+}
+
+async fn forward(
+    state: &AppState,
+    call: &mut Call,
+    routes: Vec<Route>,
+    reply: oneshot::Sender<Response>,
+) -> bool {
     let mut attempts = 0;
     let mut rate_limited = false;
     let mut last: Option<(Failure, Candidate)> = None;
@@ -274,7 +321,7 @@ async fn run(
                 StatusCode::from_u16(CLIENT_CLOSED_REQUEST).unwrap_or(StatusCode::BAD_REQUEST);
             let error = GatewayError::new(status, "client_closed", "客户端已断开连接");
             let candidate = last.map(|(_, candidate)| candidate);
-            return fail(&state, &call, candidate.as_ref(), error, None, reply).await;
+            return fail(state, call, candidate.as_ref(), error, None, reply).await;
         }
         let candidate = route.candidate;
         if !traffic::acquire_rpm(&state.redis, &candidate, now_ms() / 60_000).await {
@@ -283,7 +330,7 @@ async fn run(
         }
         attempts += 1;
         let attempt_started = Instant::now();
-        match attempt(&state, &mut call, &candidate).await {
+        match attempt(state, call, &candidate).await {
             Ok(outcome) => {
                 if route.primary && outcome.succeeded() {
                     traffic::remember_session(
@@ -294,15 +341,8 @@ async fn run(
                     )
                     .await;
                 }
-                return deliver::deliver(
-                    &state,
-                    &call,
-                    &candidate,
-                    outcome,
-                    attempt_started,
-                    reply,
-                )
-                .await;
+                return deliver::deliver(state, call, &candidate, outcome, attempt_started, reply)
+                    .await;
             }
             Err(failure) => {
                 tracing::warn!(
@@ -322,14 +362,14 @@ async fn run(
         Some((failure, candidate)) => {
             let error = failure.to_error();
             fail(
-                &state,
-                &call,
+                state,
+                call,
                 Some(&candidate),
                 error,
                 Some(failure.detail),
                 reply,
             )
-            .await;
+            .await
         }
         None => {
             debug_assert!(rate_limited);
@@ -338,7 +378,7 @@ async fn run(
                 "rate_limited",
                 "可用线路均已达到每分钟请求上限，请稍后重试",
             );
-            fail(&state, &call, None, error, None, reply).await;
+            fail(state, call, None, error, None, reply).await
         }
     }
 }
@@ -401,7 +441,7 @@ async fn fail(
     error: GatewayError,
     detail: Option<String>,
     reply: oneshot::Sender<Response>,
-) {
+) -> bool {
     let status = error.status;
     let message = detail.unwrap_or_else(|| error.message.clone());
     let _ = reply.send(error.into_response(call.protocol, &call.request_id));
@@ -412,7 +452,7 @@ async fn fail(
         ttft_ms: None,
         latency_ms: elapsed_ms(call.started),
     };
-    record(state, call, candidate, outcome).await;
+    record(state, call, candidate, outcome).await
 }
 
 pub struct Outcome {
@@ -428,7 +468,7 @@ pub async fn record(
     call: &Call,
     candidate: Option<&Candidate>,
     outcome: Outcome,
-) {
+) -> bool {
     let (multiplier, fee) = candidate.map_or((UNROUTED_MULTIPLIER_BPS, 0), |c| {
         (c.multiplier_bps, c.fee_bps)
     });
@@ -442,7 +482,7 @@ pub async fn record(
             error = Some("上游用量数值异常，本次未计费".into());
             match bill(&call.pricing, multiplier, fee, &usage) {
                 Some(bill) => bill,
-                None => return,
+                None => return true,
             }
         }
     };
@@ -471,7 +511,7 @@ pub async fn record(
         received_at_ms: call.received_at_ms,
         queued_at_ms: 0,
     };
-    settle::finalize(state, record).await;
+    settle::finalize(state, record).await
 }
 
 pub fn elapsed_ms(started: Instant) -> i32 {

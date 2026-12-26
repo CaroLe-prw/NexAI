@@ -3,6 +3,7 @@ mod billing;
 mod catalog;
 mod config;
 mod error;
+mod hold;
 mod ip;
 mod proxy;
 mod routing;

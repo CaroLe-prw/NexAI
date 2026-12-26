@@ -39,7 +39,7 @@ pub async fn deliver(
     reply: Reply,
     started: Instant,
     sender: oneshot::Sender<Response>,
-) {
+) -> bool {
     let outcome = match reply {
         Reply::Full { body, json } => full(call, body, &json, started, sender),
         Reply::Rejected {
@@ -63,7 +63,7 @@ pub async fn deliver(
         }
         Reply::Stream(stream) => pump(state, call, *stream, started, sender).await,
     };
-    record(state, call, Some(candidate), outcome).await;
+    record(state, call, Some(candidate), outcome).await
 }
 
 fn full(

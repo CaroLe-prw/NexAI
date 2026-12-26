@@ -25,6 +25,7 @@ impl TokenUsage {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct ModelPricing {
     pub id: String,
+    pub context_length: Option<i32>,
     pub input_price_micros: i64,
     pub output_price_micros: i64,
     pub cache_read_price_micros: Option<i64>,
@@ -135,6 +136,7 @@ mod tests {
     fn pricing() -> ModelPricing {
         ModelPricing {
             id: "m".into(),
+            context_length: None,
             input_price_micros: 3_000_000,
             output_price_micros: 15_000_000,
             cache_read_price_micros: Some(300_000),

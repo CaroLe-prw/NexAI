@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     billing::{Bill, TokenUsage},
+    hold,
     state::AppState,
 };
 
@@ -37,7 +38,7 @@ pub struct UsageRecord {
     pub queued_at_ms: i64,
 }
 
-pub async fn finalize(state: &AppState, mut record: UsageRecord) {
+pub async fn finalize(state: &AppState, mut record: UsageRecord) -> bool {
     record.queued_at_ms = now_ms();
     let billable = record.bill.cost_micros > 0;
     if billable && let Err(error) = enqueue(&state.redis, &record).await {
@@ -49,7 +50,7 @@ pub async fn finalize(state: &AppState, mut record: UsageRecord) {
                 if billable {
                     dequeue(&state.redis, &record.request_id).await;
                 }
-                return;
+                return true;
             }
             Err(error) => {
                 tracing::error!(%error, attempt, request_id = record.request_id, "settle failed");
@@ -57,6 +58,7 @@ pub async fn finalize(state: &AppState, mut record: UsageRecord) {
             }
         }
     }
+    !billable
 }
 
 pub async fn recover_loop(state: AppState) {
@@ -90,6 +92,7 @@ async fn recover(state: &AppState) -> Result<(), InfraError> {
             Ok(inserted) => {
                 tracing::info!(request_id, inserted, "pending settlement recovered");
                 dequeue(&state.redis, &request_id).await;
+                hold::release(&state.redis, &request_id, record.user_id, record.api_key_id).await;
             }
             Err(error) => tracing::error!(%error, request_id, "pending settlement still failing"),
         }
