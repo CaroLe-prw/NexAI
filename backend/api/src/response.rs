@@ -103,6 +103,7 @@ pub enum ApiError {
     ApiKeyRevoked,
     ApiKeyNotRevoked,
     ApiKeyLimitReached,
+    ApiKeySecretUnavailable,
     ApiKeyChannelUnavailable,
     PaymentMethodExists,
     PaymentMethodNotFound,
@@ -205,6 +206,7 @@ impl ApiError {
             Self::ApiKeyNotRevoked => 39004,
             Self::ApiKeyLimitReached => 39005,
             Self::ApiKeyChannelUnavailable => 39006,
+            Self::ApiKeySecretUnavailable => 39007,
             Self::PaymentMethodExists => 41001,
             Self::PaymentMethodNotFound => 41002,
             Self::PaymentMethodInvalid => 41003,
@@ -311,6 +313,7 @@ impl ApiError {
             | Self::ApiKeyRevoked
             | Self::ApiKeyNotRevoked
             | Self::ApiKeyLimitReached
+            | Self::ApiKeySecretUnavailable
             | Self::PaymentMethodExists
             | Self::PaymentMethodInUse
             | Self::WithdrawalMethodExists
@@ -365,6 +368,7 @@ impl ApiError {
             }
             Self::ApiKeyRevoked => "该 API 密钥已吊销，无法再修改或启用",
             Self::ApiKeyNotRevoked => "只能删除已吊销的 API 密钥，请先吊销",
+            Self::ApiKeySecretUnavailable => "该密钥创建时未保存完整内容，无法复制，请新建密钥替换",
             Self::ApiKeyLimitReached => "API 密钥数量已达上限，请先删除不再使用的密钥",
             Self::ApiKeyChannelUnavailable => "绑定的线路不存在或已不可用，请重新选择",
             Self::PaymentMethodExists => "该充值方式编码已存在，请更换",

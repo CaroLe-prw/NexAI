@@ -98,6 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/keys/{id}/status", patch(api_keys::set_status))
         .route("/api/keys/{id}/revoke", post(api_keys::revoke))
+        .route("/api/keys/{id}/reveal", post(api_keys::reveal))
         .route("/api/payment-methods", get(payment_methods::list_options))
         .route(
             "/api/withdrawal-methods",
@@ -110,6 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/usage/logs", get(usage::list_logs))
         .route("/api/usage/summary", get(usage::summary))
+        .route("/api/usage/protocols", get(usage::protocols))
         .route("/api/wallet", get(wallet::get_wallet))
         .route("/api/wallet/ledger", get(wallet::ledger))
         .route(

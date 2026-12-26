@@ -43,6 +43,7 @@ macro_rules! select_keys {
              )
              SELECT k.id, k.name, k.key_prefix, k.monthly_limit_micros, k.allowed_models,
                     k.ip_whitelist, k.ip_blacklist, k.allow_balance_query, k.status,
+                    k.key_ciphertext IS NOT NULL AS can_reveal,
                     COALESCE(u.spent, 0)::bigint AS monthly_spent_micros,
                     COALESCE(u.requests, 0)::bigint AS monthly_requests,
                     (EXTRACT(EPOCH FROM k.last_used_at) * 1000)::bigint AS last_used_at_ms,
@@ -82,6 +83,7 @@ struct KeyRow {
     ip_blacklist: Vec<String>,
     allow_balance_query: bool,
     status: String,
+    can_reveal: bool,
     monthly_spent_micros: i64,
     monthly_requests: i64,
     last_used_at_ms: Option<i64>,
@@ -161,6 +163,7 @@ pub struct ApiKeyView {
     ip_blacklist: Vec<String>,
     allow_balance_query: bool,
     status: String,
+    can_reveal: bool,
     routing: Routing,
     last_used_at_ms: Option<i64>,
     expires_at_ms: Option<i64>,
@@ -176,6 +179,11 @@ pub struct ApiKeyList {
 #[derive(Serialize)]
 pub struct CreatedApiKey {
     key: ApiKeyView,
+    plaintext: String,
+}
+
+#[derive(Serialize)]
+pub struct RevealedApiKey {
     plaintext: String,
 }
 
@@ -271,6 +279,10 @@ pub async fn create(
     let plaintext = generate_key();
     let prefix: String = plaintext.chars().take(KEY_PREFIX_LEN).collect();
     let digest = hash_key(&plaintext);
+    let sealed = state
+        .cipher
+        .encrypt(plaintext.as_bytes())
+        .map_err(internal("encrypt api key"))?;
 
     let mut tx = state
         .db
@@ -290,9 +302,11 @@ pub async fn create(
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO api_keys
             (user_id, name, key_prefix, key_hash, monthly_limit_micros, allowed_models,
-             ip_whitelist, ip_blacklist, allow_balance_query, expires_at)
+             ip_whitelist, ip_blacklist, allow_balance_query, expires_at,
+             key_ciphertext, key_nonce)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                 CASE WHEN $10::bigint IS NULL THEN NULL ELSE to_timestamp($10::bigint / 1000.0) END)
+                 CASE WHEN $10::bigint IS NULL THEN NULL ELSE to_timestamp($10::bigint / 1000.0) END,
+                 $11, $12)
          RETURNING id",
     )
     .bind(current.user_id)
@@ -305,6 +319,8 @@ pub async fn create(
     .bind(&fields.ip_blacklist)
     .bind(fields.allow_balance_query)
     .bind(fields.expires_at_ms)
+    .bind(&sealed.ciphertext)
+    .bind(&sealed.nonce)
     .fetch_one(&mut *tx)
     .await
     .map_err(internal("insert api key"))?;
@@ -410,7 +426,7 @@ pub async fn revoke(
 ) -> Result<ApiResponse<ApiKeyView>, ApiError> {
     let id = parse_id(&id)?;
     let updated: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE api_keys SET status = 'revoked'
+        "UPDATE api_keys SET status = 'revoked', key_ciphertext = NULL, key_nonce = NULL
          WHERE id = $1 AND user_id = $2 AND status <> 'revoked'
          RETURNING id",
     )
@@ -425,6 +441,43 @@ pub async fn revoke(
     Ok(ApiResponse::ok(
         fetch_view(&state, current.user_id, id).await?,
     ))
+}
+
+pub async fn reveal(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<ApiResponse<RevealedApiKey>, ApiError> {
+    type SecretRow = (String, Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>);
+    let id = parse_id(&id)?;
+    let row: Option<SecretRow> = sqlx::query_as(
+        "SELECT status, key_hash, key_ciphertext, key_nonce
+         FROM api_keys WHERE id = $1 AND user_id = $2",
+    )
+    .bind(id)
+    .bind(current.user_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("load api key secret"))?;
+    let (status, digest, ciphertext, nonce) = row.ok_or(ApiError::ApiKeyNotFound)?;
+    if status == "revoked" {
+        return Err(ApiError::ApiKeyRevoked);
+    }
+    let (ciphertext, nonce) = ciphertext
+        .zip(nonce)
+        .ok_or(ApiError::ApiKeySecretUnavailable)?;
+    let plaintext = state
+        .cipher
+        .decrypt(&ciphertext, &nonce)
+        .map_err(internal("decrypt api key"))?;
+    let plaintext = String::from_utf8(plaintext).map_err(internal("decode api key"))?;
+    if hash_key(&plaintext) != digest {
+        return Err(internal("verify api key")(
+            "decrypted key does not match hash",
+        ));
+    }
+    tracing::info!(api_key_id = %id, user_id = %current.user_id, "api key revealed");
+    Ok(ApiResponse::ok(RevealedApiKey { plaintext }))
 }
 
 pub async fn delete(
@@ -638,6 +691,7 @@ fn to_view(row: KeyRow, bindings: Vec<Binding>) -> ApiKeyView {
         ip_blacklist: row.ip_blacklist,
         allow_balance_query: row.allow_balance_query,
         status: row.status,
+        can_reveal: row.can_reveal,
         routing: Routing {
             mode: row.mode,
             smart: SmartRouting {

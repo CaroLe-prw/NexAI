@@ -197,6 +197,23 @@ pub struct UsageSummary {
     avg_latency_ms: Option<i64>,
 }
 
+#[derive(Serialize)]
+pub struct ProtocolList {
+    items: Vec<String>,
+}
+
+pub async fn protocols(
+    State(state): State<AppState>,
+    _current: CurrentUser,
+) -> Result<ApiResponse<ProtocolList>, ApiError> {
+    let items: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT protocol FROM channels ORDER BY protocol")
+            .fetch_all(&state.db)
+            .await
+            .map_err(internal("list usage protocols"))?;
+    Ok(ApiResponse::ok(ProtocolList { items }))
+}
+
 pub async fn list_logs(
     State(state): State<AppState>,
     current: CurrentUser,
