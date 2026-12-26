@@ -1,18 +1,9 @@
-import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon, TerminalIcon } from "lucide-react"
+import { AlertTriangleIcon, CheckIcon, CopyIcon, KeyRoundIcon } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
-import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
-
-import { buildIntegrationSnippet, type SnippetProtocol } from "./api-keys-shared"
-
-const PROTOCOL_LANG: Record<SnippetProtocol, string> = {
-  curl: "bash",
-  openai: "python",
-  anthropic: "shell",
-}
 
 export function ApiKeySecretDialog({
   open,
@@ -27,8 +18,6 @@ export function ApiKeySecretDialog({
 }) {
   const { toast } = useToast()
   const [copiedKey, setCopiedKey] = useState(false)
-  const [copiedSnippet, setCopiedSnippet] = useState(false)
-  const [protocol, setProtocol] = useState<SnippetProtocol>("curl")
 
   async function handleCopyKey() {
     try {
@@ -38,19 +27,6 @@ export function ApiKeySecretDialog({
       window.setTimeout(() => setCopiedKey(false), 2000)
     } catch {
       toast.error("复制失败，请手动选中密钥文本复制")
-    }
-  }
-
-  const snippet = buildIntegrationSnippet(protocol, plaintextKey)
-
-  async function handleCopySnippet() {
-    try {
-      await navigator.clipboard.writeText(snippet)
-      setCopiedSnippet(true)
-      toast.success("接入代码片段已复制")
-      window.setTimeout(() => setCopiedSnippet(false), 2000)
-    } catch {
-      toast.error("复制失败，请手动复制代码片段")
     }
   }
 
@@ -85,59 +61,6 @@ export function ApiKeySecretDialog({
               {copiedKey ? <CheckIcon /> : <CopyIcon />}
               {copiedKey ? "已复制" : "复制密钥"}
             </Button>
-          </div>
-        </div>
-
-        <div className="space-y-2 rounded-xl border bg-background p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <TerminalIcon className="size-3.5 text-primary" />
-              <span>立即验证调用</span>
-            </div>
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ["curl", "cURL"],
-                  ["openai", "OpenAI Python"],
-                  ["anthropic", "Claude Code"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setProtocol(key)}
-                  className={cn(
-                    "cursor-pointer rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
-                    protocol === key
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "bg-card text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="overflow-hidden rounded-lg border bg-muted/35">
-            <div className="flex items-center justify-between border-b bg-muted/45 px-3 py-1.5">
-              <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-                {PROTOCOL_LANG[protocol]}
-              </span>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                className="bg-card"
-                onClick={() => void handleCopySnippet()}
-              >
-                {copiedSnippet ? <CheckIcon /> : <CopyIcon />}
-                {copiedSnippet ? "已复制" : "复制"}
-              </Button>
-            </div>
-            <pre className="p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all text-foreground">
-              <code>{snippet}</code>
-            </pre>
           </div>
         </div>
 

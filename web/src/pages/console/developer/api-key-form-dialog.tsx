@@ -58,6 +58,7 @@ import {
   merchantMultiplierRange,
   type MarketMerchant,
   type MarketSlotState,
+  MARKET_HEALTH_META,
 } from "@/lib/market"
 
 type LimitMode = "unlimited" | "limited"
@@ -382,6 +383,9 @@ function ApiKeyFormBody({
         })),
     [boundMerchantsList, merchantById],
   )
+
+  const maxAcceptable = parseOptionalNumber(maxAcceptableMult)
+  const maxAcceptableBps = maxAcceptable === null ? null : Math.round(maxAcceptable * 10_000)
 
   const allSelectableModels = useMemo(() => {
     const known = new Map<string, SelectableModelOption>()
@@ -964,11 +968,20 @@ function ApiKeyFormBody({
                 ) : (
                   <div className="space-y-1.5">
                     {boundMerchants.map(({ merchant: m, weight }, idx) => {
-                      const { minBps } = merchantMultiplierRange(m)
+                      const { minBps, maxBps } = merchantMultiplierRange(m)
+                      const healthMeta = MARKET_HEALTH_META[m.health]
+                      const overCapCount =
+                        maxAcceptableBps === null
+                          ? 0
+                          : m.listings.filter((l) => l.multiplier_bps > maxAcceptableBps).length
+                      const allOverCap = overCapCount > 0 && overCapCount === m.listings.length
                       return (
                         <div
                           key={m.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs"
+                          className={cn(
+                            "flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs",
+                            allOverCap && "border-warning/50 bg-warning/5",
+                          )}
                         >
                           <div className="flex min-w-0 flex-1 items-center gap-2.5">
                             <span className="w-4 shrink-0 text-center font-mono text-[12px] font-bold text-muted-foreground">
@@ -990,12 +1003,26 @@ function ApiKeyFormBody({
                                 {m.slug}
                               </code>
                             )}
-                            <span className="font-mono text-[12px] text-foreground">
-                              {formatMultiplierFromBps(minBps)}
-                            </span>
-                            <span className="hidden items-center gap-1 text-[11px] text-success sm:inline-flex">
-                              <span className="size-1.5 rounded-full bg-success" />
-                              正常 {m.probe_passed}/{m.probe_total}
+                            {m.listings.length > 0 && (
+                              <span
+                                className={cn(
+                                  "shrink-0 font-mono text-[12px]",
+                                  allOverCap ? "text-warning" : "text-foreground",
+                                )}
+                              >
+                                {formatMultiplierFromBps(minBps)}
+                                {maxBps > minBps ? `~${formatMultiplierFromBps(maxBps)}` : ""}
+                              </span>
+                            )}
+                            <span
+                              title={`近期探测成功 ${m.probe_passed} 次，共 ${m.probe_total} 次`}
+                              className={cn(
+                                "hidden shrink-0 items-center gap-1 text-[11px] sm:inline-flex",
+                                healthMeta.textClass,
+                              )}
+                            >
+                              <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
+                              {healthMeta.label} {m.probe_passed}/{m.probe_total}
                             </span>
                             <div className="hidden items-center gap-0.5 md:flex">
                               {m.timeline.slice(-12).map((slot, i) => (
@@ -1050,6 +1077,14 @@ function ApiKeyFormBody({
                               <XIcon className="size-3.5" />
                             </button>
                           </div>
+
+                          {overCapCount > 0 && (
+                            <p className="w-full pl-6.5 text-[12px] text-warning">
+                              {allOverCap
+                                ? "倍率高于最高可接受倍率，网关不会使用该线路，请调高上限或移除"
+                                : `有 ${overCapCount} 个模型的倍率高于最高可接受倍率，调用这些模型时不会使用该线路`}
+                            </p>
+                          )}
                         </div>
                       )
                     })}

@@ -4,6 +4,20 @@ import type { TagCategory } from "./model-tags"
 
 export type MarketWindow = "2h" | "6h" | "12h" | "24h" | "7d"
 export type MarketHealth = "healthy" | "fluctuating" | "degraded" | "unknown"
+export const MARKET_HEALTH_META: Record<
+  MarketHealth,
+  { label: string; dotClass: string; textClass: string }
+> = {
+  healthy: { label: "正常", dotClass: "bg-success", textClass: "text-success" },
+  fluctuating: { label: "偶发波动", dotClass: "bg-warning", textClass: "text-warning" },
+  degraded: { label: "需要关注", dotClass: "bg-destructive", textClass: "text-destructive" },
+  unknown: {
+    label: "暂无数据",
+    dotClass: "bg-muted-foreground/40",
+    textClass: "text-muted-foreground",
+  },
+}
+
 export type MarketSlotState = "ok" | "warn" | "err" | "none"
 
 export type MarketTimelineSlot = {

@@ -42,6 +42,7 @@ import {
   type MarketTimelineSlot,
   type MarketView,
   type MarketWindow,
+  MARKET_HEALTH_META,
 } from "@/lib/market"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -60,16 +61,6 @@ const SORT_LABELS: Record<SortMode, string> = {
   ttft: "最低首字延迟",
   cache: "最高缓存命中",
   tps: "最高输出速度",
-}
-
-const HEALTH_META: Record<
-  MarketHealth,
-  { label: string; dotClass: string; textClass: string }
-> = {
-  healthy: { label: "正常", dotClass: "bg-success", textClass: "text-success" },
-  fluctuating: { label: "偶发波动", dotClass: "bg-warning", textClass: "text-warning" },
-  degraded: { label: "需要关注", dotClass: "bg-destructive", textClass: "text-destructive" },
-  unknown: { label: "暂无数据", dotClass: "bg-muted-foreground/40", textClass: "text-muted-foreground" },
 }
 
 const HEALTH_SCORE: Record<MarketHealth, number> = {
@@ -762,7 +753,7 @@ function MerchantGridCard({
   onToggleFavorite: () => void
   onOpenDetail: () => void
 }) {
-  const healthMeta = HEALTH_META[merchant.health]
+  const healthMeta = MARKET_HEALTH_META[merchant.health]
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const placeholder = merchantPlaceholderRating()
@@ -1030,7 +1021,7 @@ function MerchantTableView({
           </thead>
           <tbody className="divide-y">
             {merchants.map((merchant) => {
-              const healthMeta = HEALTH_META[merchant.health]
+              const healthMeta = MARKET_HEALTH_META[merchant.health]
               const isFavorite = favoriteSet.has(merchant.id)
               const { avgBps } = merchantMultiplierRange(merchant)
               const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
