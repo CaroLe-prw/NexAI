@@ -30,6 +30,7 @@ enum FailureKind {
 #[derive(Debug)]
 pub struct Failure {
     kind: FailureKind,
+    pub unsupported: bool,
     pub detail: String,
 }
 
@@ -37,6 +38,7 @@ impl Failure {
     fn new(kind: FailureKind, detail: impl Into<String>) -> Self {
         Self {
             kind,
+            unsupported: false,
             detail: detail.into(),
         }
     }
@@ -116,12 +118,16 @@ pub async fn attempt(
         .ok()
         .and_then(|plain| String::from_utf8(plain).ok())
         .ok_or_else(|| Failure::upstream("渠道密钥解密失败"))?;
-    let url = upstream::endpoint(
-        call.protocol,
-        &candidate.base_url,
-        &candidate.upstream_model,
-        call.stream,
-    )
+    let url = if call.responses {
+        upstream::responses_endpoint(&candidate.base_url)
+    } else {
+        upstream::endpoint(
+            call.protocol,
+            &candidate.base_url,
+            &candidate.upstream_model,
+            call.stream,
+        )
+    }
     .ok_or_else(|| Failure::upstream("渠道接口地址无效"))?;
     let client = state.clients.get(&url).await.map_err(Failure::upstream)?;
     if call.protocol != Protocol::Gemini {
@@ -169,10 +175,13 @@ pub async fn attempt(
         )
         .await
         .unwrap_or_default();
-        return classify(status, content_type, body);
+        return classify(status, content_type, body).map_err(|failure| Failure {
+            unsupported: call.responses && matches!(status.as_u16(), 404 | 405),
+            ..failure
+        });
     }
     if call.stream && content_type.starts_with("text/event-stream") {
-        open_stream(response, call.protocol, deadline).await
+        open_stream(response, call.protocol, call.responses, deadline).await
     } else {
         read_full(response, deadline).await
     }
@@ -188,7 +197,7 @@ fn classify(status: StatusCode, content_type: String, body: Vec<u8>) -> Result<R
     match code {
         429 => Err(Failure::new(FailureKind::RateLimited, detail)),
         408 => Err(Failure::new(FailureKind::Timeout, detail)),
-        402 | 404 => Err(Failure::upstream(detail)),
+        402 | 404 | 405 => Err(Failure::upstream(detail)),
         400..=499 => Ok(Reply::Rejected {
             status,
             content_type,
@@ -217,6 +226,7 @@ async fn read_full(mut response: Response, deadline: Instant) -> Result<Reply, F
 async fn open_stream(
     mut response: Response,
     protocol: Protocol,
+    responses: bool,
     deadline: Instant,
 ) -> Result<Reply, Failure> {
     let mut decoder = SseDecoder::with_limit(MAX_EVENT_BYTES);
@@ -238,7 +248,7 @@ async fn open_stream(
     if events.is_empty() {
         return Err(Failure::upstream("上游流式响应为空"));
     }
-    let mut tracker = UsageTracker::new(protocol);
+    let mut tracker = UsageTracker::new(protocol, responses);
     let mut has_output = false;
     for event in &events {
         has_output |= tracker.apply_event(event);
@@ -293,7 +303,7 @@ mod tests {
                 body.as_bytes().to_vec(),
             )
         };
-        for code in [301, 401, 402, 403, 404, 408, 429, 500, 503, 529] {
+        for code in [301, 401, 402, 403, 404, 405, 408, 429, 500, 503, 529] {
             assert!(run(code, "").is_err(), "{code}");
         }
         assert!(run(400, "{\"reason\":\"API_KEY_INVALID\"}").is_err());

@@ -72,6 +72,10 @@ pub fn endpoint(protocol: Protocol, base_url: &str, model: &str, stream: bool) -
     }
 }
 
+pub fn responses_endpoint(base_url: &str) -> Option<Url> {
+    Url::parse(&format!("{}/responses", base_url.trim_end_matches('/'))).ok()
+}
+
 pub async fn read_limited(response: &mut Response, limit: usize) -> Vec<u8> {
     let mut body = Vec::new();
     while body.len() < limit {
@@ -194,6 +198,10 @@ mod tests {
         assert_eq!(
             url(Protocol::OpenAi, "https://a.example.com/v1/", "m", true),
             "https://a.example.com/v1/chat/completions"
+        );
+        assert_eq!(
+            responses_endpoint("https://a.example.com/v1/").map(String::from),
+            Some("https://a.example.com/v1/responses".into())
         );
         assert_eq!(
             url(Protocol::Anthropic, "https://a.example.com/v1", "m", false),

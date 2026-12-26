@@ -5,7 +5,12 @@ use common::upstream::Protocol;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-const SESSION_HEADERS: [&str; 3] = ["x-session-id", "session_id", "x-claude-code-session-id"];
+const SESSION_HEADERS: [&str; 4] = [
+    "x-session-id",
+    "session_id",
+    "session-id",
+    "x-claude-code-session-id",
+];
 
 pub fn fingerprint(
     protocol: Protocol,
@@ -31,7 +36,16 @@ pub fn fingerprint(
             feed(part.to_string().as_bytes());
         }
     }
-    hasher.finalize().iter().fold(String::new(), |mut hex, b| {
+    hex(&hasher.finalize())
+}
+
+pub fn response_key(response_id: &str) -> String {
+    let hash = Sha256::digest(response_id.as_bytes());
+    format!("response:{}", hex(&hash))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut hex, b| {
         let _ = write!(hex, "{b:02x}");
         hex
     })
@@ -56,7 +70,10 @@ fn explicit_session(protocol: Protocol, headers: &HeaderMap, body: &Value) -> Op
 
 fn opening(protocol: Protocol, body: &Value) -> Vec<&Value> {
     let (system, messages) = match protocol {
-        Protocol::OpenAi => (None, body.get("messages")),
+        Protocol::OpenAi => (
+            body.get("instructions"),
+            body.get("messages").or_else(|| body.get("input")),
+        ),
         Protocol::Anthropic => (body.get("system"), body.get("messages")),
         Protocol::Gemini => (
             body.get("systemInstruction")
@@ -65,6 +82,7 @@ fn opening(protocol: Protocol, body: &Value) -> Vec<&Value> {
         ),
     };
     let mut parts: Vec<&Value> = system.into_iter().collect();
+    parts.extend(messages.filter(|value| value.is_string()));
     for message in messages.and_then(Value::as_array).into_iter().flatten() {
         parts.push(message);
         let role = message.get("role").and_then(Value::as_str);
@@ -97,6 +115,17 @@ mod tests {
         assert_eq!(print(&none, &first), print(&none, &later));
         assert_ne!(print(&none, &first), print(&none, &other));
         assert_eq!(print(&none, &first).len(), 64);
+    }
+
+    #[test]
+    fn responses_input_defines_the_session() {
+        let none = HeaderMap::new();
+        let text = |input: &str| print(&none, &json!({"instructions":"s","input":input}));
+        assert_eq!(text("a"), text("a"));
+        assert_ne!(text("a"), text("b"));
+        let first = json!({"input":[{"role":"user","content":"a"}]});
+        let later = json!({"input":[{"role":"user","content":"a"},{"role":"user","content":"b"}]});
+        assert_eq!(print(&none, &first), print(&none, &later));
     }
 
     #[test]

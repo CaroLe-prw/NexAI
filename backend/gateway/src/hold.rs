@@ -134,7 +134,9 @@ fn output_tokens(
     };
     let (limit, choices) = match protocol {
         Protocol::OpenAi => (
-            positive("/max_completion_tokens").or_else(|| positive("/max_tokens")),
+            positive("/max_completion_tokens")
+                .or_else(|| positive("/max_tokens"))
+                .or_else(|| positive("/max_output_tokens")),
             positive("/n"),
         ),
         Protocol::Anthropic => (positive("/max_tokens"), None),

@@ -35,6 +35,7 @@
 | 协议 | `prompt_tokens` | `cache_read_tokens` | `cache_write_5m_tokens` | `cache_write_1h_tokens` |
 |---|---|---|---|---|
 | OpenAI | `usage.prompt_tokens - usage.prompt_tokens_details.cached_tokens` | `usage.prompt_tokens_details.cached_tokens` | 0 | 0 |
+| OpenAI Responses | `usage.input_tokens - usage.input_tokens_details.cached_tokens` | `usage.input_tokens_details.cached_tokens` | 0 | 0 |
 | Gemini | `usageMetadata.promptTokenCount - usageMetadata.cachedContentTokenCount` | `usageMetadata.cachedContentTokenCount` | 0 | 0 |
 | Anthropic | `usage.input_tokens` | `usage.cache_read_input_tokens` | 见下 | 见下 |
 
@@ -43,7 +44,7 @@ Anthropic 缓存写入：
 - 存在 `usage.cache_creation` 时：5 分钟取 `ephemeral_5m_input_tokens`，1 小时取 `ephemeral_1h_input_tokens`，**不再**使用 `cache_creation_input_tokens`（它是两者之和，重复使用会重复计费）。
 - 只有 `usage.cache_creation_input_tokens` 时：全部记入 `cache_write_5m_tokens`，`cache_write_1h_tokens` 记 0。
 
-输出 `completion_tokens`：OpenAI 取 `usage.completion_tokens`；Anthropic 取 `usage.output_tokens`；Gemini 取 `candidatesTokenCount + thoughtsTokenCount`（思考内容按输出计费）。
+输出 `completion_tokens`：OpenAI 取 `usage.completion_tokens`（Responses 接口取 `usage.output_tokens`）；Anthropic 取 `usage.output_tokens`；Gemini 取 `candidatesTokenCount + thoughtsTokenCount`（思考内容按输出计费）。
 
 上游缺失的字段一律按 0 处理。换算结果出现负数视为上游数据异常，按 0 记并告警。
 

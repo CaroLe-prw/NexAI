@@ -67,6 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/ready", get(ready))
         .route("/v1/models", get(proxy::models))
         .route("/v1/chat/completions", post(proxy::openai_chat))
+        .route("/v1/responses", post(proxy::openai_responses))
         .route("/v1/messages", post(proxy::anthropic_messages))
         .route("/v1beta/models", get(proxy::gemini_models))
         .route("/v1beta/models/{*action}", post(proxy::gemini_generate))

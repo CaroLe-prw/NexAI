@@ -10,7 +10,7 @@ use axum::{
 };
 use bytes::Bytes;
 use common::{sse::SseEvent, upstream::Protocol};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -22,7 +22,9 @@ use super::{
 use crate::{
     error::{GatewayError, set_request_id},
     routing::Candidate,
+    session,
     state::AppState,
+    traffic,
     usage::{UsageTracker, is_openai_usage_only},
 };
 
@@ -41,7 +43,16 @@ pub async fn deliver(
     sender: oneshot::Sender<Response>,
 ) -> bool {
     let outcome = match reply {
-        Reply::Full { body, json } => full(call, body, &json, started, sender),
+        Reply::Full { body, json } => {
+            remember_response(
+                state,
+                call,
+                candidate,
+                json.get("id").and_then(Value::as_str),
+            )
+            .await;
+            full(call, body, &json, started, sender)
+        }
         Reply::Rejected {
             status,
             content_type,
@@ -61,9 +72,25 @@ pub async fn deliver(
                 latency_ms: elapsed_ms(started),
             }
         }
-        Reply::Stream(stream) => pump(state, call, *stream, started, sender).await,
+        Reply::Stream(stream) => {
+            let response_id = stream.tracker.response_id.clone();
+            remember_response(state, call, candidate, response_id.as_deref()).await;
+            pump(state, call, *stream, started, sender).await
+        }
     };
     record(state, call, Some(candidate), outcome).await
+}
+
+async fn remember_response(
+    state: &AppState,
+    call: &Call,
+    candidate: &Candidate,
+    response_id: Option<&str>,
+) {
+    if let Some(id) = response_id.filter(|_| call.responses) {
+        let session = session::response_key(id);
+        traffic::remember_session(&state.redis, call.key.id, &session, candidate.listing_id).await;
+    }
 }
 
 fn full(
@@ -73,7 +100,7 @@ fn full(
     started: Instant,
     sender: oneshot::Sender<Response>,
 ) -> Outcome {
-    let mut tracker = UsageTracker::new(call.protocol);
+    let mut tracker = UsageTracker::new(call.protocol, call.responses);
     tracker.apply_full(json);
     let delivered = sender
         .send(response(
@@ -241,6 +268,18 @@ fn error_event(call: &Call) -> Bytes {
         "upstream_error",
         "上游流式响应中断，请重试",
     );
+    if call.responses {
+        let body = json!({
+            "type": "response.failed",
+            "response": {
+                "id": call.request_id,
+                "object": "response",
+                "status": "failed",
+                "error": { "code": "server_error", "message": error.message },
+            },
+        });
+        return format!("\n\nevent: response.failed\ndata: {body}\n\n").into();
+    }
     let body = error.body(call.protocol, &call.request_id);
     let prefix = if call.protocol == Protocol::Anthropic {
         "event: error\n"

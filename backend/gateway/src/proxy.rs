@@ -42,6 +42,7 @@ type QueryMap = HashMap<String, String>;
 pub struct Call {
     pub request_id: String,
     pub protocol: Protocol,
+    pub responses: bool,
     pub stream: bool,
     pub body: Value,
     pub hide_usage: bool,
@@ -51,8 +52,26 @@ pub struct Call {
     pricing: ModelPricing,
     merchant: Option<String>,
     session: String,
+    previous_response: Option<String>,
     client_ip: IpAddr,
     received_at_ms: i64,
+}
+
+enum Api {
+    Chat,
+    Responses,
+    Messages,
+    Gemini(String),
+}
+
+impl Api {
+    fn protocol(&self) -> Protocol {
+        match self {
+            Self::Chat | Self::Responses => Protocol::OpenAi,
+            Self::Messages => Protocol::Anthropic,
+            Self::Gemini(_) => Protocol::Gemini,
+        }
+    }
 }
 
 struct Target {
@@ -66,7 +85,15 @@ pub async fn openai_chat(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
-    handle(state, peer, request, Protocol::OpenAi, None).await
+    handle(state, peer, request, Api::Chat).await
+}
+
+pub async fn openai_responses(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Api::Responses).await
 }
 
 pub async fn anthropic_messages(
@@ -74,7 +101,7 @@ pub async fn anthropic_messages(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
 ) -> Response {
-    handle(state, peer, request, Protocol::Anthropic, None).await
+    handle(state, peer, request, Api::Messages).await
 }
 
 pub async fn gemini_generate(
@@ -83,7 +110,7 @@ pub async fn gemini_generate(
     Path(action): Path<String>,
     request: Request,
 ) -> Response {
-    handle(state, peer, request, Protocol::Gemini, Some(action)).await
+    handle(state, peer, request, Api::Gemini(action)).await
 }
 
 pub async fn models(
@@ -138,19 +165,13 @@ async fn list_models(
     }
 }
 
-async fn handle(
-    state: AppState,
-    peer: SocketAddr,
-    request: Request,
-    protocol: Protocol,
-    action: Option<String>,
-) -> Response {
+async fn handle(state: AppState, peer: SocketAddr, request: Request, api: Api) -> Response {
+    let protocol = api.protocol();
     let request_id = new_request_id();
-    let (call, candidates) =
-        match prepare(&state, peer, request, protocol, action, &request_id).await {
-            Ok(prepared) => prepared,
-            Err(error) => return error.into_response(protocol, &request_id),
-        };
+    let (call, candidates) = match prepare(&state, peer, request, api, &request_id).await {
+        Ok(prepared) => prepared,
+        Err(error) => return error.into_response(protocol, &request_id),
+    };
     let (reply, response) = oneshot::channel();
     state
         .tasks
@@ -165,10 +186,11 @@ async fn prepare(
     state: &AppState,
     peer: SocketAddr,
     request: Request,
-    protocol: Protocol,
-    action: Option<String>,
+    api: Api,
     request_id: &str,
 ) -> Result<(Call, Vec<Candidate>), GatewayError> {
+    let protocol = api.protocol();
+    let responses = matches!(api, Api::Responses);
     let started = Instant::now();
     let received_at_ms = now_ms();
     let (parts, body) = request.into_parts();
@@ -195,10 +217,13 @@ async fn prepare(
     if !body.is_object() {
         return Err(GatewayError::invalid("请求体必须是 JSON 对象"));
     }
-    let target = match action {
-        Some(action) => gemini_target(&action, &query)?,
-        None => body_target(&body)?,
+    let target = match &api {
+        Api::Gemini(action) => gemini_target(action, &query)?,
+        _ => body_target(&body)?,
     };
+    if responses && body.get("background").and_then(Value::as_bool) == Some(true) {
+        return Err(GatewayError::invalid("暂不支持 background 后台模式"));
+    }
 
     let unknown_model = || {
         GatewayError::new(
@@ -227,10 +252,16 @@ async fn prepare(
         &headers,
         &body,
     );
-    let hide_usage = protocol == Protocol::OpenAi && target.stream && request_usage(&mut body);
+    let hide_usage = matches!(api, Api::Chat) && target.stream && request_usage(&mut body);
+    let previous_response = body
+        .get("previous_response_id")
+        .and_then(Value::as_str)
+        .filter(|_| responses)
+        .map(session::response_key);
     let call = Call {
         request_id: request_id.to_owned(),
         protocol,
+        responses,
         stream: target.stream,
         body,
         hide_usage,
@@ -244,6 +275,7 @@ async fn prepare(
         pricing,
         merchant: target.merchant,
         session,
+        previous_response,
         client_ip,
         received_at_ms,
     };
@@ -352,7 +384,9 @@ async fn forward(
                     detail = failure.detail,
                     "upstream attempt failed"
                 );
-                traffic::cool_down(&state.redis, candidate.listing_id).await;
+                if !failure.unsupported {
+                    traffic::cool_down(&state.redis, candidate.listing_id).await;
+                }
                 last = Some((failure, candidate));
             }
         }
@@ -412,7 +446,11 @@ async fn plan(
         }));
     }
     let (sticky, cooling) = tokio::join!(
-        traffic::sticky_listing(&state.redis, call.key.id, &call.session),
+        traffic::sticky_listing(
+            &state.redis,
+            call.key.id,
+            call.previous_response.as_deref().unwrap_or(&call.session)
+        ),
         traffic::cooling_listings(&state.redis, &candidates),
     );
     let (seed, _) = Uuid::new_v4().as_u64_pair();

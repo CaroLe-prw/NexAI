@@ -16,20 +16,24 @@ struct RawUsage {
 #[derive(Debug)]
 pub struct UsageTracker {
     protocol: Protocol,
+    responses: bool,
     raw: RawUsage,
     usage_final: bool,
     pub finished: bool,
     pub error: Option<String>,
+    pub response_id: Option<String>,
 }
 
 impl UsageTracker {
-    pub fn new(protocol: Protocol) -> Self {
+    pub fn new(protocol: Protocol, responses: bool) -> Self {
         Self {
             protocol,
+            responses,
             raw: RawUsage::default(),
             usage_final: false,
             finished: false,
             error: None,
+            response_id: None,
         }
     }
 
@@ -42,6 +46,9 @@ impl UsageTracker {
         let Ok(json) = serde_json::from_str::<Value>(data) else {
             return false;
         };
+        if self.responses {
+            return self.apply_responses(&json);
+        }
         if let Some(error) = json.get("error").filter(|e| !e.is_null()) {
             self.error = Some(error_text(error));
             return false;
@@ -54,6 +61,11 @@ impl UsageTracker {
     }
 
     pub fn apply_full(&mut self, json: &Value) {
+        if self.responses {
+            self.read_response(json);
+            self.finished = true;
+            return;
+        }
         match self.protocol {
             Protocol::OpenAi => {
                 self.read_openai_usage(json);
@@ -97,6 +109,45 @@ impl UsageTracker {
             cache_write_5m: clamp(write_5m),
             cache_write_1h: clamp(write_1h),
         })
+    }
+
+    fn apply_responses(&mut self, json: &Value) -> bool {
+        let kind = json.get("type").and_then(Value::as_str).unwrap_or_default();
+        if let Some(response) = json.get("response") {
+            self.read_response(response);
+        }
+        match kind {
+            "response.completed" | "response.incomplete" => self.finished = true,
+            "response.failed" => {
+                self.error = Some(
+                    json.pointer("/response/error")
+                        .filter(|error| !error.is_null())
+                        .map_or_else(|| "上游返回 response.failed".to_owned(), error_text),
+                );
+            }
+            "error" => self.error = Some(error_text(json.get("error").unwrap_or(json))),
+            _ => {}
+        }
+        kind.ends_with(".delta")
+    }
+
+    fn read_response(&mut self, response: &Value) {
+        if let Some(id) = response.get("id").and_then(Value::as_str) {
+            self.response_id = Some(id.to_owned());
+        }
+        let Some(usage) = response.get("usage").filter(|usage| usage.is_object()) else {
+            return;
+        };
+        set(&mut self.raw.input, usage.get("input_tokens"));
+        set(&mut self.raw.output, usage.get("output_tokens"));
+        set(
+            &mut self.raw.cached,
+            usage.pointer("/input_tokens_details/cached_tokens"),
+        );
+        self.usage_final = matches!(
+            response.get("status").and_then(Value::as_str),
+            None | Some("completed" | "incomplete")
+        ) && (self.raw.input.is_some() || self.raw.output.is_some());
     }
 
     fn apply_openai(&mut self, json: &Value) -> bool {
@@ -250,7 +301,7 @@ mod tests {
     use super::*;
 
     fn track(protocol: Protocol, events: &[Value]) -> UsageTracker {
-        let mut tracker = UsageTracker::new(protocol);
+        let mut tracker = UsageTracker::new(protocol, false);
         for data in events {
             tracker.apply_event(&SseEvent {
                 event: None,
@@ -279,6 +330,51 @@ mod tests {
                 ..TokenUsage::default()
             })
         );
+    }
+
+    #[test]
+    fn responses_usage_comes_from_completed_event() {
+        let mut tracker = UsageTracker::new(Protocol::OpenAi, true);
+        let mut apply = |data: Value| {
+            tracker.apply_event(&SseEvent {
+                event: None,
+                data: data.to_string(),
+            })
+        };
+        assert!(!apply(json!({"type":"response.created",
+            "response":{"id":"resp_1","status":"in_progress","error":null,"usage":null}})));
+        assert!(apply(
+            json!({"type":"response.output_text.delta","delta":"hi"})
+        ));
+        assert!(!apply(
+            json!({"type":"response.completed","response":{"id":"resp_1",
+            "status":"completed","error":null,"usage":{"input_tokens":100,"output_tokens":9,
+            "input_tokens_details":{"cached_tokens":70}}}})
+        ));
+        assert!(tracker.finished && tracker.error.is_none());
+        assert_eq!(tracker.response_id.as_deref(), Some("resp_1"));
+        let usage = tracker.usage().unwrap();
+        assert_eq!(
+            (usage.prompt, usage.cache_read, usage.completion),
+            (30, 70, 9)
+        );
+    }
+
+    #[test]
+    fn responses_failures_are_errors() {
+        for data in [
+            json!({"type":"response.failed","response":{"status":"failed",
+                "error":{"code":"server_error","message":"boom"}}}),
+            json!({"type":"error","code":"x","message":"boom"}),
+        ] {
+            let mut tracker = UsageTracker::new(Protocol::OpenAi, true);
+            tracker.apply_event(&SseEvent {
+                event: None,
+                data: data.to_string(),
+            });
+            assert_eq!(tracker.error.as_deref(), Some("boom"));
+            assert_eq!(tracker.usage(), None);
+        }
     }
 
     #[test]
@@ -313,7 +409,7 @@ mod tests {
 
     #[test]
     fn anthropic_total_cache_write_counts_as_5m() {
-        let mut tracker = UsageTracker::new(Protocol::Anthropic);
+        let mut tracker = UsageTracker::new(Protocol::Anthropic, false);
         tracker.apply_full(&json!({"usage":{"input_tokens":1,"output_tokens":2,
             "cache_creation_input_tokens":9}}));
         let usage = tracker.usage().unwrap();
@@ -346,7 +442,7 @@ mod tests {
 
     #[test]
     fn output_and_errors_are_detected() {
-        let mut tracker = UsageTracker::new(Protocol::OpenAi);
+        let mut tracker = UsageTracker::new(Protocol::OpenAi, false);
         let event = |data: Value| SseEvent {
             event: None,
             data: data.to_string(),
