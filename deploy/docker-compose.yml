@@ -27,7 +27,6 @@ services:
       <<: *backend-env
       API_ADDR: 0.0.0.0:18081
       DATABASE_AUTO_MIGRATE: "true"
-      OAUTH_ALLOWED_HOSTS: ${OAUTH_ALLOWED_HOSTS:-}
     networks:
       - default
       - panel

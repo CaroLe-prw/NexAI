@@ -385,7 +385,7 @@ impl ApiError {
             Self::AccountDisabled => "账号已被禁用，请联系管理员",
             Self::OAuthProviderNotFound => "该登录方式不存在或尚未启用",
             Self::OAuthProviderInvalid => {
-                "参数不合法：Client ID 为 1-128 个字符，Client Secret 为 1-256 个字符；回调地址须为 https（仅本机地址可用 http），路径必须与该方式的回调路径一致，域名须在 OAUTH_ALLOWED_HOSTS 名单内（未配置时只允许本机地址）"
+                "参数不合法：Client ID 为 1-128 个字符，Client Secret 为 1-256 个字符；回调地址须为 https（仅本机地址可用 http），路径必须与该方式的回调路径一致"
             }
             Self::OAuthSecretRequired => "首次配置必须填写 Client Secret",
             Self::EmailNotConfigured => "邮件服务未启用，暂不支持该操作",

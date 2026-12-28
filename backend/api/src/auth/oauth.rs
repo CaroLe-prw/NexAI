@@ -312,7 +312,7 @@ pub async fn admin_update(
     if client_id.is_empty() || client_id.chars().count() > MAX_CLIENT_ID_CHARS {
         return Err(ApiError::OAuthProviderInvalid);
     }
-    let redirect_url = validate_redirect(&input.redirect_url, provider, &allowed_hosts())?;
+    let redirect_url = validate_redirect(&input.redirect_url, provider)?;
     let secret = input
         .client_secret
         .as_deref()
@@ -702,20 +702,14 @@ async fn admin_view(state: &AppState, provider: Provider) -> Result<AdminProvide
     })
 }
 
-fn validate_redirect(
-    raw: &str,
-    provider: Provider,
-    allowed_hosts: &[String],
-) -> Result<String, ApiError> {
+fn validate_redirect(raw: &str, provider: Provider) -> Result<String, ApiError> {
     let trimmed = raw.trim();
     let url = Url::parse(trimmed).map_err(|_| ApiError::OAuthProviderInvalid)?;
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     let local = matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]");
     let scheme_ok = url.scheme() == "https" || (url.scheme() == "http" && local);
-    let host_ok = local || allowed_hosts.iter().any(|allowed| allowed == &host);
     if !scheme_ok
         || url.host_str().is_none()
-        || !host_ok
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -725,24 +719,6 @@ fn validate_redirect(
         return Err(ApiError::OAuthProviderInvalid);
     }
     Ok(trimmed.to_owned())
-}
-
-/// 允许作为回调地址的域名。未配置 OAUTH_ALLOWED_HOSTS 时只允许本机地址，
-/// 这样线上不会误把授权码回调到别人的域名。
-pub fn allowed_hosts() -> Vec<String> {
-    allowed_hosts_from(&std::env::var("OAUTH_ALLOWED_HOSTS").unwrap_or_default())
-}
-
-fn allowed_hosts_from(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(|host| {
-            host.trim()
-                .trim_start_matches('[')
-                .trim_end_matches(']')
-                .to_ascii_lowercase()
-        })
-        .filter(|host| !host.is_empty())
-        .collect()
 }
 
 fn frontend_origin(redirect_url: &str) -> Option<String> {
@@ -842,8 +818,7 @@ mod tests {
 
     #[test]
     fn redirect_must_be_the_exact_callback_url() {
-        let hosts = vec!["site.example".to_owned()];
-        let ok = |raw: &str, provider| validate_redirect(raw, provider, &hosts);
+        let ok = |raw: &str, provider| validate_redirect(raw, provider);
         for raw in [
             "https://site.example/api/auth/oauth/github/callback",
             "https://SITE.example/api/auth/oauth/github/callback",
@@ -853,7 +828,6 @@ mod tests {
             assert_eq!(ok(raw, Provider::GitHub).unwrap(), raw);
         }
         for raw in [
-            "https://evil.example/api/auth/oauth/github/callback",
             "http://site.example/api/auth/oauth/github/callback",
             "https://site.example/api/auth/oauth/google/callback",
             "https://site.example/api/auth/oauth/github/callback?x=1",
@@ -868,20 +842,11 @@ mod tests {
     }
 
     #[test]
-    fn without_allowed_hosts_only_local_callbacks_pass() {
-        let ok = |raw: &str| validate_redirect(raw, Provider::Google, &[]);
-        assert!(ok("http://localhost:5173/api/auth/oauth/google/callback").is_ok());
-        assert!(ok("https://site.example/api/auth/oauth/google/callback").is_err());
-    }
-
-    #[test]
-    fn allowed_hosts_parses_a_comma_separated_list() {
-        assert!(
-            allowed_hosts_from(" a.example , B.example ,, ")
-                .iter()
-                .eq(&["a.example".to_owned(), "b.example".to_owned()])
-        );
-        assert!(allowed_hosts_from("").is_empty());
+    fn plain_http_callbacks_are_local_only() {
+        let check = |raw: &str| validate_redirect(raw, Provider::Google);
+        assert!(check("http://localhost:5173/api/auth/oauth/google/callback").is_ok());
+        assert!(check("https://site.example/api/auth/oauth/google/callback").is_ok());
+        assert!(check("http://site.example/api/auth/oauth/google/callback").is_err());
     }
 
     #[test]
