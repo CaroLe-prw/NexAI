@@ -1,5 +1,6 @@
 import {
   ActivityIcon,
+  AlertTriangleIcon,
   CheckCircle2Icon,
   ChevronDownIcon,
   KeyRoundIcon,
@@ -43,6 +44,7 @@ import {
   type MarketView,
   type MarketWindow,
   MARKET_HEALTH_META,
+  MODEL_AVAILABILITY_LABEL,
 } from "@/lib/market"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -110,6 +112,11 @@ function SlotMark({
           <span className="ml-1.5 text-muted-foreground">
             ({slot.passed}/{slot.total})
           </span>
+        )}
+        {slot.failed_models.length > 0 && (
+          <div className="mt-1 max-w-72 break-words text-destructive">
+            失败：{slot.failed_models.join("、")}
+          </div>
         )}
       </TooltipContent>
     </Tooltip>
@@ -951,12 +958,7 @@ function MerchantGridCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-          <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
-          <span className="truncate text-foreground">
-            {merchant.listings.length} 个模型在售 · {PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol} 协议
-          </span>
-        </div>
+        <ModelAvailability merchant={merchant} />
       </div>
 
       {/* 底部操作栏 */}
@@ -974,6 +976,63 @@ function MerchantGridCard({
         <Button size="xs" onClick={onOpenDetail}>
           使用此商户
         </Button>
+      </div>
+    </div>
+  )
+}
+
+function AvailabilityText({ merchant }: { merchant: MarketMerchant }) {
+  const failed = merchant.listings.filter((l) => l.available === false).length
+  return failed > 0 ? (
+    <span className="text-destructive">
+      {failed} 个模型不可用 / 共 {merchant.listings.length} 个
+    </span>
+  ) : (
+    <>{merchant.listings.length} 个模型在售</>
+  )
+}
+
+const MAX_MODEL_CHIPS = 8
+
+function ModelAvailability({ merchant }: { merchant: MarketMerchant }) {
+  const listings = [...merchant.listings].sort(
+    (a, b) => Number(a.available !== false) - Number(b.available !== false),
+  )
+  const hasFailed = listings.some((l) => l.available === false)
+  const hidden = listings.length - MAX_MODEL_CHIPS
+  return (
+    <div className="space-y-1.5 text-[12px]">
+      <div className="flex items-center gap-1.5 text-foreground">
+        {hasFailed ? (
+          <AlertTriangleIcon className="size-3.5 shrink-0 text-destructive" />
+        ) : (
+          <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
+        )}
+        <span className="truncate">
+          <AvailabilityText merchant={merchant} /> ·{" "}
+          {PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol} 协议
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {listings.slice(0, MAX_MODEL_CHIPS).map((l) => (
+          <span
+            key={l.id}
+            title={MODEL_AVAILABILITY_LABEL[String(l.available)]}
+            className={cn(
+              "rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
+              l.available === false
+                ? "border-destructive/35 bg-destructive/10 text-destructive"
+                : l.available
+                  ? "border-success/30 bg-success/10 text-success"
+                  : "bg-muted/50 text-muted-foreground",
+            )}
+          >
+            {l.base_model_id}
+          </span>
+        ))}
+        {hidden > 0 && (
+          <span className="px-1 py-0.5 text-[11px] text-muted-foreground">+{hidden}</span>
+        )}
       </div>
     </div>
   )
@@ -1132,7 +1191,7 @@ function MerchantTableView({
                         ))}
                       </div>
                       <div className="truncate text-[11px] text-muted-foreground">
-                        {merchant.listings.length} 个模型在售
+                        <AvailabilityText merchant={merchant} />
                       </div>
                     </div>
                   </td>

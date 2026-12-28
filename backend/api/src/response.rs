@@ -52,6 +52,15 @@ pub enum ApiError {
     InvalidPasswordLength,
     InvalidCredentials,
     AccountDisabled,
+    OAuthProviderNotFound,
+    OAuthProviderInvalid,
+    OAuthSecretRequired,
+    EmailNotConfigured,
+    EmailCodeInvalid,
+    ResetTokenInvalid,
+    EmailSendFailed,
+    EmailSettingsInvalid,
+    EmailPasswordRequired,
     CatalogSyncRunning,
     CatalogSyncFailed,
     TagExists,
@@ -154,6 +163,15 @@ impl ApiError {
             Self::InvalidPasswordLength => 10003,
             Self::InvalidCredentials => 10004,
             Self::AccountDisabled => 10005,
+            Self::OAuthProviderNotFound => 10006,
+            Self::OAuthProviderInvalid => 10007,
+            Self::OAuthSecretRequired => 10008,
+            Self::EmailNotConfigured => 10009,
+            Self::EmailCodeInvalid => 10010,
+            Self::ResetTokenInvalid => 10011,
+            Self::EmailSendFailed => 10012,
+            Self::EmailPasswordRequired => 34003,
+            Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
             Self::CatalogSyncFailed => 20002,
             Self::TagExists => 30001,
@@ -253,6 +271,13 @@ impl ApiError {
         match self {
             Self::InvalidEmail
             | Self::InvalidPasswordLength
+            | Self::OAuthProviderInvalid
+            | Self::OAuthSecretRequired
+            | Self::EmailNotConfigured
+            | Self::EmailCodeInvalid
+            | Self::ResetTokenInvalid
+            | Self::EmailSettingsInvalid
+            | Self::EmailPasswordRequired
             | Self::TagInvalid
             | Self::ModelInvalid
             | Self::ModelTagNotFound
@@ -292,7 +317,8 @@ impl ApiError {
             Self::ChannelUpstreamAuthFailed
             | Self::ChannelUpstreamUnreachable
             | Self::ChannelUpstreamFailed
-            | Self::PaymentGatewayRequestFailed => StatusCode::BAD_GATEWAY,
+            | Self::PaymentGatewayRequestFailed
+            | Self::EmailSendFailed => StatusCode::BAD_GATEWAY,
             Self::CatalogSyncRunning => StatusCode::CONFLICT,
             Self::CatalogSyncFailed => StatusCode::INTERNAL_SERVER_ERROR,
             Self::EmailTaken
@@ -341,6 +367,7 @@ impl ApiError {
             | Self::WithdrawalMethodNotFound
             | Self::PaymentGatewayNotFound
             | Self::RechargeOrderNotFound
+            | Self::OAuthProviderNotFound
             | Self::WalletNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
@@ -356,6 +383,19 @@ impl ApiError {
             Self::InvalidPasswordLength => "密码长度须为 8 至 128 个字符",
             Self::InvalidCredentials => "邮箱或密码错误",
             Self::AccountDisabled => "账号已被禁用，请联系管理员",
+            Self::OAuthProviderNotFound => "该登录方式不存在或尚未启用",
+            Self::OAuthProviderInvalid => {
+                "参数不合法：Client ID 为 1-128 个字符，Client Secret 为 1-256 个字符；回调地址须为 https（仅本机地址可用 http），路径必须与该方式的回调路径一致，域名须在 OAUTH_ALLOWED_HOSTS 名单内（未配置时只允许本机地址）"
+            }
+            Self::OAuthSecretRequired => "首次配置必须填写 Client Secret",
+            Self::EmailNotConfigured => "邮件服务未启用，暂不支持该操作",
+            Self::EmailCodeInvalid => "验证码错误或已过期，请重新获取",
+            Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
+            Self::EmailSendFailed => "邮件发送失败，请检查邮件配置或稍后重试",
+            Self::EmailSettingsInvalid => {
+                "邮件配置不合法：请填好 SMTP 主机、端口、加密方式、账号、发件地址与站点地址，有效期须为 1-1440 分钟"
+            }
+            Self::EmailPasswordRequired => "首次配置必须填写 SMTP 密码",
             Self::BadRequest => "请求参数格式错误",
             Self::QualityRuleNotFound => "质量检测规则不存在或已被删除",
             Self::QualityRuleInvalid => {

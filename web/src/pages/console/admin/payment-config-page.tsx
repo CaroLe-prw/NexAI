@@ -4,10 +4,12 @@ import {
   CopyIcon,
   CreditCardIcon,
   KeyRoundIcon,
+  MailIcon,
   ListChecksIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
+  ShieldCheckIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
   WalletIcon,
@@ -53,6 +55,8 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { PaymentMethodFormDialog, WithdrawalMethodFormDialog } from "./payment-config-dialogs"
+import { EmailSettingsPanel } from "./email-settings-panel"
+import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
 import {
   formatCurrencyAmount,
@@ -62,7 +66,7 @@ import {
   previewWithdrawalPayoutMicros,
 } from "./payment-config-shared"
 
-type ConfigTab = "payment" | "withdrawal" | "gateway"
+type ConfigTab = "payment" | "withdrawal" | "gateway" | "oauth" | "email"
 
 export function AdminPaymentConfigPage() {
   const { toast } = useToast()
@@ -216,7 +220,9 @@ export function AdminPaymentConfigPage() {
 
   const rawTab = searchParams.get("tab")
   const tab: ConfigTab =
-    rawTab === "withdrawal" || rawTab === "gateway" ? rawTab : "payment"
+    rawTab === "withdrawal" || rawTab === "gateway" || rawTab === "oauth" || rawTab === "email"
+      ? rawTab
+      : "payment"
 
   function switchTab(next: ConfigTab) {
     setSearchParams(next === "payment" ? {} : { tab: next }, { replace: true })
@@ -364,12 +370,13 @@ export function AdminPaymentConfigPage() {
     }
   }
 
-  const listLoading = tab === "payment" ? pmLoading : tab === "withdrawal" ? wmLoading : gwLoading
+  const listLoading =
+    tab === "payment" ? pmLoading : tab === "withdrawal" ? wmLoading : tab === "gateway" ? gwLoading : false
 
   function reloadCurrentTab() {
     if (tab === "payment") reloadPayments()
     else if (tab === "withdrawal") reloadWithdrawals()
-    else reloadGateways()
+    else if (tab === "gateway") reloadGateways()
   }
 
   return (
@@ -559,16 +566,42 @@ export function AdminPaymentConfigPage() {
               {gateways.length}
             </span>
           </button>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-muted-foreground">
-          <span className="rounded-md border bg-card px-2 py-0.5">payment_methods</span>
-          <span className="rounded-md border bg-card px-2 py-0.5">withdrawal_methods</span>
-          <span className="rounded-md border bg-card px-2 py-0.5">payment_gateways</span>
+          <button
+            type="button"
+            onClick={() => switchTab("oauth")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "oauth"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <ShieldCheckIcon className="size-3.5" />
+            <span>第三方登录</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab("email")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "email"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <MailIcon className="size-3.5" />
+            <span>邮件设置</span>
+          </button>
         </div>
       </div>
 
-      {tab === "gateway" ? (
+      {tab === "oauth" ? (
+        <OAuthProvidersPanel />
+      ) : tab === "email" ? (
+        <EmailSettingsPanel />
+      ) : tab === "gateway" ? (
         gwLoading || gwLoadError || gateways.length === 0 ? (
           <ListPlaceholder
             loading={gwLoading}
@@ -960,24 +993,26 @@ export function AdminPaymentConfigPage() {
       )}
 
       {/* 底部原型提示条 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5">
-          <CheckCircle2Icon className="size-3.5 text-primary" />
-          {tab === "payment" ? (
-            <>
-              充值方式已接入后端（<code className="font-mono">payment_methods</code>），停用后开发者钱包页不再展示，已有订单的方式不支持删除。
-            </>
-          ) : tab === "gateway" ? (
-            <>
-              网关密钥加密存储（<code className="font-mono">payment_gateways</code>），回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。
-            </>
-          ) : (
-            <>
-              提现方式已接入后端（<code className="font-mono">withdrawal_methods</code>），商户按收款字段填写账户信息，已有提现记录的方式不支持删除。
-            </>
-          )}
-        </span>
-      </div>
+      {tab !== "oauth" && tab !== "email" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2Icon className="size-3.5 text-primary" />
+            {tab === "payment" ? (
+              <>
+                停用后开发者钱包页不再展示，已有订单的方式不支持删除。
+              </>
+            ) : tab === "gateway" ? (
+              <>
+                网关密钥加密存储，回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。
+              </>
+            ) : (
+              <>
+                商户按收款字段填写账户信息，已有提现记录的方式不支持删除。
+              </>
+            )}
+          </span>
+        </div>
+      )}
 
       <PaymentMethodFormDialog
         open={pmDialogOpen}

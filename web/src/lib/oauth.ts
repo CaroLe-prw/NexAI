@@ -1,0 +1,75 @@
+import { request } from "./api"
+
+export type OAuthProviderKey = "github" | "google"
+
+export type PublicOAuthProvider = {
+  provider: OAuthProviderKey
+  name: string
+}
+
+export type AdminOAuthProvider = {
+  provider: OAuthProviderKey
+  name: string
+  enabled: boolean
+  client_id: string | null
+  secret_hint: string | null
+  has_secret: boolean
+  redirect_url: string | null
+  callback_path: string
+  updated_at_ms: number
+}
+
+export type OAuthProviderInput = {
+  client_id: string
+  client_secret: string | null
+  redirect_url: string
+}
+
+export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: "已取消登录",
+  invalid_request: "登录请求不完整，请重试",
+  invalid_state: "登录已过期或被中断，请重试",
+  provider_disabled: "该登录方式已停用",
+  token_exchange_failed: "第三方平台拒绝了授权，请检查 Client ID 和密钥",
+  userinfo_failed: "获取第三方账号信息失败，请重试",
+  email_missing: "第三方账号没有提供邮箱，无法登录",
+  email_unverified: "第三方账号的邮箱尚未验证，无法登录",
+  account_disabled: "账号已被禁用，请联系管理员",
+  internal: "登录失败，请稍后重试",
+}
+
+export function oauthErrorMessage(code: string | null): string {
+  if (!code) return OAUTH_ERROR_MESSAGES.internal
+  return OAUTH_ERROR_MESSAGES[code] ?? OAUTH_ERROR_MESSAGES.internal
+}
+
+export async function listPublicOAuthProviders(signal?: AbortSignal): Promise<PublicOAuthProvider[]> {
+  const data = await request<{ items?: PublicOAuthProvider[] }>("/api/auth/oauth/providers", { signal })
+  return data?.items ?? []
+}
+
+export function exchangeOAuthTicket(ticket: string) {
+  return request<{ token: string; expires_in: number; user: unknown }>("/api/auth/oauth/exchange", {
+    method: "POST",
+    body: { ticket },
+  })
+}
+
+export async function listAdminOAuthProviders(signal?: AbortSignal): Promise<AdminOAuthProvider[]> {
+  const data = await request<{ items?: AdminOAuthProvider[] }>("/api/admin/oauth-providers", { signal })
+  return data?.items ?? []
+}
+
+export function updateOAuthProvider(provider: OAuthProviderKey, input: OAuthProviderInput) {
+  return request<AdminOAuthProvider>(`/api/admin/oauth-providers/${provider}`, {
+    method: "PUT",
+    body: input,
+  })
+}
+
+export function setOAuthProviderEnabled(provider: OAuthProviderKey, enabled: boolean) {
+  return request<AdminOAuthProvider>(`/api/admin/oauth-providers/${provider}/enabled`, {
+    method: "PATCH",
+    body: { enabled },
+  })
+}

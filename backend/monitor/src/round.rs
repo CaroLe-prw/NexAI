@@ -15,6 +15,7 @@ use crate::{
 };
 
 const LOCK_KEY: &str = "monitor:probe_round:lock";
+const UNSUPPORTED_DELIST_ROUNDS: i64 = 3;
 const RELEASE_LOCK_SCRIPT: &str = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
 
 #[derive(Debug, FromRow)]
@@ -204,14 +205,35 @@ async fn probe_channel(state: &MonitorState, job: ChannelJob) -> RoundStats {
                 "probe failed"
             );
         }
-        if let Err(error) = save_probe(state, job.channel_id, listing, &result).await {
-            tracing::warn!(listing_id = %listing.listing_id, %error, "failed to save probe");
-        }
         results.push(result);
+    }
+
+    if let Err(error) = save_probes(state, job.channel_id, &job.listings, &results).await {
+        tracing::warn!(channel_id = %job.channel_id, %error, "failed to save probes");
     }
 
     if let Err(error) = update_channel_health(state, job.channel_id, &results).await {
         tracing::warn!(channel_id = %job.channel_id, %error, "failed to update channel health");
+    }
+
+    if results.iter().any(ProbeResult::ok) {
+        for (listing, result) in job.listings.iter().zip(&results) {
+            if result.error_kind != Some(ErrorKind::ModelUnsupported) {
+                continue;
+            }
+            match delist_unsupported(state, listing, result).await {
+                Ok(true) => tracing::warn!(
+                    channel_id = %job.channel_id,
+                    listing_id = %listing.listing_id,
+                    model = %listing.base_model_id,
+                    "listing paused, upstream does not support the model"
+                ),
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(listing_id = %listing.listing_id, %error, "failed to delist unsupported model");
+                }
+            }
+        }
     }
 
     let failures = results.iter().filter(|r| !r.ok()).count();
@@ -221,32 +243,70 @@ async fn probe_channel(state: &MonitorState, job: ChannelJob) -> RoundStats {
     }
 }
 
-async fn save_probe(
+async fn delist_unsupported(
     state: &MonitorState,
-    channel_id: Uuid,
     listing: &ListingTarget,
     result: &ProbeResult,
-) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO listing_probes
-            (listing_id, channel_id, base_model_id, upstream_model, ok, error_kind, status_code,
-             error_message, ttft_ms, latency_ms, completion_tokens, tokens_estimated)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+) -> Result<bool, sqlx::Error> {
+    let reason = format!(
+        "连续 {UNSUPPORTED_DELIST_ROUNDS} 轮监测上游都不支持该模型，已自动下架。{}",
+        result.error_message.as_deref().unwrap_or_default()
+    );
+    let updated = sqlx::query(
+        "UPDATE listings l
+         SET status = 'paused', test_status = 'failed', test_error = $3, tested_at = now(),
+             test_claimed_at = NULL
+         WHERE l.id = $1 AND l.upstream_model = $2 AND l.status = 'active'
+           AND l.test_status IS DISTINCT FROM 'pending'
+           AND (SELECT count(*) = $4
+                       AND bool_and(recent.error_kind IS NOT DISTINCT FROM 'model_unsupported')
+                FROM (SELECT p.error_kind FROM listing_probes p
+                      WHERE p.listing_id = l.id AND p.upstream_model = l.upstream_model
+                        AND p.created_at > COALESCE(l.tested_at, '-infinity')
+                      ORDER BY p.created_at DESC
+                      LIMIT $4) recent)",
     )
     .bind(listing.listing_id)
-    .bind(channel_id)
-    .bind(&listing.base_model_id)
     .bind(&listing.upstream_model)
-    .bind(result.ok())
-    .bind(result.error_kind.map(ErrorKind::as_str))
-    .bind(result.status_code)
-    .bind(result.error_message.as_deref())
-    .bind(result.ttft_ms)
-    .bind(result.latency_ms)
-    .bind(result.completion_tokens)
-    .bind(result.tokens_estimated)
+    .bind(reason)
+    .bind(UNSUPPORTED_DELIST_ROUNDS)
     .execute(&state.db)
     .await?;
+    Ok(updated.rows_affected() > 0)
+}
+
+async fn save_probes(
+    state: &MonitorState,
+    channel_id: Uuid,
+    listings: &[ListingTarget],
+    results: &[ProbeResult],
+) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    for (listing, result) in listings.iter().zip(results) {
+        sqlx::query(
+            "INSERT INTO listing_probes
+                (listing_id, channel_id, base_model_id, upstream_model, ok, error_kind, status_code,
+                 error_message, ttft_ms, latency_ms, completion_tokens, tokens_estimated)
+             SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+             FROM listings l WHERE l.id = $1
+             FOR KEY SHARE",
+        )
+        .bind(listing.listing_id)
+        .bind(channel_id)
+        .bind(&listing.base_model_id)
+        .bind(&listing.upstream_model)
+        .bind(result.ok())
+        .bind(result.error_kind.map(ErrorKind::as_str))
+        .bind(result.status_code)
+        .bind(result.error_message.as_deref())
+        .bind(result.ttft_ms)
+        .bind(result.latency_ms)
+        .bind(result.completion_tokens)
+        .bind(result.tokens_estimated)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

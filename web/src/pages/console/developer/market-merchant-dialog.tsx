@@ -33,6 +33,7 @@ import {
   type MarketMerchant,
   type MarketQualityKind,
   type QualityProbe,
+  MODEL_AVAILABILITY_LABEL,
 } from "@/lib/market"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -247,6 +248,15 @@ resp = client.chat.completions.create(
                       <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
                         {listing.base_model_id}
                       </code>
+                      {listing.available !== null && (
+                        <Badge
+                          variant={listing.available ? "success" : "destructive"}
+                          title={MODEL_AVAILABILITY_LABEL[String(listing.available)]}
+                          className="text-[11px]"
+                        >
+                          {listing.available ? "可用" : "不可用"}
+                        </Badge>
+                      )}
                       {listing.tier_name && (
                         <Badge variant="outline" className="font-mono text-[11px]">
                           {listing.tier_vendor ? `${listing.tier_vendor} · ` : ""}

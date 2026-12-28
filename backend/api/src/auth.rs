@@ -1,5 +1,7 @@
+pub mod email;
 pub mod login;
 pub mod middleware;
+pub mod oauth;
 pub mod password;
 pub mod register;
 pub mod session;

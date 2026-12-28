@@ -104,6 +104,36 @@ pub async fn login(
     }))
 }
 
+pub(crate) async fn establish_session(
+    state: &AppState,
+    user_id: Uuid,
+) -> Result<LoginResult, ApiError> {
+    let row: Option<UserRow> = sqlx::query_as(
+        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("load user for session"))?;
+    let user = row.ok_or(ApiError::Unauthorized)?;
+    if user.status != "active" {
+        return Err(ApiError::AccountDisabled);
+    }
+    let token = session::create(&state.redis, user.id, &user.role).await?;
+    if let Err(error) = sqlx::query("UPDATE users SET last_login_at = now() WHERE id = $1")
+        .bind(user.id)
+        .execute(&state.db)
+        .await
+    {
+        tracing::warn!(%error, user_id = %user.id, "failed to update last_login_at");
+    }
+    Ok(LoginResult {
+        token,
+        expires_in: SESSION_TTL_SECS,
+        user: user.into(),
+    })
+}
+
 pub async fn logout(
     State(state): State<AppState>,
     current: CurrentUser,

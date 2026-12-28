@@ -471,12 +471,6 @@ export function AdminUsersPage() {
             </span>
           </button>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-muted-foreground">
-          <span className="rounded-md border bg-card px-2 py-0.5">users</span>
-          <span className="rounded-md border bg-card px-2 py-0.5">wallets</span>
-          <span className="rounded-md border bg-card px-2 py-0.5">ledger_entries</span>
-        </div>
       </div>
 
       {tab === "users" ? (

@@ -1,5 +1,5 @@
 import { EyeIcon, EyeOffIcon } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { LogoMark } from "@/components/brand/logo";
@@ -12,7 +12,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage, request } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
+import {
+  forgotPassword,
+  getAuthFeatures,
+  registerWithCode,
+  sendRegisterCode,
+} from "@/lib/email";
+import { listPublicOAuthProviders, type PublicOAuthProvider } from "@/lib/oauth";
 import { cn } from "@/lib/utils";
 import { useAuth, type AuthMode } from "@/providers/auth-context";
 import { useToast } from "@/providers/toast-context";
@@ -25,10 +32,18 @@ const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
   },
   register: {
     title: "创建 NexAI 账号",
-    sub: "只需 30 秒，开启多商户模型聚合体验",
+    sub: "使用邮箱注册，验证码将通过邮件发送",
     submit: "创建账号",
   },
+  forgot: {
+    title: "找回密码",
+    sub: "输入注册邮箱，我们将发送重置密码链接",
+    submit: "发送重置链接",
+  },
 };
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_COOLDOWN_SECONDS = 60;
 
 export function AuthDialog() {
   const { dialogOpen, setDialogOpen, dialogMode, setDialogMode, login } =
@@ -38,59 +53,136 @@ export function AuthDialog() {
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<PublicOAuthProvider[]>([]);
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
+  const [codeCountdown, setCodeCountdown] = useState(0);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const copy = COPY[dialogMode];
   const isLogin = dialogMode === "login";
+  const isRegister = dialogMode === "register";
+  const isForgot = dialogMode === "forgot";
 
-  const [submitting, setSubmitting] = useState(false);
+  useEffect(() => {
+    if (codeCountdown <= 0) return;
+    const timer = window.setTimeout(() => setCodeCountdown((n) => n - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [codeCountdown]);
+
+  async function handleSendCode() {
+    if (sendingCode || codeCountdown > 0) return;
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      toast.error("请输入有效的邮箱地址", "邮箱格式有误");
+      return;
+    }
+    setSendingCode(true);
+    try {
+      await sendRegisterCode(trimmedEmail);
+      setCodeCountdown(CODE_COOLDOWN_SECONDS);
+      toast.success("验证码已发送，请查收邮箱", "发送成功");
+    } catch (error) {
+      toast.error(errorMessage(error, "验证码发送失败，请重试"), "发送失败");
+    } finally {
+      setSendingCode(false);
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      toast.error("请输入邮箱地址", isLogin ? "无法登录" : "无法注册");
+      toast.error("请输入邮箱地址", isLogin ? "无法登录" : isForgot ? "无法找回密码" : "无法注册");
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
       toast.error("请输入有效的邮箱地址", "邮箱格式有误");
+      return;
+    }
+    if (isForgot) {
+      setSubmitting(true);
+      try {
+        await forgotPassword(trimmedEmail);
+        setDialogMode("login");
+        toast.success("若该邮箱已注册，重置链接已发送，请查收邮箱", "邮件已发送");
+      } catch (error) {
+        toast.error(errorMessage(error, "发送失败，请稍后重试"), "发送失败");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
     if (!password) {
       toast.error("请输入密码", isLogin ? "无法登录" : "无法注册");
       return;
     }
-    setSubmitting(true);
-    try {
-      if (isLogin) {
-        await login(trimmedEmail, password);
-        toast.success("登录成功");
-        if (!location.pathname.startsWith("/console")) {
-          navigate("/console");
-        }
+    if (isRegister) {
+      if (!featuresLoaded || !emailEnabled) {
+        toast.error("暂未开放注册", "注册不可用");
         return;
       }
-      await request<{ email: string }>("/api/auth/register", {
-        method: "POST",
-        body: { email: trimmedEmail, password },
-      });
-      setPassword("");
-      setShowPwd(false);
-      setDialogMode("login");
-      toast.success("账号已创建，请使用邮箱和密码登录", "注册成功");
+      const trimmedCode = code.trim();
+      if (!/^\d{6}$/.test(trimmedCode)) {
+        toast.error("请输入 6 位邮箱验证码", "无法注册");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        await registerWithCode(trimmedEmail, password, trimmedCode);
+        setPassword("");
+        setCode("");
+        setShowPwd(false);
+        setDialogMode("login");
+        toast.success("账号已创建，请使用邮箱和密码登录", "注册成功");
+      } catch (error) {
+        toast.error(errorMessage(error, "注册失败，请重试"), "注册失败");
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await login(trimmedEmail, password);
+      toast.success("登录成功");
+      if (!location.pathname.startsWith("/console")) {
+        navigate("/console");
+      }
     } catch (error) {
-      const title = isLogin ? "登录失败" : "注册失败";
-      toast.error(errorMessage(error, `${title}，请重试`), title);
+      toast.error(errorMessage(error, "登录失败，请重试"), "登录失败");
     } finally {
       setSubmitting(false);
     }
   }
 
-  function handleOAuth(provider: string) {
-    // TODO: 跳转到后端 OAuth 授权地址
-    toast(`${provider} 登录即将上线`);
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const controller = new AbortController();
+    listPublicOAuthProviders(controller.signal)
+      .then(setOauthProviders)
+      .catch(() => setOauthProviders([]));
+    getAuthFeatures(controller.signal)
+      .then((features) => {
+        setEmailEnabled(features.email_enabled);
+        setFeaturesLoaded(true);
+      })
+      .catch(() => {
+        setEmailEnabled(false);
+        setFeaturesLoaded(true);
+      });
+    return () => controller.abort();
+  }, [dialogOpen]);
+
+  function startOAuth(provider: string) {
+    window.location.assign(`/api/auth/oauth/${provider}/start`);
   }
+
+  const registerClosed = isRegister && featuresLoaded && !emailEnabled;
 
   return (
     <Dialog open={dialogOpen} onOpenChange={(open, details) => {
@@ -102,6 +194,8 @@ export function AuthDialog() {
       if (open) return;
       setEmail("");
       setPassword("");
+      setCode("");
+      setCodeCountdown(0);
       setShowPwd(false);
     }}>
       <DialogContent className="space-y-5">
@@ -113,26 +207,36 @@ export function AuthDialog() {
           </div>
         </div>
 
-        {/* 登录 / 注册切换 */}
-        <div className="grid grid-cols-2 rounded-xl border bg-muted p-1 text-xs font-medium">
-          {(["login", "register"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              disabled={submitting}
-              onClick={() => setDialogMode(mode)}
-              aria-pressed={dialogMode === mode}
-              className={cn(
-                "rounded-lg py-1.5 transition-all",
-                dialogMode === mode
-                  ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border dark:bg-white/10 dark:ring-white/15"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {mode === "login" ? "登录" : "注册新账号"}
-            </button>
-          ))}
-        </div>
+        {isForgot ? (
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => setDialogMode("login")}
+            className="w-full text-left text-xs text-primary hover:underline"
+          >
+            ← 返回登录
+          </button>
+        ) : (
+          <div className="grid grid-cols-2 rounded-xl border bg-muted p-1 text-xs font-medium">
+            {(["login", "register"] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                disabled={submitting}
+                onClick={() => setDialogMode(mode)}
+                aria-pressed={dialogMode === mode}
+                className={cn(
+                  "rounded-lg py-1.5 transition-all",
+                  dialogMode === mode
+                    ? "bg-card font-semibold text-foreground shadow-sm ring-1 ring-border dark:bg-white/10 dark:ring-white/15"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {mode === "login" ? "登录" : "注册新账号"}
+              </button>
+            ))}
+          </div>
+        )}
 
         <form noValidate onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3.5">
@@ -150,82 +254,132 @@ export function AuthDialog() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="auth-password">密码</Label>
-                {isLogin && (
+            {!isForgot && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="auth-password">密码</Label>
+                  {isLogin && emailEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setDialogMode("forgot")}
+                      className="text-xs text-primary hover:underline"
+                    >
+                      忘记密码？
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Input
+                    id="auth-password"
+                    required
+                    disabled={submitting}
+                    type={showPwd ? "text" : "password"}
+                    autoComplete={isLogin ? "current-password" : "new-password"}
+                    placeholder="至少 8 位字符"
+                    value={password}
+                    onValueChange={setPassword}
+                    className="pr-11"
+                  />
                   <button
                     type="button"
-                    onClick={() => toast("已发送重置密码邮件")}
-                    className="text-xs text-primary hover:underline"
+                    onClick={() => setShowPwd((v) => !v)}
+                    aria-label={showPwd ? "隐藏密码" : "显示密码"}
+                    className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
                   >
-                    忘记密码？
+                    {showPwd ? (
+                      <EyeOffIcon className="size-4" />
+                    ) : (
+                      <EyeIcon className="size-4" />
+                    )}
                   </button>
-                )}
+                </div>
               </div>
-              <div className="relative">
-                <Input
-                  id="auth-password"
-                  required
-                  disabled={submitting}
-                  type={showPwd ? "text" : "password"}
-                  autoComplete={isLogin ? "current-password" : "new-password"}
-                  placeholder="至少 8 位字符"
-                  value={password}
-                  onValueChange={setPassword}
-                  className="pr-11"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd((v) => !v)}
-                  aria-label={showPwd ? "隐藏密码" : "显示密码"}
-                  className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
-                >
-                  {showPwd ? (
-                    <EyeOffIcon className="size-4" />
-                  ) : (
-                    <EyeIcon className="size-4" />
-                  )}
-                </button>
+            )}
+
+            {isRegister && !registerClosed && (
+              <div className="space-y-1.5">
+                <Label htmlFor="auth-code">邮箱验证码</Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="auth-code"
+                    required
+                    disabled={submitting}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="6 位验证码"
+                    value={code}
+                    onValueChange={setCode}
+                    className="font-mono"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={submitting || sendingCode || codeCountdown > 0}
+                    onClick={() => void handleSendCode()}
+                    className="shrink-0 rounded-xl px-3 text-xs"
+                  >
+                    {sendingCode
+                      ? "发送中…"
+                      : codeCountdown > 0
+                        ? `${codeCountdown}s 后重发`
+                        : "发送验证码"}
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
+
+            {registerClosed && (
+              <p className="text-xs text-muted-foreground">
+                管理员尚未开启邮件服务，暂不开放注册。
+              </p>
+            )}
           </div>
 
           <Button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || registerClosed || (isRegister && !featuresLoaded)}
             className="h-10 w-full rounded-xl font-semibold shadow-sm"
           >
-            {submitting ? (isLogin ? "正在登录…" : "正在创建账号…") : copy.submit}
+            {submitting
+              ? isForgot
+                ? "正在发送…"
+                : isLogin
+                  ? "正在登录…"
+                  : "正在创建账号…"
+              : copy.submit}
           </Button>
         </form>
 
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <div className="h-px flex-1 bg-border" />
-          <span>或使用其他方式登录</span>
-          <div className="h-px flex-1 bg-border" />
-        </div>
+        {!isForgot && oauthProviders.length > 0 && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              <span>或使用其他方式登录</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
-          <Button
-            variant="outline"
-            className="h-10 rounded-xl text-xs"
-            disabled={submitting}
-              onClick={() => handleOAuth("GitHub")}
-          >
-            <GitHubIcon />
-            GitHub
-          </Button>
-          <Button
-            variant="outline"
-            className="h-10 rounded-xl text-xs"
-            disabled={submitting}
-              onClick={() => handleOAuth("Google")}
-          >
-            <GoogleIcon />
-            Google
-          </Button>
-        </div>
+            <div
+              className={
+                oauthProviders.length > 1 ? "grid grid-cols-2 gap-2.5" : "flex flex-col gap-2.5"
+              }
+            >
+              {oauthProviders.map((p) => (
+                <Button
+                  key={p.provider}
+                  type="button"
+                  variant="outline"
+                  className="h-10 rounded-xl text-xs"
+                  disabled={submitting}
+                  onClick={() => startOAuth(p.provider)}
+                >
+                  {p.provider === "github" ? <GitHubIcon /> : <GoogleIcon />}
+                  {p.name}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
 
         <p className="text-center text-xs text-muted-foreground">
           继续即表示同意{" "}

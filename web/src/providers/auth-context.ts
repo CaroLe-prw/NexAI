@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react"
 
-export type AuthMode = "login" | "register"
+export type AuthMode = "login" | "register" | "forgot"
 
 export type User = {
   id: string
@@ -21,6 +21,8 @@ export type AuthContextValue = {
   setDialogOpen: (open: boolean) => void
   setDialogMode: (mode: AuthMode) => void
   login: (email: string, password: string) => Promise<User>
+  /** 已有令牌时重新拉取当前用户（第三方登录回调用） */
+  reloadUser: () => Promise<void>
   logout: () => Promise<void>
 }
 

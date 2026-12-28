@@ -247,7 +247,7 @@ function PaymentMethodFormInner({
           <DialogTitle>{isEditing ? `编辑充值方式 · ${editing.name}` : "新增用户充值方式"}</DialogTitle>
         </div>
         <DialogDescription>
-          对应表 <code className="font-mono">payment_methods</code>；充值手续费由用户在到账金额外额外支付。
+          充值手续费由用户在到账金额外额外支付。
         </DialogDescription>
       </div>
 
@@ -763,7 +763,7 @@ function WithdrawalMethodFormInner({
           <DialogTitle>{isEditing ? `编辑提现方式 · ${editing.name}` : "新增商户提现方式"}</DialogTitle>
         </div>
         <DialogDescription>
-          对应表 <code className="font-mono">withdrawal_methods</code>；提现手续费从申请提现总额中扣除。
+          提现手续费从申请提现总额中扣除。
         </DialogDescription>
       </div>
 

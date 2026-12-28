@@ -8,6 +8,7 @@ mod channel_tiers;
 mod epay;
 mod finance;
 mod gmpay;
+mod mail;
 mod market;
 mod merchants;
 mod payment_gateways;
@@ -78,6 +79,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let public = Router::new()
         .route("/api/auth/register", post(auth::register::register))
         .route("/api/auth/login", post(auth::login::login))
+        .route("/api/auth/features", get(auth::email::features))
+        .route(
+            "/api/auth/register/code",
+            post(auth::email::send_register_code),
+        )
+        .route("/api/auth/password/forgot", post(auth::email::forgot))
+        .route("/api/auth/password/reset", post(auth::email::reset))
+        .route(
+            "/api/auth/oauth/providers",
+            get(auth::oauth::public_providers),
+        )
+        .route("/api/auth/oauth/{provider}/start", get(auth::oauth::start))
+        .route("/api/auth/oauth/exchange", post(auth::oauth::exchange))
+        .route(
+            "/api/auth/oauth/{provider}/callback",
+            get(auth::oauth::callback),
+        )
         .route("/api/health", get(health))
         .route("/api/ready", get(ready))
         .route(
@@ -288,6 +306,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/admin/ledger", get(admin_users::list_ledger))
         .route("/api/admin/overview", get(admin_overview::overview))
+        .route("/api/admin/oauth-providers", get(auth::oauth::admin_list))
+        .route(
+            "/api/admin/oauth-providers/{provider}",
+            put(auth::oauth::admin_update),
+        )
+        .route(
+            "/api/admin/oauth-providers/{provider}/enabled",
+            patch(auth::oauth::admin_set_enabled),
+        )
+        .route(
+            "/api/admin/email-settings",
+            get(mail::settings::admin_get).put(mail::settings::admin_update),
+        )
+        .route(
+            "/api/admin/email-settings/enabled",
+            patch(mail::settings::admin_set_enabled),
+        )
+        .route(
+            "/api/admin/email-settings/test",
+            post(mail::settings::admin_test),
+        )
         .route("/api/admin/usage/logs", get(usage::admin::list_logs))
         .route("/api/admin/usage/summary", get(usage::admin::summary))
         .route("/api/admin/finance/stats", get(finance::admin::stats))

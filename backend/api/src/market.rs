@@ -90,19 +90,22 @@ pub enum SlotState {
     None,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimelineSlot {
     state: SlotState,
     passed: i64,
     total: i64,
+    #[serde(default)]
+    failed_models: Vec<String>,
 }
 
 impl TimelineSlot {
-    fn new(total: i64, passed: i64) -> Self {
+    fn new(cell: &SlotCell) -> Self {
         Self {
-            state: slot_state(total, passed),
-            passed,
-            total,
+            state: slot_state(cell.total, cell.ok),
+            passed: cell.ok,
+            total: cell.total,
+            failed_models: cell.failed_models.clone(),
         }
     }
 }
@@ -256,6 +259,8 @@ pub struct MarketListing {
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
     has_time_discount: bool,
+    #[serde(default)]
+    available: Option<bool>,
     avg_ttft_ms: Option<i64>,
     today_requests: i64,
 }
@@ -283,6 +288,7 @@ struct ListingRow {
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
     has_time_discount: bool,
+    available: Option<bool>,
 }
 
 #[derive(Default, Clone, Copy, sqlx::FromRow)]
@@ -412,7 +418,17 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 t.vendor AS tier_vendor, t.name AS tier_name, c.protocol, l.multiplier_bps,
                 COALESCE(l.rpm_limit, c.rpm_limit) AS rpm_limit,
                 EXISTS (SELECT 1 FROM base_model_time_prices tp
-                        WHERE tp.base_model_id = b.id AND tp.is_active) AS has_time_discount
+                        WHERE tp.base_model_id = b.id AND tp.is_active) AS has_time_discount,
+                COALESCE(
+                    (SELECT p.ok FROM listing_probes p
+                     WHERE p.listing_id = l.id
+                       AND p.created_at > GREATEST(COALESCE(l.tested_at, '-infinity'),
+                                                   now() - interval '1 hour')
+                       AND p.error_kind IS DISTINCT FROM 'rate_limited'
+                     ORDER BY p.created_at DESC LIMIT 1),
+                    CASE WHEN l.test_status = 'passed'
+                              AND l.tested_at > now() - interval '1 hour' THEN true END
+                ) AS available
          FROM listings l
          JOIN merchants m ON m.id = l.merchant_id
          JOIN channels c ON c.id = l.channel_id
@@ -487,13 +503,14 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         .map(|row| (row.listing_id, row.agg))
         .collect();
 
-    let slots: Vec<(Uuid, i32, i64, i64)> = sqlx::query_as(
+    let slots: Vec<SlotRow> = sqlx::query_as(
         "SELECT l.channel_id,
                 least($3, greatest(0, floor(
                     (extract(epoch FROM p.created_at) * 1000 - $1) / $2
                 )))::int AS slot,
                 count(*) AS total,
-                count(*) FILTER (WHERE p.ok) AS ok_count
+                count(*) FILTER (WHERE p.ok) AS ok_count,
+                COALESCE(array_agg(DISTINCT p.base_model_id) FILTER (WHERE NOT p.ok), '{}')
          FROM listing_probes p
          JOIN listings l ON l.id = p.listing_id
          WHERE p.created_at >= to_timestamp($1 / 1000.0)
@@ -507,13 +524,14 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     .map_err(internal("aggregate market timeline"))?;
     let timelines = bucket_slots(slots);
 
-    let quality_slots: Vec<(Uuid, i32, i64, i64)> = sqlx::query_as(
+    let quality_slots: Vec<SlotRow> = sqlx::query_as(
         "SELECT channel_id,
                 least($3, greatest(0, floor(
                     (extract(epoch FROM created_at) * 1000 - $1) / $2
                 )))::int AS slot,
                 count(*) AS total,
-                count(*) FILTER (WHERE verdict = 'passed') AS ok_count
+                count(*) FILTER (WHERE verdict = 'passed') AS ok_count,
+                COALESCE(array_agg(DISTINCT base_model_id) FILTER (WHERE verdict <> 'passed'), '{}')
          FROM listing_quality_probes
          WHERE created_at >= to_timestamp($1 / 1000.0) AND verdict <> 'error'
          GROUP BY 1, 2",
@@ -656,6 +674,7 @@ fn assemble(
                     multiplier_bps: row.multiplier_bps,
                     rpm_limit: row.rpm_limit,
                     has_time_discount: row.has_time_discount,
+                    available: row.available,
                     avg_ttft_ms: listing_totals.avg_ttft_ms(),
                     today_requests: used.today_requests,
                 });
@@ -900,31 +919,35 @@ struct UsageAggRow {
     agg: UsageAgg,
 }
 
-type SlotMap = HashMap<Uuid, Vec<(i64, i64)>>;
+type SlotRow = (Uuid, i32, i64, i64, Vec<String>);
+type SlotMap = HashMap<Uuid, Vec<SlotCell>>;
 
-fn bucket_slots(rows: Vec<(Uuid, i32, i64, i64)>) -> SlotMap {
+#[derive(Default, Clone)]
+struct SlotCell {
+    total: i64,
+    ok: i64,
+    failed_models: Vec<String>,
+}
+
+fn bucket_slots(rows: Vec<SlotRow>) -> SlotMap {
     let mut map: SlotMap = HashMap::new();
-    for (channel_id, slot, total, ok_count) in rows {
+    for (channel_id, slot, total, ok_count, failed_models) in rows {
         let entry = map
             .entry(channel_id)
-            .or_insert_with(|| vec![(0, 0); TIMELINE_SLOTS]);
+            .or_insert_with(|| vec![SlotCell::default(); TIMELINE_SLOTS]);
         if let Some(cell) = usize::try_from(slot).ok().and_then(|i| entry.get_mut(i)) {
-            cell.0 += total;
-            cell.1 += ok_count;
+            cell.total += total;
+            cell.ok += ok_count;
+            cell.failed_models.extend(failed_models);
         }
     }
     map
 }
 
-fn to_timeline(cells: Option<&Vec<(i64, i64)>>) -> Vec<TimelineSlot> {
+fn to_timeline(cells: Option<&Vec<SlotCell>>) -> Vec<TimelineSlot> {
     cells
-        .map(|cells| {
-            cells
-                .iter()
-                .map(|&(t, ok)| TimelineSlot::new(t, ok))
-                .collect()
-        })
-        .unwrap_or_else(|| vec![TimelineSlot::new(0, 0); TIMELINE_SLOTS])
+        .map(|cells| cells.iter().map(TimelineSlot::new).collect())
+        .unwrap_or_else(|| vec![TimelineSlot::new(&SlotCell::default()); TIMELINE_SLOTS])
 }
 
 fn health_of(success_rate_pct: Option<f64>) -> MerchantHealth {

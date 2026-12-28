@@ -20,8 +20,9 @@ sqlx = { version = "0.9.1", features = ["postgres", "runtime-tokio", "uuid"] }
 base64 = "0.22"
 sha2 = "0.11"
 uuid = { version = "1", features = ["serde"] }
-reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "http2", "system-proxy"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "http2", "system-proxy", "form"] }
 rsa = { version = "0.9", features = ["sha2"] }
 md-5 = "0.11"
 hex = "0.4"
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls-tls"] }
 hmac = "0.13"

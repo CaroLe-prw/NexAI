@@ -1,0 +1,454 @@
+import { Loader2Icon } from "lucide-react"
+import { useEffect, useState } from "react"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { errorMessage } from "@/lib/api"
+import {
+  getAdminEmailSettings,
+  sendTestEmail,
+  setEmailSettingsEnabled,
+  updateEmailSettings,
+  type EmailSettings,
+  type EmailSettingsInput,
+} from "@/lib/email"
+import { useToast } from "@/providers/toast-context"
+
+const EMPTY_INPUT: EmailSettingsInput = {
+  host: "",
+  port: 465,
+  tls_mode: "tls",
+  username: "",
+  password: null,
+  from_name: "",
+  from_address: "",
+  site_url: "",
+  code_ttl_minutes: 10,
+  reset_ttl_minutes: 30,
+  code_subject: null,
+  code_body: null,
+  reset_subject: null,
+  reset_body: null,
+}
+
+function toInput(settings: EmailSettings): EmailSettingsInput {
+  return {
+    host: settings.host ?? "",
+    port: settings.port ?? 465,
+    tls_mode: settings.tls_mode ?? "tls",
+    username: settings.username ?? "",
+    password: null,
+    from_name: settings.from_name ?? "",
+    from_address: settings.from_address ?? "",
+    site_url: settings.site_url ?? "",
+    code_ttl_minutes: settings.code_ttl_minutes ?? 10,
+    reset_ttl_minutes: settings.reset_ttl_minutes ?? 30,
+    code_subject: settings.code_subject,
+    code_body: settings.code_body,
+    reset_subject: settings.reset_subject,
+    reset_body: settings.reset_body,
+  }
+}
+
+export function EmailSettingsPanel() {
+  const { toast } = useToast()
+  const [settings, setSettings] = useState<EmailSettings | null>(null)
+  const [form, setForm] = useState<EmailSettingsInput>(EMPTY_INPUT)
+  const [password, setPassword] = useState("")
+  const [codeSubject, setCodeSubject] = useState("")
+  const [codeBody, setCodeBody] = useState("")
+  const [resetSubject, setResetSubject] = useState("")
+  const [resetBody, setResetBody] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [toggling, setToggling] = useState(false)
+  const [testTo, setTestTo] = useState("")
+  const [testing, setTesting] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getAdminEmailSettings(controller.signal)
+      .then((data) => {
+        setSettings(data)
+        setForm(toInput(data))
+        setPassword("")
+        setCodeSubject(data.code_subject ?? data.defaults?.code_subject ?? "")
+        setCodeBody(data.code_body ?? data.defaults?.code_body ?? "")
+        setResetSubject(data.reset_subject ?? data.defaults?.reset_subject ?? "")
+        setResetBody(data.reset_body ?? data.defaults?.reset_body ?? "")
+        setError(null)
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return
+        setError(errorMessage(cause, "邮件配置加载失败"))
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [reloadToken])
+
+  function patch<K extends keyof EmailSettingsInput>(key: K, value: EmailSettingsInput[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  async function handleSave() {
+    if (saving) return
+    setSaving(true)
+    try {
+      const saved = await updateEmailSettings({
+        ...form,
+        host: form.host.trim(),
+        username: form.username.trim(),
+        from_name: form.from_name?.trim() || null,
+        from_address: form.from_address.trim(),
+        site_url: form.site_url.trim(),
+        code_subject: codeSubject.trim() || null,
+        code_body: codeBody.trim() || null,
+        reset_subject: resetSubject.trim() || null,
+        reset_body: resetBody.trim() || null,
+        password: password.trim() || null,
+      })
+      setSettings(saved)
+      setForm(toInput(saved))
+      setPassword("")
+      setCodeSubject(saved.code_subject ?? saved.defaults?.code_subject ?? "")
+      setCodeBody(saved.code_body ?? saved.defaults?.code_body ?? "")
+      setResetSubject(saved.reset_subject ?? saved.defaults?.reset_subject ?? "")
+      setResetBody(saved.reset_body ?? saved.defaults?.reset_body ?? "")
+      toast.success("邮件配置已保存", "已保存")
+    } catch (cause) {
+      toast.error(errorMessage(cause), "保存失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleToggle(checked: boolean) {
+    if (toggling) return
+    setToggling(true)
+    try {
+      const saved = await setEmailSettingsEnabled(checked)
+      setSettings(saved)
+      setForm(toInput(saved))
+      toast.success(checked ? "邮件服务已启用，注册与找回密码已开放" : "邮件服务已停用")
+    } catch (cause) {
+      toast.error(errorMessage(cause), "操作失败")
+    } finally {
+      setToggling(false)
+    }
+  }
+
+  async function handleTest() {
+    if (testing) return
+    const to = testTo.trim()
+    if (!to) {
+      toast.error("请输入测试收件邮箱", "无法发送")
+      return
+    }
+    setTesting(true)
+    try {
+      await sendTestEmail(to)
+      toast.success(`测试邮件已发送至 ${to}`, "发送成功")
+    } catch (cause) {
+      toast.error(errorMessage(cause, "测试邮件发送失败"), "发送失败")
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  function fillCurrentSite() {
+    patch("site_url", window.location.origin)
+  }
+
+  function restoreTemplates() {
+    setCodeSubject(settings?.defaults?.code_subject ?? "")
+    setCodeBody(settings?.defaults?.code_body ?? "")
+    setResetSubject(settings?.defaults?.reset_subject ?? "")
+    setResetBody(settings?.defaults?.reset_body ?? "")
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
+        <Loader2Icon className="size-4 animate-spin" />
+        正在加载邮件配置…
+      </div>
+    )
+  }
+  if (error) {
+    return (
+      <div className="rounded-2xl border bg-card p-10 text-center">
+        <div className="text-sm font-semibold text-destructive">{error}</div>
+        <Button size="xs" variant="outline" className="mt-3" onClick={() => setReloadToken((n) => n + 1)}>
+          重试
+        </Button>
+      </div>
+    )
+  }
+
+  const configured =
+    settings?.host !== null &&
+    settings?.port !== null &&
+    settings?.username !== null &&
+    settings?.has_password &&
+    settings?.from_address !== null &&
+    settings?.site_url !== null
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
+        <div>
+          <h2 className="text-base font-semibold">邮件服务（SMTP）</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            启用后开放邮箱验证码注册与忘记密码；停用后注册暂不开放
+          </p>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium">启用邮件服务</div>
+            <div className="text-xs text-muted-foreground">开启即同时开启忘记密码</div>
+          </div>
+          <Switch
+            checked={settings?.enabled ?? false}
+            disabled={toggling}
+            aria-label="启用邮件服务"
+            onCheckedChange={(checked: boolean) => void handleToggle(checked)}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="mail-host">SMTP 服务器</Label>
+            <Input
+              id="mail-host"
+              value={form.host}
+              onChange={(e) => patch("host", e.target.value)}
+              placeholder="smtp.qq.com"
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-port">端口</Label>
+            <Input
+              id="mail-port"
+              type="number"
+              value={String(form.port)}
+              onChange={(e) => patch("port", Number(e.target.value) || 0)}
+              placeholder="465"
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-tls">加密方式</Label>
+            <select
+              id="mail-tls"
+              value={form.tls_mode}
+              onChange={(e) => patch("tls_mode", e.target.value as EmailSettingsInput["tls_mode"])}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <option value="tls">TLS / SSL（如 465）</option>
+              <option value="starttls">STARTTLS（如 587）</option>
+              <option value="none">不加密</option>
+            </select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-username">SMTP 用户名</Label>
+            <Input
+              id="mail-username"
+              value={form.username}
+              onChange={(e) => patch("username", e.target.value)}
+              placeholder="登录账号（通常为邮箱）"
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="mail-password">SMTP 密码 / 授权码</Label>
+            <Input
+              id="mail-password"
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={settings?.has_password ? "••••••••" : "请填写"}
+              className="font-mono text-xs"
+            />
+            <p className="text-[12px] text-muted-foreground">
+              {settings?.has_password
+                ? `密码已配置${settings.password_hint ? `（${settings.password_hint}）` : ""}，留空以保留当前值。`
+                : "首次配置必须填写。"}
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-from-address">发件人邮箱</Label>
+            <Input
+              id="mail-from-address"
+              value={form.from_address}
+              onChange={(e) => patch("from_address", e.target.value)}
+              placeholder="noreply@example.com"
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-from-name">发件人名称</Label>
+            <Input
+              id="mail-from-name"
+              value={form.from_name ?? ""}
+              onChange={(e) => patch("from_name", e.target.value)}
+              placeholder="NexAI"
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2 sm:col-span-2">
+            <Label htmlFor="mail-site-url">站点地址</Label>
+            <div className="flex gap-2">
+              <Input
+                id="mail-site-url"
+                value={form.site_url}
+                onChange={(e) => patch("site_url", e.target.value)}
+                placeholder="https://your-domain.com"
+                className="font-mono text-xs"
+              />
+              <Button type="button" size="xs" variant="outline" onClick={fillCurrentSite}>
+                使用当前站点
+              </Button>
+            </div>
+            <p className="text-[12px] text-muted-foreground">
+              用于拼接重置密码链接：站点地址 + /reset-password?token=...
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-code-ttl">注册验证码有效期（分钟）</Label>
+            <Input
+              id="mail-code-ttl"
+              type="number"
+              value={String(form.code_ttl_minutes)}
+              onChange={(e) => patch("code_ttl_minutes", Number(e.target.value) || 0)}
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-reset-ttl">重置链接有效期（分钟）</Label>
+            <Input
+              id="mail-reset-ttl"
+              type="number"
+              value={String(form.reset_ttl_minutes)}
+              onChange={(e) => patch("reset_ttl_minutes", Number(e.target.value) || 0)}
+              className="font-mono text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
+            {saving && <Loader2Icon className="animate-spin" />}
+            保存
+          </Button>
+          {!configured && (
+            <span className="text-[12px] text-muted-foreground">
+              填好 SMTP 与发件配置后才能启用
+            </span>
+          )}
+        </div>
+      </div>
+
+
+      <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">邮件模板</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              正文为 HTML，留空则使用默认模板；保存时与 SMTP 配置一起提交
+            </p>
+          </div>
+          <Button type="button" size="xs" variant="outline" onClick={restoreTemplates}>
+            恢复默认模板
+          </Button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="mail-code-subject">注册验证码 · 邮件标题</Label>
+            <Input
+              id="mail-code-subject"
+              value={codeSubject}
+              onChange={(e) => setCodeSubject(e.target.value)}
+              placeholder={settings?.defaults?.code_subject ?? ""}
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-code-body">注册验证码 · 邮件正文（HTML）</Label>
+            <textarea
+              id="mail-code-body"
+              rows={5}
+              value={codeBody}
+              onChange={(e) => setCodeBody(e.target.value)}
+              placeholder={settings?.defaults?.code_body ?? ""}
+              className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+            <p className="text-[12px] text-muted-foreground">
+              可用变量：{"{{site_name}}"} 站点 / 发件人名称、{"{{code}}"} 验证码、{"{{minutes}}"} 有效期分钟数
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-reset-subject">重置密码 · 邮件标题</Label>
+            <Input
+              id="mail-reset-subject"
+              value={resetSubject}
+              onChange={(e) => setResetSubject(e.target.value)}
+              placeholder={settings?.defaults?.reset_subject ?? ""}
+              className="font-mono text-xs"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="mail-reset-body">重置密码 · 邮件正文（HTML）</Label>
+            <textarea
+              id="mail-reset-body"
+              rows={5}
+              value={resetBody}
+              onChange={(e) => setResetBody(e.target.value)}
+              placeholder={settings?.defaults?.reset_body ?? ""}
+              className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+            <p className="text-[12px] text-muted-foreground">
+              可用变量：{"{{site_name}}"} 站点 / 发件人名称、{"{{reset_link}}"} 重置链接、{"{{minutes}}"} 有效期分钟数
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-2xl border bg-card p-5 shadow-2xs">
+        <div>
+          <h2 className="text-base font-semibold">发送测试邮件</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            使用已保存的配置（需先填好并保存）向外发送一封测试邮件
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Input
+            value={testTo}
+            onChange={(e) => setTestTo(e.target.value)}
+            placeholder="收件邮箱"
+            className="max-w-xs font-mono text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={testing || !configured}
+            onClick={() => void handleTest()}
+          >
+            {testing && <Loader2Icon className="animate-spin" />}
+            发送测试
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

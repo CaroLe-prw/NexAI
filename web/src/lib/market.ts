@@ -18,12 +18,19 @@ export const MARKET_HEALTH_META: Record<
   },
 }
 
+export const MODEL_AVAILABILITY_LABEL: Record<string, string> = {
+  true: "可用：最近一次监测成功",
+  false: "不可用：最近一次监测失败",
+  null: "暂无监测数据",
+}
+
 export type MarketSlotState = "ok" | "warn" | "err" | "none"
 
 export type MarketTimelineSlot = {
   state: MarketSlotState
   passed: number
   total: number
+  failed_models: string[]
 }
 
 export const MARKET_WINDOWS: readonly MarketWindow[] = ["2h", "6h", "12h", "24h", "7d"]
@@ -50,6 +57,7 @@ export type MarketListing = {
   multiplier_bps: number
   rpm_limit: number | null
   has_time_discount: boolean
+  available: boolean | null
   avg_ttft_ms: number | null
   today_requests: number
 }
@@ -167,6 +175,10 @@ export type MarketView = {
   merchants: MarketMerchant[]
 }
 
+function normalizeTimeline(slots: MarketTimelineSlot[] | undefined): MarketTimelineSlot[] {
+  return (slots ?? []).map((slot) => ({ ...slot, failed_models: slot.failed_models ?? [] }))
+}
+
 export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
   const view = await request<MarketView>(
     `/api/market/merchants?window=${encodeURIComponent(window)}`,
@@ -178,10 +190,10 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
     merchants: (view.merchants ?? []).map((merchant) => ({
       ...merchant,
       tier_badges: merchant.tier_badges ?? [],
-      timeline: merchant.timeline ?? [],
-      quality_timeline: merchant.quality_timeline ?? [],
+      timeline: normalizeTimeline(merchant.timeline),
+      quality_timeline: normalizeTimeline(merchant.quality_timeline),
       quality: merchant.quality ?? [],
-      listings: merchant.listings ?? [],
+      listings: (merchant.listings ?? []).map((l) => ({ ...l, available: l.available ?? null })),
       latest_pelican: merchant.latest_pelican ?? null,
     })),
   }

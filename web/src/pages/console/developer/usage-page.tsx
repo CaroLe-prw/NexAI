@@ -113,14 +113,21 @@ export function UsagePage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    Promise.all([listApiKeys(controller.signal), listModelOptions(controller.signal)])
-      .then(([keys, models]) => {
+    listApiKeys(controller.signal)
+      .then((keys) => {
         setApiKeyOptions(keys.map((k) => [k.id, k.name]))
+      })
+      .catch((error: unknown) => {
+        if (isAbortError(error)) return
+        toast.error(errorMessage(error), "API Key 筛选项加载失败")
+      })
+    listModelOptions(controller.signal)
+      .then((models) => {
         setModelOptions(models.map((m) => m.id).sort())
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        toast.error(errorMessage(error), "筛选项加载失败")
+        toast.error(errorMessage(error), "模型筛选项加载失败")
       })
     return () => controller.abort()
   }, [toast])

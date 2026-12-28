@@ -11,6 +11,9 @@ import { AuthProvider } from "@/providers/auth-provider"
 import { ThemeProvider } from "@/providers/theme-provider"
 import { ToastProvider } from "@/providers/toast-provider"
 
+const ResetPasswordPage = lazy(() =>
+  import("@/pages/reset-password-page").then((m) => ({ default: m.ResetPasswordPage })),
+)
 const ConsoleLayout = lazy(() =>
   import("@/components/layout/console-layout").then((m) => ({ default: m.ConsoleLayout })),
 )
@@ -62,6 +65,9 @@ const MerchantSettlementsPage = lazy(() =>
 const MerchantUsagePage = lazy(() =>
   import("@/pages/console/merchant/usage-page").then((m) => ({ default: m.MerchantUsagePage })),
 )
+const OAuthCallbackPage = lazy(() =>
+  import("@/pages/oauth-callback-page").then((m) => ({ default: m.OAuthCallbackPage })),
+)
 const ApiKeysPage = lazy(() =>
   import("@/pages/console/developer/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
 )
@@ -112,6 +118,16 @@ function App() {
         <ToastProvider>
           <AuthProvider>
             <Routes>
+              <Route path="/auth/oauth/callback" element={<OAuthCallbackPage />} />
+              <Route
+                path="/reset-password"
+                element={
+                  <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                    <ResetPasswordPage />
+                  </Suspense>
+                }
+              />
+
               {/* 公开官网首页 */}
               <Route element={<MarketingShell />}>
                 <Route path="/" element={<HomePage />} />

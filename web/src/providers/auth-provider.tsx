@@ -64,6 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return result.user
   }, [])
 
+  const reloadUser = useCallback(async () => {
+    const next = await request<User>("/api/auth/me")
+    setUser(next)
+    setStatus("ready")
+  }, [])
+
   const logout = useCallback(async () => {
     userRef.current = null
     if (getToken()) {
@@ -83,9 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDialogOpen,
       setDialogMode,
       login,
+      reloadUser,
       logout,
     }),
-    [user, status, dialogOpen, dialogMode, openAuthDialog, login, logout],
+    [user, status, dialogOpen, dialogMode, openAuthDialog, login, reloadUser, logout],
   )
 
   return <AuthContext value={value}>{children}</AuthContext>

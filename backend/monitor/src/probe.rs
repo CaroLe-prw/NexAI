@@ -32,6 +32,7 @@ pub enum ErrorKind {
     Http,
     Stream,
     InvalidUrl,
+    ModelUnsupported,
 }
 
 impl ErrorKind {
@@ -44,6 +45,7 @@ impl ErrorKind {
             Self::Http => "http",
             Self::Stream => "stream",
             Self::InvalidUrl => "invalid_url",
+            Self::ModelUnsupported => "model_unsupported",
         }
     }
 }
@@ -387,6 +389,8 @@ fn classify_status(status: StatusCode, body: &str) -> ProbeResult {
         ErrorKind::Auth
     } else if status == StatusCode::TOO_MANY_REQUESTS {
         ErrorKind::RateLimited
+    } else if is_model_unsupported(status, body) {
+        ErrorKind::ModelUnsupported
     } else {
         ErrorKind::Http
     };
@@ -395,6 +399,19 @@ fn classify_status(status: StatusCode, body: &str) -> ProbeResult {
         Some(status),
         format!("上游返回 HTTP {}: {}", status.as_u16(), snippet(body)),
     )
+}
+
+fn is_model_unsupported(status: StatusCode, body: &str) -> bool {
+    if !status.is_client_error() {
+        return false;
+    }
+    let body = body.to_lowercase();
+    body.contains("model_not_found")
+        || (status == StatusCode::NOT_FOUND
+            && body.contains("model")
+            && ["not supported", "does not exist", "not found", "not_found"]
+                .iter()
+                .any(|marker| body.contains(marker)))
 }
 
 async fn read_error_body(response: &mut Response) -> String {
@@ -508,5 +525,30 @@ mod tests {
             Some(ErrorKind::RateLimited)
         );
         assert_eq!(kind(StatusCode::BAD_GATEWAY, ""), Some(ErrorKind::Http));
+    }
+
+    #[test]
+    fn unsupported_model_is_recognised() {
+        let kind = |status, body| classify_status(status, body).error_kind;
+        for body in [
+            r#"{"error":{"message":"Model \"x\" is not supported by any configured account in this group","type":"model_not_found"}}"#,
+            r#"{"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}"#,
+            r#"{"error":{"message":"models/x is not found for API version v1beta"}}"#,
+        ] {
+            assert_eq!(
+                kind(StatusCode::NOT_FOUND, body),
+                Some(ErrorKind::ModelUnsupported)
+            );
+        }
+        for (status, body) in [
+            (StatusCode::NOT_FOUND, "404 page not found"),
+            (
+                StatusCode::BAD_REQUEST,
+                "'max_tokens' is not supported with this model",
+            ),
+            (StatusCode::SERVICE_UNAVAILABLE, "model_not_found"),
+        ] {
+            assert_eq!(kind(status, body), Some(ErrorKind::Http), "{body}");
+        }
     }
 }
