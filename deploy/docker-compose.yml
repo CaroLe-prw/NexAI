@@ -14,44 +14,12 @@ x-backend: &backend
 x-backend-env: &backend-env
   TZ: Asia/Shanghai
   RUST_LOG: ${RUST_LOG:-info,sqlx=warn}
-  DATABASE_URL: postgres://nexai:${POSTGRES_PASSWORD:?请填写 POSTGRES_PASSWORD}@postgres:5432/nexai
+  DATABASE_URL: postgres://${POSTGRES_USER:-nexai}:${POSTGRES_PASSWORD:?请填写 POSTGRES_PASSWORD}@${POSTGRES_HOST:?请填写 POSTGRES_HOST}:5432/${POSTGRES_DB:-nexai}
   DATABASE_AUTO_MIGRATE: "false"
-  REDIS_URL: redis://:${REDIS_PASSWORD:?请填写 REDIS_PASSWORD}@redis:6379/0
+  REDIS_URL: redis://:${REDIS_PASSWORD:?请填写 REDIS_PASSWORD}@${REDIS_HOST:?请填写 REDIS_HOST}:6379/${REDIS_DB:-0}
   CHANNEL_KEY_ENCRYPTION_KEY: ${CHANNEL_KEY_ENCRYPTION_KEY:?请填写 CHANNEL_KEY_ENCRYPTION_KEY}
 
 services:
-  postgres:
-    image: postgres:17-alpine
-    restart: unless-stopped
-    logging: *logging
-    environment:
-      POSTGRES_USER: nexai
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请填写 POSTGRES_PASSWORD}
-      POSTGRES_DB: nexai
-      TZ: Asia/Shanghai
-    volumes:
-      - pg-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nexai -d nexai"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    logging: *logging
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?请填写 REDIS_PASSWORD}"]
-    environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD}
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
   api:
     <<: *backend
     command: ["api"]
@@ -60,11 +28,9 @@ services:
       API_ADDR: 0.0.0.0:18081
       DATABASE_AUTO_MIGRATE: "true"
       OAUTH_ALLOWED_HOSTS: ${OAUTH_ALLOWED_HOSTS:-}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    networks:
+      - default
+      - panel
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18081/api/ready"]
       interval: 10s
@@ -79,6 +45,8 @@ services:
       <<: *backend-env
       GATEWAY_ADDR: 0.0.0.0:18082
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
+    networks:
+      - panel
     depends_on:
       api:
         condition: service_healthy
@@ -97,6 +65,8 @@ services:
     command: ["monitor"]
     environment:
       <<: *backend-env
+    networks:
+      - panel
     depends_on:
       api:
         condition: service_healthy
@@ -114,11 +84,6 @@ services:
       - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-18080}:80"
 
 networks:
-  default:
-    ipam:
-      config:
-        - subnet: ${DOCKER_SUBNET:-172.30.88.0/24}
-
-volumes:
-  pg-data:
-  redis-data:
+  panel:
+    external: true
+    name: ${PANEL_NETWORK:-1panel-network}
