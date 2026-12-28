@@ -1,0 +1,124 @@
+name: nexai-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-backend: &backend
+  image: ghcr.io/carole-prw/nexai-backend:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  logging: *logging
+
+x-backend-env: &backend-env
+  TZ: Asia/Shanghai
+  RUST_LOG: ${RUST_LOG:-info,sqlx=warn}
+  DATABASE_URL: postgres://nexai:${POSTGRES_PASSWORD:?请填写 POSTGRES_PASSWORD}@postgres:5432/nexai
+  DATABASE_AUTO_MIGRATE: "false"
+  REDIS_URL: redis://:${REDIS_PASSWORD:?请填写 REDIS_PASSWORD}@redis:6379/0
+  CHANNEL_KEY_ENCRYPTION_KEY: ${CHANNEL_KEY_ENCRYPTION_KEY:?请填写 CHANNEL_KEY_ENCRYPTION_KEY}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: nexai
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请填写 POSTGRES_PASSWORD}
+      POSTGRES_DB: nexai
+      TZ: Asia/Shanghai
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nexai -d nexai"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *logging
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?请填写 REDIS_PASSWORD}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    command: ["api"]
+    environment:
+      <<: *backend-env
+      API_ADDR: 0.0.0.0:18081
+      DATABASE_AUTO_MIGRATE: "true"
+      OAUTH_ALLOWED_HOSTS: ${OAUTH_ALLOWED_HOSTS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18081/api/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  gateway:
+    <<: *backend
+    command: ["gateway"]
+    environment:
+      <<: *backend-env
+      GATEWAY_ADDR: 0.0.0.0:18082
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${GATEWAY_PORT:-18082}:18082"
+    stop_grace_period: 70s
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:18082/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  monitor:
+    <<: *backend
+    command: ["monitor"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    image: ghcr.io/carole-prw/nexai-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:?请填写 GATEWAY_PUBLIC_URL}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-18080}:80"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.30.88.0/24}
+
+volumes:
+  pg-data:
+  redis-data:

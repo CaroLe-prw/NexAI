@@ -5,6 +5,7 @@ mod auth;
 mod base_models;
 mod catalog;
 mod channel_tiers;
+mod create_admin;
 mod epay;
 mod finance;
 mod gmpay;
@@ -59,6 +60,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = db::connect(&db_cfg).await?;
     if db_cfg.auto_migrate {
         db::migrate(&db).await?;
+    }
+    let mut args = env::args().skip(1);
+    match args.next().as_deref() {
+        None => {}
+        Some("create-admin") => return create_admin::run(&db, args.next()).await,
+        Some(other) => return Err(format!("未知命令: {other}").into()),
     }
     let redis = cache::connect(&RedisConfig::from_env()?).await?;
 

@@ -1,3 +1,5 @@
+import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
+
 export type ApiKeyStatus = "active" | "disabled" | "revoked"
 export type KeyRoutingMode = "smart" | "merchants"
 export type SmartRoutingPreset = "recommended" | "cheapest" | "cache" | "fastest" | "custom"
@@ -72,7 +74,7 @@ export type SelectableModelOption = {
 
 export type SnippetProtocol = "curl" | "openai" | "anthropic"
 
-export const GATEWAY_BASE_URL = "https://api.nexai.io/v1"
+export const GATEWAY_BASE_URL = `${GATEWAY_ORIGIN}/v1`
 
 export const SMART_PRESETS: Record<
   Exclude<SmartRoutingPreset, "custom">,
@@ -178,7 +180,7 @@ resp = client.chat.completions.create(
 print(resp.choices[0].message.content)`
   }
 
-  return `export ANTHROPIC_BASE_URL="https://api.nexai.io"
+  return `export ANTHROPIC_BASE_URL="${GATEWAY_ORIGIN}"
 export ANTHROPIC_API_KEY="${apiKey}"
 
 # 启动 Claude Code 或直接调用 Anthropic SDK
