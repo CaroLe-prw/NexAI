@@ -239,11 +239,11 @@ pub async fn admin_update(
     .bind(&site_url)
     .bind(input.code_ttl_minutes)
     .bind(input.reset_ttl_minutes)
+    .bind(current.user_id)
     .bind(&code_subject)
     .bind(&code_body)
     .bind(&reset_subject)
     .bind(&reset_body)
-    .bind(current.user_id)
     .execute(&state.db)
     .await
     .map_err(internal("update email settings"))?;
