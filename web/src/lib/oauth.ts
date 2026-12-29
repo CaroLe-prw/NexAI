@@ -32,8 +32,6 @@ export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   provider_disabled: "该登录方式已停用",
   token_exchange_failed: "第三方平台拒绝了授权，请检查 Client ID 和密钥",
   userinfo_failed: "获取第三方账号信息失败，请重试",
-  email_missing: "第三方账号没有提供邮箱，无法登录",
-  email_unverified: "第三方账号的邮箱尚未验证，无法登录",
   account_disabled: "账号已被禁用，请联系管理员",
   internal: "登录失败，请稍后重试",
 }
@@ -53,6 +51,25 @@ export function exchangeOAuthTicket(ticket: string) {
     method: "POST",
     body: { ticket },
   })
+}
+
+export type PendingOAuthSignup = {
+  provider_name: string
+  email: string | null
+  email_locked: boolean
+}
+
+export function getPendingOAuthSignup(ticket: string) {
+  return request<PendingOAuthSignup>("/api/auth/oauth/pending", { method: "POST", body: { ticket } })
+}
+
+export function completeOAuthSignup(input: {
+  ticket: string
+  email: string
+  code: string
+  password: string
+}) {
+  return request<{ token: string }>("/api/auth/oauth/complete", { method: "POST", body: input })
 }
 
 export async function listAdminOAuthProviders(signal?: AbortSignal): Promise<AdminOAuthProvider[]> {

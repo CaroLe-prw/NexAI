@@ -99,6 +99,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/auth/oauth/{provider}/start", get(auth::oauth::start))
         .route("/api/auth/oauth/exchange", post(auth::oauth::exchange))
+        .route("/api/auth/oauth/pending", post(auth::oauth::pending))
+        .route("/api/auth/oauth/complete", post(auth::oauth::complete))
         .route(
             "/api/auth/oauth/{provider}/callback",
             get(auth::oauth::callback),
@@ -114,6 +116,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protected = Router::new()
         .route("/api/auth/logout", post(auth::login::logout))
         .route("/api/auth/me", get(auth::login::me))
+        .route(
+            "/api/auth/password/change",
+            post(auth::change_password::change),
+        )
         .route("/api/platform-settings", get(settings::get))
         .route("/api/models", get(api_keys::models))
         .route("/api/keys", get(api_keys::list).post(api_keys::create))

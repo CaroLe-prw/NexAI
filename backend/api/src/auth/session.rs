@@ -135,6 +135,30 @@ pub async fn revoke(pool: &RedisPool, token: &str, user_id: Uuid) -> Result<(), 
         .map_err(internal("revoke session"))
 }
 
+pub async fn revoke_others(
+    pool: &RedisPool,
+    user_id: Uuid,
+    current_token: &str,
+) -> Result<(), ApiError> {
+    let user_key = user_sessions_key(user_id);
+    let current = token_digest(current_token);
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    let digests: Vec<String> = redis::cmd("SMEMBERS")
+        .arg(&user_key)
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("list user sessions"))?;
+    let mut pipe = redis::pipe();
+    pipe.atomic();
+    for digest in digests.iter().filter(|digest| **digest != current) {
+        pipe.del(session_key(digest)).ignore();
+        pipe.srem(&user_key, digest).ignore();
+    }
+    pipe.query_async::<()>(&mut conn)
+        .await
+        .map_err(internal("revoke other sessions"))
+}
+
 pub async fn revoke_all(pool: &RedisPool, user_id: Uuid) -> Result<usize, ApiError> {
     let user_key = user_sessions_key(user_id);
     let mut conn = pool.get().await.map_err(internal("redis pool"))?;

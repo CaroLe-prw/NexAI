@@ -9,12 +9,15 @@ import { takeLoginRedirect } from "@/lib/login-redirect"
 import { exchangeOAuthTicket, oauthErrorMessage } from "@/lib/oauth"
 import { useAuth } from "@/providers/auth-context"
 
+import { OAuthCompleteForm } from "./oauth-complete-form"
+
 export function OAuthCallbackPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { reloadUser, openAuthDialog } = useAuth()
   const [exchangeError, setExchangeError] = useState<string | null>(null)
   const ticket = params.get("ticket")
+  const pending = params.get("pending")
   const failure = params.get("error")
 
   useEffect(() => {
@@ -33,6 +36,8 @@ export function OAuthCallbackPage() {
       cancelled = true
     }
   }, [ticket, failure, navigate, reloadUser])
+
+  if (pending) return <OAuthCompleteForm ticket={pending} />
 
   const error = ticket ? exchangeError : oauthErrorMessage(failure)
 

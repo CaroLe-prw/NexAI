@@ -35,6 +35,14 @@ async fn acquire_slot() -> Result<SemaphorePermit<'static>, ApiError> {
     }
 }
 
+pub fn validate(password: &str) -> Result<(), ApiError> {
+    if (8..=128).contains(&password.chars().count()) {
+        Ok(())
+    } else {
+        Err(ApiError::InvalidPasswordLength)
+    }
+}
+
 pub async fn hash(password: String) -> Result<String, ApiError> {
     let permit = acquire_slot().await?;
     tokio::task::spawn_blocking(move || {

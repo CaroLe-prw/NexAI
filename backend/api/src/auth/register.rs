@@ -31,9 +31,7 @@ pub async fn register(
     {
         return Err(ApiError::InvalidEmail);
     }
-    if !(8..=128).contains(&input.password.chars().count()) {
-        return Err(ApiError::InvalidPasswordLength);
-    }
+    password::validate(&input.password)?;
     if crate::mail::settings::load_active(&state).await?.is_none() {
         return Err(ApiError::EmailNotConfigured);
     }

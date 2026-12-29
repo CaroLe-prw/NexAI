@@ -209,9 +209,7 @@ pub async fn reset(
     payload: Result<Json<ResetInput>, JsonRejection>,
 ) -> Result<ApiResponse<Empty>, ApiError> {
     let Json(input) = payload?;
-    if !(8..=128).contains(&input.password.chars().count()) {
-        return Err(ApiError::InvalidPasswordLength);
-    }
+    password::validate(&input.password)?;
     let token = input.token.trim();
     if !is_well_formed(token) {
         return Err(ApiError::ResetTokenInvalid);
@@ -294,7 +292,7 @@ fn site_name(config: &mail::settings::MailConfig) -> &str {
     }
 }
 
-fn normalize_email(raw: &str) -> Result<String, ApiError> {
+pub(super) fn normalize_email(raw: &str) -> Result<String, ApiError> {
     let email = raw.trim().to_ascii_lowercase();
     if email.len() > 254
         || !email_address::EmailAddress::is_valid(&email)

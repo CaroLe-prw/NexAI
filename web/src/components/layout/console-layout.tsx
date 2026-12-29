@@ -24,6 +24,7 @@ import {
 import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
+import { ChangePasswordDialog } from "@/components/auth/change-password-dialog"
 import { Logo } from "@/components/brand/logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -60,6 +61,7 @@ export function ConsoleLayout() {
   const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
   const { user, logout } = useAuth()
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const { toast } = useToast()
   const {
     merchants,
@@ -263,18 +265,29 @@ export function ConsoleLayout() {
                 <span>{user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="退出登录"
-              onClick={async () => {
-                navigate("/", { replace: true })
-                await logout()
-                toast("已退出登录")
-              }}
-            >
-              <LogOutIcon className="size-3.5 text-muted-foreground" />
-            </Button>
+            <div className="flex shrink-0 items-center">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="修改密码"
+                aria-label="修改密码"
+                onClick={() => setPasswordOpen(true)}
+              >
+                <KeyRoundIcon className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                title="退出登录"
+                onClick={async () => {
+                  navigate("/", { replace: true })
+                  await logout()
+                  toast("已退出登录")
+                }}
+              >
+                <LogOutIcon className="size-3.5 text-muted-foreground" />
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -283,6 +296,13 @@ export function ConsoleLayout() {
 
   return (
     <div className="flex min-h-screen bg-background">
+      {user && (
+        <ChangePasswordDialog
+          open={passwordOpen}
+          email={user.email}
+          onOpenChange={setPasswordOpen}
+        />
+      )}
       {/* 桌面端固定侧边栏 */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border lg:block">
         {sidebarContent}

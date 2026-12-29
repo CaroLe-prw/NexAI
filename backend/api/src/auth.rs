@@ -1,3 +1,4 @@
+pub mod change_password;
 pub mod email;
 pub mod login;
 pub mod middleware;

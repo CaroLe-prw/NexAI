@@ -14,7 +14,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::login::{self, LoginResult};
+use super::{
+    email,
+    login::{self, LoginResult},
+    password,
+};
 use crate::{
     response::{ApiError, ApiResponse, internal},
     state::AppState,
@@ -22,6 +26,7 @@ use crate::{
 
 const STATE_TTL_SECS: u64 = 600;
 const TICKET_TTL_SECS: u64 = 120;
+const PENDING_TTL_SECS: u64 = 30 * 60;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CLIENT_ID_CHARS: usize = 128;
 const MAX_SECRET_CHARS: usize = 256;
@@ -240,7 +245,8 @@ pub async fn callback(
         Err(_) => return redirect(&origin, "error", "invalid_request"),
     };
     match finish(&state, provider, &row, &params).await {
-        Ok(ticket) => redirect(&origin, "ticket", &ticket),
+        Ok(Outcome::Ticket(ticket)) => redirect(&origin, "ticket", &ticket),
+        Ok(Outcome::Pending(token)) => redirect(&origin, "pending", &token),
         Err(code) => redirect(&origin, "error", code),
     }
 }
@@ -266,6 +272,166 @@ pub async fn exchange(
         .ok_or(ApiError::Unauthorized)?;
     let result = login::establish_session(&state, user_id).await?;
     Ok(ApiResponse::ok(result))
+}
+
+enum Outcome {
+    Ticket(String),
+    Pending(String),
+}
+
+enum Resolution {
+    Login(Uuid),
+    Pending(PendingSignup),
+    Disabled,
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: Uuid,
+    email: String,
+    status: String,
+    has_password: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+struct PendingSignup {
+    provider: String,
+    provider_user_id: String,
+    display_name: Option<String>,
+    email: Option<String>,
+    user_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct PendingView {
+    provider_name: &'static str,
+    email: Option<String>,
+    email_locked: bool,
+}
+
+#[derive(Deserialize)]
+pub struct CompleteInput {
+    ticket: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    code: String,
+    password: String,
+}
+
+pub async fn pending(
+    State(state): State<AppState>,
+    payload: Result<Json<ExchangeInput>, JsonRejection>,
+) -> Result<ApiResponse<PendingView>, ApiError> {
+    let Json(input) = payload?;
+    let signup = load_pending(&state, input.ticket.trim()).await?;
+    let provider = Provider::parse(&signup.provider).ok_or(ApiError::OAuthPendingInvalid)?;
+    Ok(ApiResponse::ok(PendingView {
+        provider_name: provider.name(),
+        email: signup.email,
+        email_locked: signup.user_id.is_some(),
+    }))
+}
+
+pub async fn complete(
+    State(state): State<AppState>,
+    payload: Result<Json<CompleteInput>, JsonRejection>,
+) -> Result<ApiResponse<LoginResult>, ApiError> {
+    let Json(input) = payload?;
+    let ticket = input.ticket.trim();
+    let signup = load_pending(&state, ticket).await?;
+    password::validate(&input.password)?;
+    let user_id = match signup.user_id {
+        Some(user_id) => {
+            let hash = password::hash(input.password).await?;
+            let updated = sqlx::query(
+                "UPDATE users SET password_hash = $1
+                 WHERE id = $2 AND password_hash IS NULL AND status = 'active'",
+            )
+            .bind(hash)
+            .bind(user_id)
+            .execute(&state.db)
+            .await
+            .map_err(internal("set oauth user password"))?;
+            if updated.rows_affected() != 1 {
+                return Err(ApiError::OAuthPendingInvalid);
+            }
+            user_id
+        }
+        None => {
+            let email = email::normalize_email(&input.email)?;
+            if signup.email.as_deref() != Some(email.as_str()) {
+                email::verify_register_code(&state, &email, &input.code).await?;
+            }
+            let hash = password::hash(input.password).await?;
+            create_user(&state.db, &signup, &email, &hash).await?
+        }
+    };
+    let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
+    redis::cmd("DEL")
+        .arg(pending_key(ticket))
+        .query_async::<()>(&mut conn)
+        .await
+        .map_err(internal("consume pending oauth signup"))?;
+    drop(conn);
+    tracing::info!(provider = signup.provider, %user_id, "oauth signup completed");
+    Ok(ApiResponse::ok(
+        login::establish_session(&state, user_id).await?,
+    ))
+}
+
+async fn load_pending(state: &AppState, ticket: &str) -> Result<PendingSignup, ApiError> {
+    if !is_well_formed(ticket) {
+        return Err(ApiError::OAuthPendingInvalid);
+    }
+    let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
+    let raw: Option<String> = redis::cmd("GET")
+        .arg(pending_key(ticket))
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("load pending oauth signup"))?;
+    raw.and_then(|raw| serde_json::from_str(&raw).ok())
+        .ok_or(ApiError::OAuthPendingInvalid)
+}
+
+async fn create_user(
+    db: &PgPool,
+    signup: &PendingSignup,
+    email: &str,
+    password_hash: &str,
+) -> Result<Uuid, ApiError> {
+    let mut tx = db.begin().await.map_err(internal("begin oauth signup"))?;
+    let user_id: Uuid = sqlx::query_scalar(
+        "WITH new_user AS (
+             INSERT INTO users (email, display_name, password_hash) VALUES ($1, $2, $3)
+             ON CONFLICT (lower(email)) DO NOTHING RETURNING id
+         ), new_wallet AS (
+             INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user
+         )
+         SELECT id FROM new_user",
+    )
+    .bind(email)
+    .bind(signup.display_name.as_deref())
+    .bind(password_hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(internal("create oauth user"))?
+    .ok_or(ApiError::EmailTaken)?;
+    let linked = sqlx::query(
+        "INSERT INTO oauth_accounts (user_id, provider, provider_user_id) VALUES ($1, $2, $3)
+         ON CONFLICT (provider, provider_user_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .bind(&signup.provider)
+    .bind(&signup.provider_user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal("link oauth account"))?;
+    if linked.rows_affected() != 1 {
+        return Err(ApiError::OAuthPendingInvalid);
+    }
+    tx.commit().await.map_err(internal("commit oauth signup"))?;
+    Ok(user_id)
 }
 
 pub async fn admin_list(
@@ -382,7 +548,7 @@ async fn finish(
     provider: Provider,
     row: &ProviderRow,
     params: &CallbackParams,
-) -> Result<String, &'static str> {
+) -> Result<Outcome, &'static str> {
     if params.error.is_some() {
         return Err("cancelled");
     }
@@ -439,40 +605,53 @@ async fn finish(
     let identity = fetch_identity(&state.http, provider, endpoints, &access_token)
         .await
         .ok_or("userinfo_failed")?;
-    let user_id = resolve_user(&state.db, provider, &identity)
-        .await
-        .inspect_err(|code| {
-            tracing::info!(provider = provider.key(), code, "oauth login rejected")
-        })?;
-    let status: Option<String> = sqlx::query_scalar("SELECT status FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_optional(&state.db)
+    let resolution = resolve_user(&state.db, provider, &identity)
         .await
         .map_err(|error| {
-            tracing::error!(%error, "load oauth user status");
+            tracing::error!(%error, "resolve oauth user");
             "internal"
         })?;
-    if status.as_deref() != Some("active") {
-        return Err("account_disabled");
-    }
-    let ticket = random_token();
+    let token = random_token();
+    let (key, value, ttl, outcome) = match resolution {
+        Resolution::Disabled => return Err("account_disabled"),
+        Resolution::Login(user_id) => {
+            tracing::info!(provider = provider.key(), %user_id, "oauth login succeeded");
+            (
+                ticket_key(&token),
+                user_id.to_string(),
+                TICKET_TTL_SECS,
+                Outcome::Ticket(token),
+            )
+        }
+        Resolution::Pending(pending) => {
+            let value = serde_json::to_string(&pending).map_err(|error| {
+                tracing::error!(%error, "serialize pending oauth signup");
+                "internal"
+            })?;
+            (
+                pending_key(&token),
+                value,
+                PENDING_TTL_SECS,
+                Outcome::Pending(token),
+            )
+        }
+    };
     let mut conn = state.redis.get().await.map_err(|error| {
         tracing::error!(%error, "redis pool");
         "internal"
     })?;
     redis::cmd("SET")
-        .arg(ticket_key(&ticket))
-        .arg(user_id.to_string())
+        .arg(key)
+        .arg(value)
         .arg("EX")
-        .arg(TICKET_TTL_SECS)
+        .arg(ttl)
         .query_async::<()>(&mut conn)
         .await
         .map_err(|error| {
             tracing::error!(%error, "store oauth ticket");
             "internal"
         })?;
-    tracing::info!(provider = provider.key(), %user_id, "oauth login succeeded");
-    Ok(ticket)
+    Ok(outcome)
 }
 
 async fn exchange_token(
@@ -581,97 +760,68 @@ async fn resolve_user(
     db: &PgPool,
     provider: Provider,
     identity: &Identity,
-) -> Result<Uuid, &'static str> {
-    let mut tx = db.begin().await.map_err(|error| {
-        tracing::error!(%error, "begin oauth user resolution");
-        "internal"
-    })?;
-    let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2",
+) -> Result<Resolution, sqlx::Error> {
+    let linked: Option<AccountRow> = sqlx::query_as(
+        "SELECT u.id, u.email, u.status, u.password_hash IS NOT NULL AS has_password
+         FROM oauth_accounts a JOIN users u ON u.id = a.user_id
+         WHERE a.provider = $1 AND a.provider_user_id = $2",
     )
     .bind(provider.key())
     .bind(&identity.id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "load oauth account");
-        "internal"
-    })?;
-    if let Some(user_id) = existing {
-        tx.commit().await.map_err(|error| {
-            tracing::error!(%error, "commit oauth user resolution");
-            "internal"
-        })?;
-        return Ok(user_id);
+    .fetch_optional(db)
+    .await?;
+    if let Some(account) = linked {
+        return Ok(resolve_account(provider, identity, account));
     }
 
-    let Some(email) = identity
+    let email = identity
         .email
         .as_deref()
-        .filter(|email| is_valid_email(email))
-    else {
-        return Err("email_missing");
-    };
-    if !identity.email_verified {
-        return Err("email_unverified");
+        .filter(|email| identity.email_verified && is_valid_email(email));
+    if let Some(email) = email {
+        let owner: Option<AccountRow> = sqlx::query_as(
+            "SELECT id, email, status, password_hash IS NOT NULL AS has_password
+             FROM users WHERE lower(email) = lower($1)",
+        )
+        .bind(email)
+        .fetch_optional(db)
+        .await?;
+        if let Some(account) = owner {
+            sqlx::query(
+                "INSERT INTO oauth_accounts (user_id, provider, provider_user_id)
+                 VALUES ($1, $2, $3) ON CONFLICT (provider, provider_user_id) DO NOTHING",
+            )
+            .bind(account.id)
+            .bind(provider.key())
+            .bind(&identity.id)
+            .execute(db)
+            .await?;
+            return Ok(resolve_account(provider, identity, account));
+        }
     }
-    let created: Option<Uuid> = sqlx::query_scalar(
-        "WITH new_user AS (
-             INSERT INTO users (email, display_name) VALUES ($1, $2)
-             ON CONFLICT (lower(email)) DO NOTHING RETURNING id
-         ), new_wallet AS (
-             INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user
-         )
-         SELECT id FROM new_user",
-    )
-    .bind(email)
-    .bind(identity.name.as_deref())
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "create oauth user");
-        "internal"
-    })?;
-    let candidate = match created {
-        Some(user_id) => user_id,
-        None => sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = $1")
-            .bind(email)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|error| {
-                tracing::error!(%error, "load user by email");
-                "internal"
-            })?,
-    };
-    sqlx::query(
-        "INSERT INTO oauth_accounts (user_id, provider, provider_user_id) VALUES ($1, $2, $3)
-         ON CONFLICT (provider, provider_user_id) DO NOTHING",
-    )
-    .bind(candidate)
-    .bind(provider.key())
-    .bind(&identity.id)
-    .execute(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "bind oauth account");
-        "internal"
-    })?;
-    let bound: Uuid = sqlx::query_scalar(
-        "SELECT user_id FROM oauth_accounts WHERE provider = $1 AND provider_user_id = $2",
-    )
-    .bind(provider.key())
-    .bind(&identity.id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|error| {
-        tracing::error!(%error, "load bound oauth account");
-        "internal"
-    })?;
-    tx.commit().await.map_err(|error| {
-        tracing::error!(%error, "commit oauth user resolution");
-        "internal"
-    })?;
-    Ok(bound)
+    Ok(Resolution::Pending(PendingSignup {
+        provider: provider.key().to_owned(),
+        provider_user_id: identity.id.clone(),
+        display_name: identity.name.clone(),
+        email: email.map(str::to_ascii_lowercase),
+        user_id: None,
+    }))
+}
+
+fn resolve_account(provider: Provider, identity: &Identity, account: AccountRow) -> Resolution {
+    if account.status != "active" {
+        return Resolution::Disabled;
+    }
+    if account.has_password {
+        return Resolution::Login(account.id);
+    }
+    Resolution::Pending(PendingSignup {
+        provider: provider.key().to_owned(),
+        provider_user_id: identity.id.clone(),
+        display_name: identity.name.clone(),
+        email: Some(account.email),
+        user_id: Some(account.id),
+    })
 }
 
 async fn load(db: &PgPool, provider: Provider) -> Result<ProviderRow, ApiError> {
@@ -732,6 +882,10 @@ fn redirect(origin: &str, key: &str, value: &str) -> Response {
 
 fn state_key(token: &str) -> String {
     format!("oauth:state:{token}")
+}
+
+fn pending_key(token: &str) -> String {
+    format!("oauth:pending:{token}")
 }
 
 fn ticket_key(token: &str) -> String {

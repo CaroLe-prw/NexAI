@@ -59,6 +59,11 @@ pub enum ApiError {
     EmailCodeInvalid,
     ResetTokenInvalid,
     EmailSendFailed,
+    CurrentPasswordInvalid,
+    PasswordUnchanged,
+    PasswordAttemptsExceeded,
+    PasswordNotSet,
+    OAuthPendingInvalid,
     EmailSettingsInvalid,
     EmailPasswordRequired,
     CatalogSyncRunning,
@@ -170,6 +175,11 @@ impl ApiError {
             Self::EmailCodeInvalid => 10010,
             Self::ResetTokenInvalid => 10011,
             Self::EmailSendFailed => 10012,
+            Self::CurrentPasswordInvalid => 10013,
+            Self::PasswordUnchanged => 10014,
+            Self::PasswordAttemptsExceeded => 10015,
+            Self::PasswordNotSet => 10016,
+            Self::OAuthPendingInvalid => 10017,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -276,6 +286,10 @@ impl ApiError {
             | Self::EmailNotConfigured
             | Self::EmailCodeInvalid
             | Self::ResetTokenInvalid
+            | Self::CurrentPasswordInvalid
+            | Self::PasswordUnchanged
+            | Self::PasswordNotSet
+            | Self::OAuthPendingInvalid
             | Self::EmailSettingsInvalid
             | Self::EmailPasswordRequired
             | Self::TagInvalid
@@ -371,7 +385,7 @@ impl ApiError {
             | Self::WalletNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
-            Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::TooManyRequests | Self::PasswordAttemptsExceeded => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal | Self::PaymentNotConfigured => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -390,6 +404,13 @@ impl ApiError {
             Self::OAuthSecretRequired => "首次配置必须填写 Client Secret",
             Self::EmailNotConfigured => "邮件服务未启用，暂不支持该操作",
             Self::EmailCodeInvalid => "验证码错误或已过期，请重新获取",
+            Self::CurrentPasswordInvalid => "当前密码不正确",
+            Self::PasswordUnchanged => "新密码不能与当前密码相同",
+            Self::PasswordAttemptsExceeded => "密码错误次数过多，请 15 分钟后再试",
+            Self::PasswordNotSet => {
+                "该账号尚未设置密码，请退出后重新使用第三方登录，按提示设置密码"
+            }
+            Self::OAuthPendingInvalid => "登录信息已过期，请重新使用第三方登录",
             Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
             Self::EmailSendFailed => "邮件发送失败，请检查邮件配置或稍后重试",
             Self::EmailSettingsInvalid => {

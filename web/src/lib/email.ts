@@ -45,6 +45,13 @@ export function resetPassword(token: string, password: string) {
   })
 }
 
+export function changePassword(currentPassword: string, newPassword: string) {
+  return request<unknown>("/api/auth/password/change", {
+    method: "POST",
+    body: { current_password: currentPassword, new_password: newPassword },
+  })
+}
+
 export type EmailSettings = {
   enabled: boolean
   host: string | null
