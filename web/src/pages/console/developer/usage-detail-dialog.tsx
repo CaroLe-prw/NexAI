@@ -132,8 +132,7 @@ export function UsageLogDetailDialog({
                 <span>承接商户与线路</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
-                {log.merchant_name ?? "—"}
-                {log.merchant_slug ? ` (${log.merchant_slug})` : ""}
+                {log.merchant_slug ?? "—"}
               </div>
               <div className="mt-0.5 text-[11px] text-muted-foreground">
                 {log.channel_name ?? "—"}

@@ -133,7 +133,6 @@ export type MarketMerchant = {
   merchant_id: string
   channel_label: string
   protocol: ChannelProtocol
-  name: string
   slug: string | null
   description: string | null
   primary_vendor: string
@@ -153,6 +152,10 @@ export type MarketMerchant = {
   quality_timeline: MarketTimelineSlot[]
   quality: MarketQualityStat[]
   listings: MarketListing[]
+}
+
+export function merchantCode(merchant: Pick<MarketMerchant, "slug">): string {
+  return merchant.slug || "未编号"
 }
 
 export type MarketSummary = {

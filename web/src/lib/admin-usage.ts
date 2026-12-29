@@ -4,6 +4,7 @@ import type { UsageLog, UsageRange, UsageSummary } from "./usage"
 export type AdminUsageStatus = "all" | "2xx" | "4xx" | "5xx" | "error"
 
 export type AdminUsageLog = UsageLog & {
+  merchant_name: string | null
   user_id: string
   user_email: string
   merchant_id: string | null

@@ -5,7 +5,6 @@ import {
   CopyIcon,
   GaugeIcon,
   KeyRoundIcon,
-  StarIcon,
   TerminalIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -24,6 +23,7 @@ import {
 } from "@/lib/format"
 import { errorMessage } from "@/lib/api"
 import {
+  merchantCode,
   effectivePriceMicros,
   listQualityProbes,
   MODEL_SOURCE_LABEL,
@@ -39,7 +39,6 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
-import { merchantPlaceholderRating } from "./market-mock"
 
 const HEALTH_META: Record<
   MarketHealth,
@@ -117,7 +116,6 @@ function MarketMerchantDialogBody({
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const healthMeta = HEALTH_META[merchant.health]
-  const placeholder = merchantPlaceholderRating()
   const slug = merchant.slug ?? ""
   const prefixedTarget = slug ? `${slug}/${selectedModelId}` : selectedModelId
 
@@ -159,19 +157,9 @@ resp = client.chat.completions.create(
       <div className="shrink-0 border-b px-6 py-4 pr-12">
         <div className="flex flex-wrap items-center gap-2">
           <ProviderIcon provider={merchant.primary_vendor} className="size-6 shrink-0" />
-          <DialogTitle>{merchant.name}</DialogTitle>
+          <DialogTitle className="font-mono">{merchantCode(merchant)}</DialogTitle>
           <Badge variant="default">{merchant.channel_label}</Badge>
-          {slug && (
-            <Badge variant="outline" className="font-mono">
-              {slug}
-            </Badge>
-          )}
           <Badge variant={healthMeta.variant}>{healthMeta.label}</Badge>
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
-            <StarIcon className="size-3.5 fill-warning text-warning" />
-            {placeholder.rating.toFixed(1)}
-            <span className="text-muted-foreground">({placeholder.review_count} 条评价)</span>
-          </span>
         </div>
         <DialogDescription className="mt-1.5">
           {merchant.description || "该渠道暂未填写描述"}

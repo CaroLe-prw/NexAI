@@ -152,7 +152,6 @@ pub struct MarketMerchant {
     merchant_id: Uuid,
     channel_label: String,
     protocol: String,
-    name: String,
     slug: Option<String>,
     description: Option<String>,
     primary_vendor: String,
@@ -273,7 +272,6 @@ struct ListingRow {
     merchant_id: Uuid,
     channel_id: Uuid,
     channel_label: String,
-    merchant_name: String,
     merchant_slug: Option<String>,
     channel_description: Option<String>,
     base_model_id: String,
@@ -412,7 +410,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                     ) THEN t.name || '-' || c.tier_seq
                     ELSE t.name
                 END AS channel_label,
-                m.name AS merchant_name, m.slug AS merchant_slug,
+                m.slug AS merchant_slug,
                 c.description AS channel_description,
                 l.base_model_id, b.display_name AS base_model_name, b.vendor, b.context_length,
                 b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
@@ -440,7 +438,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
          LEFT JOIN channel_tiers t ON t.id = c.tier_id
          WHERE l.status = 'active' AND c.status = 'active'
            AND m.status = 'approved' AND b.is_active
-         ORDER BY m.name, m.id, t.sort_order NULLS LAST, t.name, c.tier_seq, c.id,
+         ORDER BY m.slug, m.id, t.sort_order NULLS LAST, t.name, c.tier_seq, c.id,
                   l.multiplier_bps, l.base_model_id",
     )
     .fetch_all(&state.db)
@@ -537,7 +535,8 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 count(*) FILTER (WHERE verdict = 'passed') AS ok_count,
                 COALESCE(array_agg(DISTINCT base_model_id) FILTER (WHERE verdict <> 'passed'), '{}')
          FROM listing_quality_probes
-         WHERE created_at >= to_timestamp($1 / 1000.0) AND verdict <> 'error'
+         WHERE created_at >= to_timestamp($1 / 1000.0)
+           AND kind = 'pelican' AND verdict <> 'error'
          GROUP BY 1, 2",
     )
     .bind(window_start_ms as f64)
@@ -641,7 +640,6 @@ fn assemble(
             let merchant_id = first.merchant_id;
             let channel_label = first.channel_label.clone();
             let protocol = first.protocol.clone();
-            let name = first.merchant_name.clone();
             let slug = first.merchant_slug.clone();
             let description = first.channel_description.clone();
 
@@ -700,7 +698,6 @@ fn assemble(
                 merchant_id,
                 channel_label,
                 protocol,
-                name,
                 slug,
                 description,
                 primary_vendor,

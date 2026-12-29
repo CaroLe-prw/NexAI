@@ -55,6 +55,7 @@ import {
   type SmartRoutingPreset,
 } from "./api-keys-shared"
 import {
+  merchantCode,
   merchantMultiplierRange,
   type MarketMerchant,
   type MarketSlotState,
@@ -91,7 +92,6 @@ function placeholderChannel(id: string): MarketMerchant {
     merchant_id: "",
     channel_label: "",
     protocol: "openai",
-    name: "线路暂不可用",
     slug: null,
     description: "该线路已停用、熔断或下架，网关不会路由到它，建议移除",
     primary_vendor: "",
@@ -115,7 +115,8 @@ function placeholderChannel(id: string): MarketMerchant {
 }
 
 function channelTitle(m: MarketMerchant): string {
-  return m.channel_label ? `${m.name} · ${m.channel_label}` : m.name
+  if (!m.merchant_id) return "线路暂不可用"
+  return m.channel_label ? `${merchantCode(m)} · ${m.channel_label}` : merchantCode(m)
 }
 
 function pct(value: number | null): string {
@@ -232,7 +233,7 @@ function ApiKeyFormBody({
 
   const [routingMode, setRoutingMode] = useState<KeyRoutingMode>(baseRouting.mode)
   const [name, setName] = useState(() =>
-    editingKey ? editingKey.name : initialMerchantObj ? `${initialMerchantObj.name} 专用 Key` : "",
+    editingKey ? editingKey.name : initialMerchantObj ? `${merchantCode(initialMerchantObj)} 专用 Key` : "",
   )
 
   // 商户广场模式状态
@@ -346,7 +347,6 @@ function ApiKeyFormBody({
       }
       if (!q) return true
       return (
-        m.name.toLowerCase().includes(q) ||
         m.channel_label.toLowerCase().includes(q) ||
         (m.slug ?? "").toLowerCase().includes(q) ||
         (m.description ?? "").toLowerCase().includes(q) ||
@@ -773,7 +773,7 @@ function ApiKeyFormBody({
                     <Input
                       value={merchantSearch}
                       onChange={(e) => setMerchantSearch(e.target.value)}
-                      placeholder="搜索商户名称、slug 或支持模型..."
+                      placeholder="搜索商户编号、渠道类型或支持模型..."
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -868,11 +868,6 @@ function ApiKeyFormBody({
                                   <span className="truncate font-semibold text-foreground">
                                     {channelTitle(m)}
                                   </span>
-                                  {m.slug && (
-                                    <code className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                                      {m.slug}
-                                    </code>
-                                  )}
                                   <span
                                     className={cn(
                                       "size-1.5 shrink-0 rounded-full",
@@ -998,11 +993,6 @@ function ApiKeyFormBody({
                             >
                               {channelTitle(m)}
                             </span>
-                            {m.slug && (
-                              <code className="shrink-0 font-mono text-[11px] text-muted-foreground">
-                                {m.slug}
-                              </code>
-                            )}
                             {m.listings.length > 0 && (
                               <span
                                 className={cn(
@@ -1045,7 +1035,7 @@ function ApiKeyFormBody({
                                   step={1}
                                   value={weight}
                                   onChange={(e) => updateBoundMerchantWeight(m.id, e.target.value)}
-                                  aria-label={`${m.name} 路由权重`}
+                                  aria-label={`${channelTitle(m)} 路由权重`}
                                   className="h-7 w-14 rounded-lg px-1.5 text-center font-mono text-xs text-foreground"
                                 />
                               </label>

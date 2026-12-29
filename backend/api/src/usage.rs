@@ -47,7 +47,6 @@ macro_rules! usage_from {
            AND ($7::text IS NULL
                 OR u.request_id ILIKE $7 ESCAPE '\\'
                 OR u.base_model_id ILIKE $7 ESCAPE '\\'
-                OR m.name ILIKE $7 ESCAPE '\\'
                 OR m.slug ILIKE $7 ESCAPE '\\'
                 OR u.error_message ILIKE $7 ESCAPE '\\' ",
             $search,
@@ -145,6 +144,7 @@ pub struct UsageLogView {
     api_key_id: Option<Uuid>,
     api_key_name: Option<String>,
     api_key_prefix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     merchant_name: Option<String>,
     merchant_slug: Option<String>,
     channel_name: Option<String>,
@@ -260,6 +260,9 @@ pub async fn list_logs(
     .await
     .map_err(internal("list usage logs"))?;
     let next_cursor = trim_page(&mut items, limit).map(|last| last.id.to_string());
+    for item in &mut items {
+        item.merchant_name = None;
+    }
     Ok(ApiResponse::ok(UsagePage {
         items,
         total,

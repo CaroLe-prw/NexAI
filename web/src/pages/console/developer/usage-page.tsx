@@ -229,7 +229,7 @@ export function UsagePage() {
         l.base_model_id,
         l.protocol,
         l.stream,
-        l.merchant_name,
+        l.merchant_slug,
         formatMultiplierFromBps(l.multiplier_bps),
         l.prompt_tokens,
         l.cache_read_tokens,
@@ -707,7 +707,7 @@ export function UsagePage() {
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1 text-[11px]">
                           <span className="text-muted-foreground">
-                            {log.merchant_slug || log.merchant_name || "—"}
+                            {log.merchant_slug || "—"}
                           </span>
                           <span className="rounded border bg-background px-1 py-0.2 font-mono text-foreground">
                             {formatMultiplierFromBps(log.multiplier_bps)}

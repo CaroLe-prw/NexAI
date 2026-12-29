@@ -33,6 +33,7 @@ import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
 import {
+  merchantCode,
   getMarket,
   MARKET_WINDOWS,
   svgDataUrl,
@@ -51,7 +52,6 @@ import { useToast } from "@/providers/toast-context"
 
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { PelicanLightbox } from "./pelican-lightbox"
-import { merchantPlaceholderRating } from "./market-mock"
 
 type ViewMode = "grid" | "table"
 type SortMode = "recommended" | "multiplier" | "success" | "ttft" | "cache" | "tps"
@@ -254,7 +254,6 @@ export function MarketPage() {
       }
       if (!q) return true
       const hitMerchant =
-        m.name.toLowerCase().includes(q) ||
         m.channel_label.toLowerCase().includes(q) ||
         (m.slug ?? "").toLowerCase().includes(q) ||
         (m.description ?? "").toLowerCase().includes(q) ||
@@ -304,7 +303,7 @@ export function MarketPage() {
     setFavoriteIds((prev) =>
       exists ? prev.filter((id) => id !== merchant.id) : [...prev, merchant.id],
     )
-    toast.success(exists ? `已取消收藏「${merchant.name}」` : `已收藏「${merchant.name}」`)
+    toast.success(exists ? `已取消收藏「${merchantCode(merchant)} · ${merchant.channel_label}」` : `已收藏「${merchantCode(merchant)} · ${merchant.channel_label}」`)
   }
 
   function toggleTag(tagId: string) {
@@ -523,7 +522,7 @@ export function MarketPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索商户名、slug 或模型..."
+                  placeholder="搜索商户编号、渠道类型或模型..."
                   className="h-8 rounded-xl pl-8 text-xs"
                 />
               </div>
@@ -726,7 +725,7 @@ export function MarketPage() {
         )}
 
         <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-          成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。评分与收藏暂为演示数据。
+          成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。收藏暂不保存，刷新页面后会清空。
         </div>
 
         {/* 商户在售模型与调用示例弹窗 */}
@@ -763,7 +762,6 @@ function MerchantGridCard({
   const healthMeta = MARKET_HEALTH_META[merchant.health]
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
-  const placeholder = merchantPlaceholderRating()
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const qualityPassed = merchant.quality_timeline.reduce((s, slot) => s + slot.passed, 0)
   const qualityTotal = merchant.quality_timeline.reduce((s, slot) => s + slot.total, 0)
@@ -776,32 +774,17 @@ function MerchantGridCard({
         open={lightboxOpen}
         onClose={() => setLightboxOpen(false)}
         channelId={merchant.id}
-        title={`${merchant.name} · ${merchant.channel_label}`}
+        title={`${merchantCode(merchant)} · ${merchant.channel_label}`}
       />
       <div className="space-y-3">
-        {/* 头部：商户名称 + 倍率 */}
+        {/* 头部：商户编号 + 倍率 */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label={isFavorite ? "取消收藏" : "收藏商户"}
-                onClick={onToggleFavorite}
-                className="shrink-0 text-muted-foreground transition-colors hover:text-warning"
-              >
-                <StarIcon
-                  className={cn("size-4", isFavorite && "fill-warning text-warning")}
-                />
-              </button>
-              <span className="truncate text-sm font-bold text-foreground">{merchant.name}</span>
+              <span className="truncate font-mono text-sm font-bold text-foreground">{merchantCode(merchant)}</span>
               <Badge variant="default" className="shrink-0 text-[11px]">
                 {merchant.channel_label}
               </Badge>
-              {merchant.slug && (
-                <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                  {merchant.slug}
-                </code>
-              )}
             </div>
             <p className="truncate text-[12px] text-muted-foreground">
               {merchant.description || "该渠道暂未填写描述"}
@@ -833,7 +816,7 @@ function MerchantGridCard({
                   >
                     <img
                       src={svgDataUrl(merchant.latest_pelican.svg)}
-                      alt={`${merchant.name} 最新鹈鹕检测`}
+                      alt={`${merchantCode(merchant)} 最新鹈鹕检测`}
                       className="size-full object-cover"
                       loading="lazy"
                     />
@@ -875,7 +858,7 @@ function MerchantGridCard({
               ))}
             </div>
             <div className="font-mono text-[11px] text-muted-foreground">
-              {qualityTotal > 0 ? `${qualityPassed}/${qualityTotal} 质检通过` : "暂无质检"}
+              {qualityTotal > 0 ? `${qualityPassed}/${qualityTotal} 鹈鹕通过` : "暂无鹈鹕检测"}
             </div>
           </div>
 
@@ -897,16 +880,6 @@ function MerchantGridCard({
               <span className="text-muted-foreground">糖果题</span>
               <span className="font-mono font-semibold text-foreground">
                 {candyGraded > 0 ? `${candy?.passed ?? 0}/${candyGraded}` : "—"}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">评分</span>
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <StarIcon className="size-3 fill-warning text-warning" />
-                <span className="font-mono font-semibold text-foreground">
-                  {placeholder.rating.toFixed(1)}
-                </span>
-                <span>· {placeholder.review_count} 条</span>
               </span>
             </div>
           </div>
@@ -1073,7 +1046,7 @@ function MerchantTableView({
               <th className="px-3 py-3 text-right">总耗时</th>
               <th className="px-3 py-3 text-right">平均首字</th>
               <th className="px-3 py-3 text-right">TPS</th>
-              <th className="px-3 py-3">模型与评分</th>
+              <th className="px-3 py-3">在售模型</th>
               <th className="px-3 py-3">分时趋势</th>
               <th className="px-4 py-3 text-right">操作</th>
             </tr>
@@ -1084,7 +1057,6 @@ function MerchantTableView({
               const isFavorite = favoriteSet.has(merchant.id)
               const { avgBps } = merchantMultiplierRange(merchant)
               const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
-              const placeholder = merchantPlaceholderRating()
 
               return (
                 <tr key={merchant.id} className="transition-colors hover:bg-muted/20">
@@ -1106,15 +1078,10 @@ function MerchantTableView({
                       <ProviderIcon provider={merchant.primary_vendor} className="size-5 shrink-0" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-foreground">{merchant.name}</span>
+                          <span className="font-mono font-bold text-foreground">{merchantCode(merchant)}</span>
                           <Badge variant="default" className="text-[11px]">
                             {merchant.channel_label}
                           </Badge>
-                          {merchant.slug && (
-                            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                              {merchant.slug}
-                            </code>
-                          )}
                         </div>
                         <div className="mt-0.5 max-w-[240px] truncate text-[12px] text-muted-foreground">
                           {merchant.description || "该渠道暂未填写描述"}
@@ -1168,13 +1135,6 @@ function MerchantTableView({
                     <Button size="xs" variant="outline" onClick={() => onOpenDetail(merchant)}>
                       查看模型 ({merchant.listings.length})
                     </Button>
-                    <div className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground">
-                      <StarIcon className="size-3 fill-warning text-warning" />
-                      <span className="font-mono font-semibold text-foreground">
-                        {placeholder.rating.toFixed(1)}
-                      </span>
-                      <span>· {placeholder.review_count} 条评价</span>
-                    </div>
                   </td>
 
                   <td className="px-3 py-3.5">

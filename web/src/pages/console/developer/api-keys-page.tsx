@@ -41,7 +41,7 @@ import {
   updateApiKey,
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
-import { getMarket, type MarketMerchant } from "@/lib/market"
+import { getMarket, merchantCode, type MarketMerchant } from "@/lib/market"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -860,7 +860,7 @@ export function ApiKeysPage() {
                                     .map((b) => {
                                       const channel = merchantMap.get(b.channel_id)
                                       const name = channel
-                                        ? `${channel.name} · ${channel.channel_label}`
+                                        ? `${merchantCode(channel)} · ${channel.channel_label}`
                                         : "线路暂不可用"
                                       return item.routing.merchants.dispatch_strategy === "load_balance"
                                         ? `${name} (权重 ${b.weight})`

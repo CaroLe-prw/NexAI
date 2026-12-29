@@ -10,7 +10,6 @@ export type UsageLog = {
   api_key_id: string | null
   api_key_name: string | null
   api_key_prefix: string | null
-  merchant_name: string | null
   merchant_slug: string | null
   channel_name: string | null
   base_model_id: string
