@@ -128,7 +128,7 @@ function MarketMerchantDialogBody({
   -H "Content-Type: application/json" \\
   -d '{
     "model": "${prefixedTarget}",
-    "messages": [{"role": "user", "content": "Hello NexAI"}]
+    "messages": [{"role": "user", "content": "Hello GoLLM"}]
   }'`
       : `from openai import OpenAI
 
@@ -139,7 +139,7 @@ client = OpenAI(
 
 resp = client.chat.completions.create(
     model="${prefixedTarget}",
-    messages=[{"role": "user", "content": "Hello NexAI"}],
+    messages=[{"role": "user", "content": "Hello GoLLM"}],
 )`
 
   async function copyText(text: string, key: string, label: string) {

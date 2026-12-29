@@ -300,7 +300,7 @@ export function EmailSettingsPanel() {
               id="mail-from-name"
               value={form.from_name ?? ""}
               onChange={(e) => patch("from_name", e.target.value)}
-              placeholder="NexAI"
+              placeholder="GoLLM"
               className="font-mono text-xs"
             />
           </div>

@@ -5,5 +5,5 @@ declare global {
 }
 
 export const GATEWAY_ORIGIN = (
-  window.__NEXAI_CONFIG__?.gatewayUrl?.trim() || "https://api.nexai.io"
+  window.__NEXAI_CONFIG__?.gatewayUrl?.trim() || "https://api.gollm.cc"
 ).replace(/\/+$/, "")

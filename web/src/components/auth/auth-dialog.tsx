@@ -26,12 +26,12 @@ import { useToast } from "@/providers/toast-context";
 
 const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
   login: {
-    title: "欢迎回到 NexAI",
+    title: "欢迎回到 GoLLM",
     sub: "登录以管理你的 API Key 或商户模型倍率",
     submit: "立即登录",
   },
   register: {
-    title: "创建 NexAI 账号",
+    title: "创建 GoLLM 账号",
     sub: "使用邮箱注册，验证码将通过邮件发送",
     submit: "创建账号",
   },

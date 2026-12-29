@@ -282,9 +282,9 @@ pub async fn admin_test(
         return Err(ApiError::EmailSettingsInvalid);
     }
     let config = to_mail_config(&state, &row)?;
-    let subject = "NexAI 邮件配置测试";
-    let text = "这是一封来自 NexAI 的测试邮件，收到即表示 SMTP 配置可用。";
-    let html = "<p>这是一封来自 NexAI 的测试邮件，收到即表示 SMTP 配置可用。</p>";
+    let subject = "GoLLM 邮件配置测试";
+    let text = "这是一封来自 GoLLM 的测试邮件，收到即表示 SMTP 配置可用。";
+    let html = "<p>这是一封来自 GoLLM 的测试邮件，收到即表示 SMTP 配置可用。</p>";
     super::send::send_html(&config, &to, subject, text, html).await?;
     Ok(ApiResponse::ok(TestSent { to }))
 }

@@ -161,7 +161,7 @@ export function buildIntegrationSnippet(protocol: SnippetProtocol, apiKey: strin
   -H "Content-Type: application/json" \\
   -d '{
     "model": "claude-sonnet-4-5",
-    "messages": [{"role": "user", "content": "Hello NexAI"}]
+    "messages": [{"role": "user", "content": "Hello GoLLM"}]
   }'`
   }
 
@@ -175,7 +175,7 @@ client = OpenAI(
 
 resp = client.chat.completions.create(
     model="gpt-4o",
-    messages=[{"role": "user", "content": "Hello NexAI"}],
+    messages=[{"role": "user", "content": "Hello GoLLM"}],
 )
 print(resp.choices[0].message.content)`
   }

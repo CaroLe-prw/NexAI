@@ -288,7 +288,7 @@ async fn claim_rate_limit(
 
 fn site_name(config: &mail::settings::MailConfig) -> &str {
     if config.from_name.is_empty() {
-        "NexAI"
+        "GoLLM"
     } else {
         &config.from_name
     }

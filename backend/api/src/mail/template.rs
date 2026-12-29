@@ -124,9 +124,9 @@ mod tests {
     fn render_replaces_known_variables_and_keeps_unknown() {
         let out = render(
             "{{ site_name }} code {{code}} {{unknown}} {{code}}",
-            &[("site_name", "NexAI"), ("code", "123456")],
+            &[("site_name", "GoLLM"), ("code", "123456")],
         );
-        assert_eq!(out, "NexAI code 123456 {{unknown}} 123456");
+        assert_eq!(out, "GoLLM code 123456 {{unknown}} 123456");
     }
 
     #[test]

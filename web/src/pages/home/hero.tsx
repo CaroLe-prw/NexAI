@@ -86,7 +86,7 @@ export function Hero() {
               </FlowCard>
 
               <div className="flex flex-col justify-center space-y-1.5 rounded-xl border border-primary/50 bg-background p-3.5 text-center">
-                <div className="text-xs font-semibold text-primary">② NexAI 聚合路由网关</div>
+                <div className="text-xs font-semibold text-primary">② GoLLM 聚合路由网关</div>
                 <div className="text-xs text-muted-foreground">多协议兼容 · 毫秒级比价选路</div>
               </div>
 

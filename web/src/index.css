@@ -70,7 +70,7 @@
 }
 
 :root {
-    /* NexAI 浅色主题（参考 nexai_homepage.html 原型） */
+    /* GoLLM 浅色主题（参考 nexai_homepage.html 原型） */
     --background: #f8fafc;
     --foreground: #0f172a;
     --card: #ffffff;
@@ -108,7 +108,7 @@
 }
 
 .dark {
-    /* NexAI 深色主题 */
+    /* GoLLM 深色主题 */
     --background: #09090b;
     --foreground: #fafafa;
     --card: #141418;

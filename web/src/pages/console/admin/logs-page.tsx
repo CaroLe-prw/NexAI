@@ -261,7 +261,7 @@ export function AdminLogsPage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
-    link.download = `nexai-global-usage-logs-${exportRows.length}.csv`
+    link.download = `gollm-global-usage-logs-${exportRows.length}.csv`
     link.click()
     URL.revokeObjectURL(url)
     toast.success(
