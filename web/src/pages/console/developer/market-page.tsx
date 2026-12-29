@@ -2,7 +2,6 @@ import {
   ActivityIcon,
   AlertTriangleIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   KeyRoundIcon,
   LayoutGridIcon,
   ListIcon,
@@ -10,7 +9,6 @@ import {
   RefreshCwIcon,
   SearchIcon,
   SparklesIcon,
-  TagIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router"
@@ -36,7 +34,6 @@ import {
   MARKET_WINDOWS,
   svgDataUrl,
   merchantMultiplierRange,
-  type MarketHealth,
   type MarketMerchant,
   type MarketSlotState,
   type MarketTimelineSlot,
@@ -45,6 +42,7 @@ import {
   MARKET_HEALTH_META,
   MODEL_AVAILABILITY_LABEL,
 } from "@/lib/market"
+import { compareRecommended } from "@/lib/market-ranking"
 import { cn } from "@/lib/utils"
 
 import { LongContextBadge } from "./long-context-badge"
@@ -61,13 +59,6 @@ const SORT_LABELS: Record<SortMode, string> = {
   ttft: "最低首字延迟",
   cache: "最高缓存命中",
   tps: "最高输出速度",
-}
-
-const HEALTH_SCORE: Record<MarketHealth, number> = {
-  healthy: 3,
-  fluctuating: 2,
-  unknown: 1,
-  degraded: 0,
 }
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
@@ -170,8 +161,6 @@ export function MarketPage() {
   const [sortMode, setSortMode] = useState<SortMode>("recommended")
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
-  const [showTagsBar, setShowTagsBar] = useState(false)
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [activeMerchant, setActiveMerchant] = useState<MarketMerchant | null>(null)
   const [market, setMarket] = useState<MarketView | null>(null)
   const [loading, setLoading] = useState(true)
@@ -196,7 +185,6 @@ export function MarketPage() {
   }, [timeWindow, reloadToken])
 
   const merchants = useMemo(() => market?.merchants ?? [], [market])
-  const marketTags = market?.tags ?? []
 
   const modelOptions = useMemo(() => {
     const options = new Map<
@@ -247,10 +235,6 @@ export function MarketPage() {
       if (modelFilter !== "all" && !m.listings.some((l) => l.base_model_id === modelFilter)) {
         return false
       }
-      if (selectedTags.length > 0) {
-        const merchantTags = new Set(m.listings.flatMap((l) => l.tag_ids))
-        if (!selectedTags.every((t) => merchantTags.has(t))) return false
-      }
       if (!q) return true
       const hitMerchant =
         m.channel_label.toLowerCase().includes(q) ||
@@ -289,19 +273,9 @@ export function MarketPage() {
       if (sortMode === "tps") {
         return descNullLast(a.tps, b.tps)
       }
-      return (
-        HEALTH_SCORE[b.health] - HEALTH_SCORE[a.health] ||
-        descNullLast(a.success_rate_pct, b.success_rate_pct) ||
-        getDisplayMultiplierBps(a, modelFilter) - getDisplayMultiplierBps(b, modelFilter)
-      )
+      return compareRecommended(a, b, (m) => getDisplayMultiplierBps(m, modelFilter))
     })
-  }, [merchants, modelFilter, selectedTags, search, sortMode])
-
-  function toggleTag(tagId: string) {
-    setSelectedTags((prev) =>
-      prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId],
-    )
-  }
+  }, [merchants, modelFilter, search, sortMode])
 
   function handleRefresh() {
     setLoading(true)
@@ -318,7 +292,6 @@ export function MarketPage() {
   function resetAllFilters() {
     setModelFilter("all")
     setSearch("")
-    setSelectedTags([])
   }
 
   const anchor: TimelineAnchor = {
@@ -491,21 +464,6 @@ export function MarketPage() {
                 </Select>
               </div>
 
-              {/* 能力标签折叠开关 */}
-              <Button
-                type="button"
-                size="sm"
-                variant={selectedTags.length > 0 || showTagsBar ? "secondary" : "outline"}
-                onClick={() => setShowTagsBar((v) => !v)}
-                className="h-8 rounded-xl text-xs"
-              >
-                <TagIcon />
-                能力筛选{selectedTags.length > 0 ? ` (${selectedTags.length})` : ""}
-                <ChevronDownIcon
-                  className={cn("size-3.5 transition-transform", showTagsBar && "rotate-180")}
-                />
-              </Button>
-
               {/* 搜索商户 */}
               <div className="relative w-48 sm:w-56">
                 <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -577,39 +535,6 @@ export function MarketPage() {
               </div>
             </div>
           </div>
-
-          {/* 展开的能力标签过滤行 */}
-          {showTagsBar && (
-            <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5">
-              <span className="mr-1 text-[12px] text-muted-foreground">能力标签：</span>
-              {marketTags.length === 0 && (
-                <span className="text-[12px] text-muted-foreground">在售模型暂未配置能力标签</span>
-              )}
-              {marketTags.map((tag) => {
-                const active = selectedTags.includes(tag.id)
-                return (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => toggleTag(tag.id)}
-                    className={cn(
-                      "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {tag.name}
-                  </button>
-                )
-              })}
-              {selectedTags.length > 0 && (
-                <Button size="xs" variant="ghost" onClick={() => setSelectedTags([])}>
-                  清空标签
-                </Button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* 智能路由横幅（对齐参考图「智能分组」栏） */}

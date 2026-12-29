@@ -37,6 +37,7 @@ import {
   microsToUsdInput,
   usdInputToMicros,
 } from "@/lib/format"
+import { compareRecommended } from "@/lib/market-ranking"
 import { cn } from "@/lib/utils"
 
 import {
@@ -362,10 +363,7 @@ function ApiKeyFormBody({
       if (merchantSort === "cache") {
         return descNull(a.cache_hit_pct, b.cache_hit_pct)
       }
-      return (
-        descNull(a.success_rate_pct, b.success_rate_pct) ||
-        merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
-      )
+      return compareRecommended(a, b, (m) => merchantMultiplierRange(m).minBps)
     })
   }, [channels, vendorTab, merchantSearch, merchantSort])
 
