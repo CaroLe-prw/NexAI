@@ -19,6 +19,7 @@ import { useMemo, useState, type FormEvent } from "react"
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DateSelect } from "@/components/ui/date-select"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -114,6 +115,16 @@ function placeholderChannel(id: string): MarketMerchant {
   }
 }
 
+function hasUsageLimits(key: ApiKeyRecord): boolean {
+  return (
+    key.expires_at_ms !== null ||
+    key.monthly_limit_micros !== null ||
+    (key.allowed_models?.length ?? 0) > 0 ||
+    key.ip_whitelist.length > 0 ||
+    key.ip_blacklist.length > 0
+  )
+}
+
 function channelTitle(m: MarketMerchant): string {
   if (!m.merchant_id) return "线路暂不可用"
   return m.channel_label ? `${merchantCode(m)} · ${m.channel_label}` : merchantCode(m)
@@ -156,6 +167,7 @@ export function ApiKeyFormDialog({
   open,
   onOpenChange,
   editingKey,
+  expandLimits = false,
   initialMode = "merchants",
   initialMerchantId,
   models,
@@ -165,6 +177,7 @@ export function ApiKeyFormDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   editingKey: ApiKeyRecord | null
+  expandLimits?: boolean
   initialMode?: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
@@ -178,6 +191,7 @@ export function ApiKeyFormDialog({
           <ApiKeyFormBody
             key={`${editingKey?.id ?? "new"}-${initialMode}-${initialMerchantId ?? ""}`}
             editingKey={editingKey}
+            expandLimits={expandLimits}
             initialMode={initialMode}
             initialMerchantId={initialMerchantId}
             models={models}
@@ -193,6 +207,7 @@ export function ApiKeyFormDialog({
 
 function ApiKeyFormBody({
   editingKey,
+  expandLimits = false,
   initialMode,
   initialMerchantId,
   models,
@@ -201,6 +216,7 @@ function ApiKeyFormBody({
   onSubmit,
 }: {
   editingKey: ApiKeyRecord | null
+  expandLimits?: boolean
   initialMode: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
@@ -275,7 +291,9 @@ function ApiKeyFormBody({
   )
 
   // 额度、模型白名单、过期时间（折叠高级设置）
-  const [limitsOpen, setLimitsOpen] = useState(false)
+  const [limitsOpen, setLimitsOpen] = useState(
+    () => expandLimits || (editingKey !== null && hasUsageLimits(editingKey)),
+  )
   const [limitMode, setLimitMode] = useState<LimitMode>(() =>
     editingKey && editingKey.monthly_limit_micros !== null ? "limited" : "unlimited",
   )
@@ -1311,6 +1329,7 @@ function ApiKeyFormBody({
               className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
             >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <strong className="font-semibold text-foreground">使用限制</strong>
                 <span>
                   <span className="text-muted-foreground">过期</span>{" "}
                   <strong className="font-medium text-foreground">{expirySummaryText}</strong>
@@ -1533,12 +1552,12 @@ function ApiKeyFormBody({
                       </button>
                     ))}
                     {expiryPreset === "custom" && (
-                      <Input
-                        type="date"
+                      <DateSelect
+                        aria-label="过期日期"
                         value={customDate}
                         min={todayDateStr}
-                        onChange={(e) => setCustomDate(e.target.value)}
-                        className="h-7 w-36 font-mono text-xs"
+                        onValueChange={setCustomDate}
+                        className="h-7 w-36"
                       />
                     )}
                   </div>

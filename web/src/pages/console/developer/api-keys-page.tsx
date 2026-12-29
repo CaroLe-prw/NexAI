@@ -125,6 +125,7 @@ export function ApiKeysPage() {
     () => paramMerchant,
   )
   const [editingKey, setEditingKey] = useState<ApiKeyRecord | null>(null)
+  const [expandLimits, setExpandLimits] = useState(false)
   const [revokingKey, setRevokingKey] = useState<ApiKeyRecord | null>(null)
   const [revealedSecret, setRevealedSecret] = useState<{
     name: string
@@ -227,13 +228,15 @@ export function ApiKeysPage() {
 
   function openCreateDialog() {
     setEditingKey(null)
+    setExpandLimits(false)
     setInitialDialogMode("merchants")
     setInitialDialogMerchantId(null)
     setFormOpen(true)
   }
 
-  function openEditDialog(key: ApiKeyRecord) {
+  function openEditDialog(key: ApiKeyRecord, expandLimits = false) {
     if (key.status === "revoked") return
+    setExpandLimits(expandLimits)
     setEditingKey(key)
     setFormOpen(true)
   }
@@ -891,20 +894,31 @@ export function ApiKeysPage() {
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                         <span>本月消费 / 月度上限</span>
-                        {usagePct !== null && (
-                          <span
-                            className={cn(
-                              "font-mono font-medium",
-                              isOverLimit
-                                ? "text-destructive"
-                                : isNearLimit
-                                  ? "text-warning"
-                                  : "text-foreground",
-                            )}
-                          >
-                            {usagePct.toFixed(0)}%
-                          </span>
-                        )}
+                        <span className="flex items-center gap-2">
+                          {usagePct !== null && (
+                            <span
+                              className={cn(
+                                "font-mono font-medium",
+                                isOverLimit
+                                  ? "text-destructive"
+                                  : isNearLimit
+                                    ? "text-warning"
+                                    : "text-foreground",
+                              )}
+                            >
+                              {usagePct.toFixed(0)}%
+                            </span>
+                          )}
+                          {!isRevoked && (
+                            <button
+                              type="button"
+                              onClick={() => openEditDialog(item, true)}
+                              className="font-sans font-medium text-primary hover:underline"
+                            >
+                              修改
+                            </button>
+                          )}
+                        </span>
                       </div>
 
                       <div className="flex items-baseline justify-between gap-2 font-mono text-xs">
@@ -944,8 +958,17 @@ export function ApiKeysPage() {
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
                         <span>允许调用的模型</span>
-                        <span className="font-mono">
+                        <span className="flex items-center gap-2 font-mono">
                           {whitelist.length === 0 ? "全部" : `${whitelist.length} 个`}
+                          {!isRevoked && (
+                            <button
+                              type="button"
+                              onClick={() => openEditDialog(item, true)}
+                              className="font-sans font-medium text-primary hover:underline"
+                            >
+                              修改
+                            </button>
+                          )}
                         </span>
                       </div>
 
@@ -1043,6 +1066,7 @@ export function ApiKeysPage() {
           open={formOpen}
           onOpenChange={handleFormOpenChange}
           editingKey={editingKey}
+          expandLimits={expandLimits}
           initialMode={initialDialogMode}
           initialMerchantId={initialDialogMerchantId}
           models={selectableModels}
