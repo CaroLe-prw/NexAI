@@ -57,6 +57,7 @@ export type MarketListing = {
   multiplier_bps: number
   rpm_limit: number | null
   has_time_discount: boolean
+  long_context_waived?: boolean
   available: boolean | null
   avg_ttft_ms: number | null
   today_requests: number

@@ -260,6 +260,8 @@ pub struct MarketListing {
     rpm_limit: Option<i32>,
     has_time_discount: bool,
     #[serde(default)]
+    long_context_waived: bool,
+    #[serde(default)]
     available: Option<bool>,
     avg_ttft_ms: Option<i64>,
     today_requests: i64,
@@ -288,6 +290,7 @@ struct ListingRow {
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
     has_time_discount: bool,
+    long_context_waived: bool,
     available: Option<bool>,
 }
 
@@ -419,6 +422,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 COALESCE(l.rpm_limit, c.rpm_limit) AS rpm_limit,
                 EXISTS (SELECT 1 FROM base_model_time_prices tp
                         WHERE tp.base_model_id = b.id AND tp.is_active) AS has_time_discount,
+                (b.long_context_enabled AND NOT c.long_context_surcharge) AS long_context_waived,
                 COALESCE(
                     (SELECT p.ok FROM listing_probes p
                      WHERE p.listing_id = l.id
@@ -674,6 +678,7 @@ fn assemble(
                     multiplier_bps: row.multiplier_bps,
                     rpm_limit: row.rpm_limit,
                     has_time_discount: row.has_time_discount,
+                    long_context_waived: row.long_context_waived,
                     available: row.available,
                     avg_ttft_ms: listing_totals.avg_ttft_ms(),
                     today_requests: used.today_requests,

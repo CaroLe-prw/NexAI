@@ -63,9 +63,11 @@ pub fn bill(
     pricing: &ModelPricing,
     multiplier_bps: i32,
     fee_bps: i32,
+    long_context_surcharge: bool,
     usage: &TokenUsage,
 ) -> Option<Bill> {
-    let long_context = pricing.long_context_enabled
+    let long_context = long_context_surcharge
+        && pricing.long_context_enabled
         && pricing
             .long_context_threshold
             .is_some_and(|threshold| usage.total_input() > i64::from(threshold));
@@ -161,7 +163,7 @@ mod tests {
             cache_write_5m: 5000,
             cache_write_1h: 0,
         };
-        let bill = bill(&pricing(), 9000, 500, &usage).unwrap();
+        let bill = bill(&pricing(), 9000, 500, true, &usage).unwrap();
         assert!(bill.long_context);
         assert_eq!(bill.cost_micros, 150_120);
         assert_eq!(bill.platform_fee_micros, 7506);
@@ -179,11 +181,33 @@ mod tests {
             cache_read: 200_000,
             ..TokenUsage::default()
         };
-        let bill = bill(&p, 10_000, 1000, &usage).unwrap();
+        let bill = bill(&p, 10_000, 1000, true, &usage).unwrap();
         assert!(!bill.long_context);
         assert_eq!(bill.cache_read_price_micros, 3_000_000);
         assert_eq!(bill.cost_micros, 600_000);
         assert_eq!(bill.time_input_bps, 10_000);
+    }
+
+    #[test]
+    fn waived_surcharge_bills_long_context_at_base_price() {
+        let mut p = pricing();
+        p.time_price_id = None;
+        p.time_input_bps = None;
+        p.time_output_bps = None;
+        let usage = TokenUsage {
+            prompt: 300_000,
+            completion: 1000,
+            ..TokenUsage::default()
+        };
+        let charged = bill(&p, 10_000, 1000, true, &usage).unwrap();
+        assert!(charged.long_context);
+        assert_eq!(charged.cost_micros, 1_822_500);
+        let waived = bill(&p, 10_000, 1000, false, &usage).unwrap();
+        assert!(!waived.long_context);
+        assert_eq!(waived.long_context_input_bps, UNIT_BPS);
+        assert_eq!(waived.long_context_output_bps, UNIT_BPS);
+        assert_eq!(waived.cost_micros, 915_000);
+        assert_eq!(waived.merchant_earning_micros, 823_500);
     }
 
     #[test]
@@ -196,7 +220,7 @@ mod tests {
             prompt: 1,
             ..TokenUsage::default()
         };
-        assert_eq!(bill(&p, 10_000, 0, &usage).unwrap().cost_micros, 1);
-        assert_eq!(bill(&p, 9000, 0, &usage).unwrap().cost_micros, 0);
+        assert_eq!(bill(&p, 10_000, 0, true, &usage).unwrap().cost_micros, 1);
+        assert_eq!(bill(&p, 9000, 0, true, &usage).unwrap().cost_micros, 0);
     }
 }

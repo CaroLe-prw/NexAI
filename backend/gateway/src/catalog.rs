@@ -60,6 +60,7 @@ pub async fn load_candidates(
         "SELECT l.id AS listing_id, c.id AS channel_id, m.id AS merchant_id,
             m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
             c.api_key_ciphertext, c.api_key_nonce, l.multiplier_bps, m.fee_bps,
+            c.long_context_surcharge,
             l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
             CASE WHEN lm.probe_total > 0
                  THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int END AS success_bps,

@@ -36,6 +36,7 @@ export type MerchantChannel = {
   api_key_hint: string
   rpm_limit: number | null
   description: string | null
+  long_context_surcharge?: boolean
   status: ChannelStatus
   last_latency_ms: number | null
   last_error: string | null
@@ -80,6 +81,7 @@ export type ChannelInput = {
   api_key?: string
   rpm_limit: number | null
   description: string | null
+  long_context_surcharge: boolean
   models: ListingInput[]
 }
 

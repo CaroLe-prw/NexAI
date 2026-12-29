@@ -312,23 +312,32 @@ async fn run(
 }
 
 async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(), GatewayError> {
-    let multiplier = routes
-        .iter()
-        .map(|route| route.candidate.multiplier_bps)
-        .max()
-        .unwrap_or(UNROUTED_MULTIPLIER_BPS);
     let config = &state.config;
+    let estimate = |multiplier: i32, long_context_surcharge: bool| {
+        hold::estimate_micros(
+            &call.pricing,
+            multiplier,
+            long_context_surcharge,
+            call.protocol,
+            &call.body,
+            config.default_output_tokens,
+        )
+    };
+    let estimate_micros = routes
+        .iter()
+        .map(|route| {
+            estimate(
+                route.candidate.multiplier_bps,
+                route.candidate.long_context_surcharge,
+            )
+        })
+        .max()
+        .unwrap_or_else(|| estimate(UNROUTED_MULTIPLIER_BPS, true));
     let request = HoldRequest {
         request_id: &call.request_id,
         user_id: call.key.user_id,
         key_id: call.key.id,
-        estimate_micros: hold::estimate_micros(
-            &call.pricing,
-            multiplier,
-            call.protocol,
-            &call.body,
-            config.default_output_tokens,
-        ),
+        estimate_micros,
         lifetime: config.first_byte_timeout + config.request_timeout,
     };
     hold::place(&state.db, &state.redis, &request).await
@@ -507,18 +516,18 @@ pub async fn record(
     candidate: Option<&Candidate>,
     outcome: Outcome,
 ) -> bool {
-    let (multiplier, fee) = candidate.map_or((UNROUTED_MULTIPLIER_BPS, 0), |c| {
-        (c.multiplier_bps, c.fee_bps)
+    let (multiplier, fee, surcharge) = candidate.map_or((UNROUTED_MULTIPLIER_BPS, 0, true), |c| {
+        (c.multiplier_bps, c.fee_bps, c.long_context_surcharge)
     });
     let mut usage = outcome.usage.unwrap_or_default();
     let mut error = outcome.error;
-    let bill = match bill(&call.pricing, multiplier, fee, &usage) {
+    let bill = match bill(&call.pricing, multiplier, fee, surcharge, &usage) {
         Some(bill) => bill,
         None => {
             tracing::error!(request_id = call.request_id, ?usage, "bill overflow");
             usage = TokenUsage::default();
             error = Some("上游用量数值异常，本次未计费".into());
-            match bill(&call.pricing, multiplier, fee, &usage) {
+            match bill(&call.pricing, multiplier, fee, surcharge, &usage) {
                 Some(bill) => bill,
                 None => return true,
             }

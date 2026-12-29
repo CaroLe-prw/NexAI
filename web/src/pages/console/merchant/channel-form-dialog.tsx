@@ -220,6 +220,9 @@ function ChannelFormBody({
       : "",
   )
   const [description, setDescription] = useState(() => editingChannel?.description ?? "")
+  const [longContextSurcharge, setLongContextSurcharge] = useState(
+    () => editingChannel?.long_context_surcharge ?? true,
+  )
   const [rows, setRows] = useState<DraftModelRow[]>(() =>
     editingChannel ? buildDraftRowsFromChannel(editingChannel) : [],
   )
@@ -527,6 +530,7 @@ function ChannelFormBody({
       api_key: apiKey.trim() || undefined,
       rpm_limit: parsedChannelRpm,
       description: trimmedDescription || null,
+      long_context_surcharge: effectiveProtocol !== "openai" || longContextSurcharge,
       models: nextModels,
     }
 
@@ -767,6 +771,29 @@ function ChannelFormBody({
                   </Button>
                 </div>
               </div>
+
+              {effectiveProtocol === "openai" && (
+                <div className="flex items-center justify-between gap-4 rounded-xl border bg-muted/30 px-3 py-2.5">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-medium text-foreground">长上下文加价（双倍计费）</div>
+                    <p
+                      className={cn(
+                        "text-[12px]",
+                        longContextSurcharge ? "text-muted-foreground" : "text-warning",
+                      )}
+                    >
+                      {longContextSurcharge
+                        ? "已开启：输入超过模型阈值后，按平台设定的倍数加价，未设置加价的模型不受影响。"
+                        : "已关闭：无论上下文多长都按原价向用户计费，上游若加价，差价由你承担。"}
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="长上下文加价"
+                    checked={longContextSurcharge}
+                    onCheckedChange={setLongContextSurcharge}
+                  />
+                </div>
+              )}
 
               {rows.length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2">
