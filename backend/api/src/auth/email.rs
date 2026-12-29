@@ -100,7 +100,8 @@ pub async fn send_register_code(
     if let Err(error) = mail::send::send_html(&config, &email, &subject, &text, &html).await {
         let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
         let _: Result<i64, _> = redis::cmd("DEL").arg(&key).query_async(&mut conn).await;
-        return Err(error);
+        tracing::error!(?error, "send register code failed");
+        return Err(ApiError::EmailSendFailed);
     }
     Ok(ApiResponse::ok(Empty {}))
 }

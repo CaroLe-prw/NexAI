@@ -74,7 +74,17 @@ pub async fn send_html(
     let transport = transport(config)?;
     transport.send(message).await.map_err(|error| {
         tracing::error!(%error, "send email failed");
-        ApiError::EmailSendFailed
+        classify(&error)
     })?;
     Ok(())
+}
+
+fn classify(error: &lettre::transport::smtp::Error) -> ApiError {
+    match error.status().map(u16::from) {
+        Some(530 | 534 | 535) => ApiError::EmailAuthFailed,
+        Some(500..=599) => ApiError::EmailRejected,
+        Some(_) => ApiError::EmailSendFailed,
+        None if error.is_client() => ApiError::EmailSendFailed,
+        None => ApiError::EmailServerUnreachable,
+    }
 }

@@ -59,6 +59,9 @@ pub enum ApiError {
     EmailCodeInvalid,
     ResetTokenInvalid,
     EmailSendFailed,
+    EmailAuthFailed,
+    EmailRejected,
+    EmailServerUnreachable,
     CurrentPasswordInvalid,
     PasswordUnchanged,
     PasswordAttemptsExceeded,
@@ -180,6 +183,9 @@ impl ApiError {
             Self::PasswordAttemptsExceeded => 10015,
             Self::PasswordNotSet => 10016,
             Self::OAuthPendingInvalid => 10017,
+            Self::EmailAuthFailed => 10018,
+            Self::EmailRejected => 10019,
+            Self::EmailServerUnreachable => 10020,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -328,11 +334,6 @@ impl ApiError {
             | Self::Forbidden
             | Self::MerchantNotApproved
             | Self::MerchantReadOnly => StatusCode::FORBIDDEN,
-            Self::ChannelUpstreamAuthFailed
-            | Self::ChannelUpstreamUnreachable
-            | Self::ChannelUpstreamFailed
-            | Self::PaymentGatewayRequestFailed
-            | Self::EmailSendFailed => StatusCode::BAD_GATEWAY,
             Self::CatalogSyncRunning => StatusCode::CONFLICT,
             Self::CatalogSyncFailed => StatusCode::INTERNAL_SERVER_ERROR,
             Self::EmailTaken
@@ -386,7 +387,16 @@ impl ApiError {
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests | Self::PasswordAttemptsExceeded => StatusCode::TOO_MANY_REQUESTS,
-            Self::Internal | Self::PaymentNotConfigured => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Internal
+            | Self::PaymentNotConfigured
+            | Self::ChannelUpstreamAuthFailed
+            | Self::ChannelUpstreamUnreachable
+            | Self::ChannelUpstreamFailed
+            | Self::PaymentGatewayRequestFailed
+            | Self::EmailSendFailed
+            | Self::EmailAuthFailed
+            | Self::EmailRejected
+            | Self::EmailServerUnreachable => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -412,7 +422,14 @@ impl ApiError {
             }
             Self::OAuthPendingInvalid => "登录信息已过期，请重新使用第三方登录",
             Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
-            Self::EmailSendFailed => "邮件发送失败，请检查邮件配置或稍后重试",
+            Self::EmailSendFailed => "邮件发送失败，请稍后重试或联系管理员",
+            Self::EmailAuthFailed => "SMTP 登录失败，请检查用户名和密码（授权码）",
+            Self::EmailRejected => {
+                "邮件服务器拒绝发送，请检查发件人邮箱的域名是否已验证，以及收件地址是否有效"
+            }
+            Self::EmailServerUnreachable => {
+                "无法连接 SMTP 服务器，请检查地址、端口和加密方式，或服务器是否封锁了该端口"
+            }
             Self::EmailSettingsInvalid => {
                 "邮件配置不合法：请填好 SMTP 主机、端口、加密方式、账号、发件地址与站点地址，有效期须为 1-1440 分钟"
             }
@@ -501,9 +518,11 @@ impl ApiError {
             Self::ModelTagNotFound => "绑定的能力标签不存在，请刷新后重试",
             Self::TimePriceNotFound => "分时时段不存在或已被删除",
             Self::TimePriceInvalid => {
-                "分时时段参数不合法：名称 1-64 字，时间格式 HH:MM 且起止不同，时区有效，倍数 0.01x-10.00x"
+                "分时时段参数不合法：名称 1-64 字，时间格式 HH:MM 且起止不同，至少选择一天，时区有效，倍数 0.01x-10.00x"
             }
-            Self::TimePriceOverlap => "与该模型已启用的其他时段重叠，请调整时间或先停用冲突时段",
+            Self::TimePriceOverlap => {
+                "与该模型同一天已启用的其他时段重叠，请调整时间或先停用冲突时段"
+            }
             Self::TimePriceTimezoneMismatch => "同一模型的启用时段必须使用相同时区",
             Self::MerchantNotFound => "商户不存在或已被删除",
             Self::MerchantInvalid => {
