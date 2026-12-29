@@ -4,6 +4,13 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import {
@@ -15,6 +22,12 @@ import {
   type EmailSettingsInput,
 } from "@/lib/email"
 import { useToast } from "@/providers/toast-context"
+
+const TLS_LABELS: Record<EmailSettingsInput["tls_mode"], string> = {
+  tls: "TLS / SSL（如 465）",
+  starttls: "STARTTLS（如 587）",
+  none: "不加密",
+}
 
 const EMPTY_INPUT: EmailSettingsInput = {
   host: "",
@@ -246,16 +259,25 @@ export function EmailSettingsPanel() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="mail-tls">加密方式</Label>
-            <select
-              id="mail-tls"
+            <Select
               value={form.tls_mode}
-              onChange={(e) => patch("tls_mode", e.target.value as EmailSettingsInput["tls_mode"])}
-              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              onValueChange={(next) => {
+                if (next) patch("tls_mode", next)
+              }}
             >
-              <option value="tls">TLS / SSL（如 465）</option>
-              <option value="starttls">STARTTLS（如 587）</option>
-              <option value="none">不加密</option>
-            </select>
+              <SelectTrigger id="mail-tls">
+                <SelectValue>
+                  {(mode: EmailSettingsInput["tls_mode"] | null) => TLS_LABELS[mode ?? "tls"]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(TLS_LABELS) as EmailSettingsInput["tls_mode"][]).map((mode) => (
+                  <SelectItem key={mode} value={mode}>
+                    {TLS_LABELS[mode]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-2">
             <Label htmlFor="mail-username">SMTP 用户名</Label>

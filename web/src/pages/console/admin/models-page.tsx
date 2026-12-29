@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label"
 import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { TimeSelect } from "@/components/ui/time-select"
 import {
   formatMultiplierFromBps,
   formatTokens,
@@ -1457,23 +1458,11 @@ export function AdminModelsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="tp-start">开始时间（含）</Label>
-                <Input
-                  id="tp-start"
-                  type="time"
-                  value={tpStart}
-                  onChange={(e) => setTpStart(e.target.value)}
-                  className="h-9 font-mono text-xs"
-                />
+                <TimeSelect id="tp-start" aria-label="开始时间" value={tpStart} onValueChange={setTpStart} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tp-end">结束时间（不含）</Label>
-                <Input
-                  id="tp-end"
-                  type="time"
-                  value={tpEnd}
-                  onChange={(e) => setTpEnd(e.target.value)}
-                  className="h-9 font-mono text-xs"
-                />
+                <TimeSelect id="tp-end" aria-label="结束时间" value={tpEnd} onValueChange={setTpEnd} />
               </div>
             </div>
 
