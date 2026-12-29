@@ -426,7 +426,7 @@ export function MerchantChannelsPage() {
             <h1 className="text-xl font-bold tracking-tight">渠道与报价</h1>
             {myMerchant.slug && (
               <Badge variant="outline" className="font-mono">
-                前缀 {myMerchant.slug}/
+                前缀 {myMerchant.slug}
               </Badge>
             )}
           </div>

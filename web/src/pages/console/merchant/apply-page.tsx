@@ -401,7 +401,7 @@ function ApprovedOverview({
           <div className="text-xs text-muted-foreground">专属调用前缀</div>
           <div className="mt-2 flex items-center justify-between gap-2">
             <code className="truncate font-mono text-base font-bold text-foreground">
-              {merchant.slug ? `${merchant.slug}/` : "待分配"}
+              {merchant.slug || "待分配"}
             </code>
             {merchant.slug && (
               <Button
@@ -507,7 +507,7 @@ function MerchantInfoGrid({
         <dd className="mt-1 flex items-center justify-between gap-2">
           {merchant.slug ? (
             <>
-              <code className="font-mono font-semibold text-foreground">{merchant.slug}/</code>
+              <code className="font-mono font-semibold text-foreground">{merchant.slug}</code>
               {onCopyPrefix && (
                 <button
                   type="button"
@@ -577,7 +577,7 @@ function GuideSidebar() {
                   ? "按平台统一配置"
                   : `${formatPercentFromBps(feeBps)}（${feeBps} bps）`}
                 ，审核通过后由平台统一分配专属调用前缀（如{" "}
-                <code className="font-mono">S001/</code>）。
+                <code className="font-mono">S001</code>）。
               </p>
             </div>
           </li>

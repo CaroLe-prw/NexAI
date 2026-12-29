@@ -511,7 +511,7 @@ export function AdminOverviewPage() {
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-xs font-semibold">{m.name}</span>
                         <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          {m.slug ? `${m.slug}/` : "待分配前缀"}
+                          {m.slug || "待分配前缀"}
                         </span>
                       </div>
                       <p className="mt-1 line-clamp-1 text-[12px] text-muted-foreground">

@@ -221,7 +221,7 @@ export function AdminMerchantsPage() {
       if (mode === "approve") {
         const saved = await approveMerchant(merchant.id, slugInput, bps)
         toast.success(
-          `「${saved.name} (${saved.slug ?? ""}/)」已通过入驻，抽成比例 ${formatPercentFromBps(bps)}`,
+          `「${saved.name} (${saved.slug ?? ""})」已通过入驻，抽成比例 ${formatPercentFromBps(bps)}`,
           "商户审核通过",
         )
       } else {
@@ -562,7 +562,7 @@ export function AdminMerchantsPage() {
                         <span className="text-sm font-bold text-foreground">{m.name}</span>
                         {m.slug ? (
                           <code className="rounded-md border bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
-                            {m.slug}/
+                            {m.slug}
                           </code>
                         ) : (
                           m.status === "pending" && (
@@ -760,7 +760,7 @@ export function AdminMerchantsPage() {
                         <td className="px-5 py-3.5">
                           <div className="font-semibold text-foreground">{item.merchant_name}</div>
                           <div className="font-mono text-[12px] text-muted-foreground">
-                            {item.merchant_slug ? `${item.merchant_slug}/` : "未分配前缀"}
+                            {item.merchant_slug || "未分配前缀"}
                             {item.merchant_status === "suspended" && (
                               <span className="ml-1 text-destructive">· 已封禁</span>
                             )}
@@ -969,7 +969,7 @@ export function AdminMerchantsPage() {
                           </div>
                           <div className="mt-0.5 text-[12px] text-muted-foreground">
                             {ch.merchant_name}
-                            {ch.merchant_slug ? ` (${ch.merchant_slug}/)` : ""}
+                            {ch.merchant_slug ? ` (${ch.merchant_slug})` : ""}
                             <span className="ml-1">· 在售 {ch.active_listing_count} / {ch.listing_count}</span>
                           </div>
                         </td>
