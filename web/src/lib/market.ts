@@ -1,5 +1,6 @@
 import { request } from "./api"
 import type { ChannelProtocol } from "./channels"
+import { formatTokens } from "./format"
 import type { TagCategory } from "./model-tags"
 
 export type MarketWindow = "2h" | "6h" | "12h" | "24h" | "7d"
@@ -57,7 +58,9 @@ export type MarketListing = {
   multiplier_bps: number
   rpm_limit: number | null
   has_time_discount: boolean
-  long_context_waived?: boolean
+  long_context_threshold?: number | null
+  long_context_input_bps?: number | null
+  long_context_output_bps?: number | null
   available: boolean | null
   avg_ttft_ms: number | null
   today_requests: number
@@ -152,6 +155,30 @@ export type MarketMerchant = {
   quality_timeline: MarketTimelineSlot[]
   quality: MarketQualityStat[]
   listings: MarketListing[]
+}
+
+export type LongContextSurcharge = {
+  label: string
+  detail: string
+}
+
+export function longContextSurcharge(listings: MarketListing[]): LongContextSurcharge | null {
+  const rules = new Map<string, number>()
+  for (const listing of listings) {
+    const threshold = listing.long_context_threshold
+    const input = listing.long_context_input_bps
+    const output = listing.long_context_output_bps
+    if (threshold == null || input == null || output == null) continue
+    if (input <= 10_000 && output <= 10_000) continue
+    const detail = `输入超过 ${formatTokens(threshold)} 后，整次请求按输入 ${input / 10_000}x、输出 ${output / 10_000}x 计费`
+    rules.set(detail, Math.max(input, output))
+  }
+  if (rules.size === 0) return null
+  const highest = Math.max(...rules.values()) / 10_000
+  return {
+    label: `长上下文 ${rules.size > 1 ? "最高 " : ""}${highest}x`,
+    detail: [...rules.keys()].join("；"),
+  }
 }
 
 export function merchantCode(merchant: Pick<MarketMerchant, "slug">): string {

@@ -47,6 +47,7 @@ import {
 } from "@/lib/market"
 import { cn } from "@/lib/utils"
 
+import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { PelicanLightbox } from "./pelican-lightbox"
 
@@ -148,6 +149,12 @@ function getDisplayMultiplierBps(merchant: MarketMerchant, modelFilter: string):
     if (matched) return matched.multiplier_bps
   }
   return merchantMultiplierRange(merchant).minBps
+}
+
+function pricedListings(merchant: MarketMerchant, modelFilter: string) {
+  return modelFilter === "all"
+    ? merchant.listings
+    : merchant.listings.filter((l) => l.base_model_id === modelFilter)
 }
 
 function formatClockTime(ms: number): string {
@@ -761,16 +768,21 @@ function MerchantGridCard({
             <div className="font-mono text-lg leading-none font-bold text-foreground">
               {formatMultiplierFromBps(displayBps)}
             </div>
-            <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-              {modelFilter !== "all"
-                ? "当前模型报价"
-                : `均价 ${formatMultiplierFromBps(avgBps)}`}
+            {(modelFilter !== "all" || avgBps !== displayBps) && (
+              <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                {modelFilter !== "all"
+                  ? "当前模型报价"
+                  : `均价 ${formatMultiplierFromBps(avgBps)}`}
+              </div>
+            )}
+            <div className="mt-1.5 flex justify-end">
+              <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
             </div>
           </div>
         </div>
 
         {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
-        <div className="flex items-center gap-4 rounded-xl border bg-background/60 p-2.5">
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-background/60 p-2.5">
           {merchant.latest_pelican ? (
             <Tooltip>
               <TooltipTrigger
@@ -828,7 +840,7 @@ function MerchantGridCard({
             </div>
           </div>
 
-          <div className="min-w-0 flex-1 space-y-2.5 text-[12px]">
+          <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">状态</span>
               <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
@@ -1037,11 +1049,14 @@ function MerchantTableView({
                     <div className="font-bold text-foreground">
                       {formatMultiplierFromBps(displayBps)}
                     </div>
-                    <div className="text-[12px] text-muted-foreground">
-                      {modelFilter !== "all"
-                        ? "当前模型"
-                        : `均价 ${formatMultiplierFromBps(avgBps)}`}
-                    </div>
+                    {(modelFilter !== "all" || avgBps !== displayBps) && (
+                      <div className="text-[12px] text-muted-foreground">
+                        {modelFilter !== "all"
+                          ? "当前模型"
+                          : `均价 ${formatMultiplierFromBps(avgBps)}`}
+                      </div>
+                    )}
+                    <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
                   </td>
 
                   <td className="px-3 py-3.5">

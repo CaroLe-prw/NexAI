@@ -38,6 +38,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
+import { LongContextBadge } from "./long-context-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
 
 const HEALTH_META: Record<
@@ -260,11 +261,7 @@ resp = client.chat.completions.create(
                           含闲时优惠
                         </Badge>
                       )}
-                      {listing.long_context_waived && (
-                        <Badge variant="success" className="text-[11px]">
-                          长上下文不加价
-                        </Badge>
-                      )}
+                      <LongContextBadge listings={[listing]} />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[12px] text-muted-foreground">
