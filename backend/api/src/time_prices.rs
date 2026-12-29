@@ -15,14 +15,17 @@ const MAX_NAME_CHARS: usize = 64;
 const MAX_TIMEZONE_LEN: usize = 64;
 const MIN_MULTIPLIER_BPS: i32 = 100;
 const MAX_MULTIPLIER_BPS: i32 = 100_000;
+const MAX_WINDOWS: usize = 8;
 const MINUTES_PER_DAY: u16 = 24 * 60;
 
 macro_rules! select_time_prices {
     ($tail:literal) => {
         concat!(
             "SELECT id, base_model_id, name,
-                to_char(start_time, 'HH24:MI') AS start_time,
-                to_char(end_time, 'HH24:MI') AS end_time,
+                ARRAY(SELECT to_char(s, 'HH24:MI') FROM unnest(start_times) WITH ORDINALITY u(s, n)
+                      ORDER BY n) AS start_times,
+                ARRAY(SELECT to_char(e, 'HH24:MI') FROM unnest(end_times) WITH ORDINALITY u(e, n)
+                      ORDER BY n) AS end_times,
                 weekdays, timezone, input_multiplier_bps, output_multiplier_bps, is_active,
                 (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms,
                 (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_at_ms
@@ -32,13 +35,60 @@ macro_rules! select_time_prices {
     };
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeWindow {
+    start_time: String,
+    end_time: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct TimePriceRow {
+    id: Uuid,
+    base_model_id: String,
+    name: String,
+    start_times: Vec<String>,
+    end_times: Vec<String>,
+    weekdays: Vec<i16>,
+    timezone: String,
+    input_multiplier_bps: i32,
+    output_multiplier_bps: i32,
+    is_active: bool,
+    created_at_ms: i64,
+    updated_at_ms: i64,
+}
+
+impl From<TimePriceRow> for TimePriceView {
+    fn from(row: TimePriceRow) -> Self {
+        Self {
+            id: row.id,
+            base_model_id: row.base_model_id,
+            name: row.name,
+            windows: row
+                .start_times
+                .into_iter()
+                .zip(row.end_times)
+                .map(|(start_time, end_time)| TimeWindow {
+                    start_time,
+                    end_time,
+                })
+                .collect(),
+            weekdays: row.weekdays,
+            timezone: row.timezone,
+            input_multiplier_bps: row.input_multiplier_bps,
+            output_multiplier_bps: row.output_multiplier_bps,
+            is_active: row.is_active,
+            created_at_ms: row.created_at_ms,
+            updated_at_ms: row.updated_at_ms,
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct TimePriceView {
     id: Uuid,
     base_model_id: String,
     name: String,
-    start_time: String,
-    end_time: String,
+    windows: Vec<TimeWindow>,
     weekdays: Vec<i16>,
     timezone: String,
     input_multiplier_bps: i32,
@@ -52,8 +102,7 @@ pub struct TimePriceView {
 pub struct TimePriceInput {
     base_model_id: String,
     name: String,
-    start_time: String,
-    end_time: String,
+    windows: Vec<TimeWindow>,
     #[serde(default = "every_day")]
     weekdays: Vec<i16>,
     timezone: String,
@@ -80,8 +129,7 @@ pub struct DeletedTimePrice {
 struct TimePriceFields {
     base_model_id: String,
     name: String,
-    start_minutes: u16,
-    end_minutes: u16,
+    windows: Vec<(u16, u16)>,
     weekdays: Vec<i16>,
     timezone: String,
     input_multiplier_bps: i32,
@@ -89,19 +137,19 @@ struct TimePriceFields {
 }
 
 impl TimePriceFields {
-    fn start_time(&self) -> String {
-        format_minutes(self.start_minutes)
+    fn start_times(&self) -> Vec<String> {
+        self.windows.iter().map(|w| format_minutes(w.0)).collect()
     }
 
-    fn end_time(&self) -> String {
-        format_minutes(self.end_minutes)
+    fn end_times(&self) -> Vec<String> {
+        self.windows.iter().map(|w| format_minutes(w.1)).collect()
     }
 }
 
 #[derive(sqlx::FromRow)]
-struct ExistingWindow {
-    start_time: String,
-    end_time: String,
+struct ExistingRule {
+    start_times: Vec<String>,
+    end_times: Vec<String>,
     weekdays: Vec<i16>,
     timezone: String,
 }
@@ -113,12 +161,13 @@ struct LockedRow {
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<ApiResponse<TimePriceList>, ApiError> {
-    let items: Vec<TimePriceView> = sqlx::query_as(select_time_prices!(
+    let rows: Vec<TimePriceRow> = sqlx::query_as(select_time_prices!(
         "ORDER BY base_model_id, start_time, created_at"
     ))
     .fetch_all(&state.db)
     .await
     .map_err(internal("list time prices"))?;
+    let items = rows.into_iter().map(TimePriceView::from).collect();
     Ok(ApiResponse::ok(TimePriceList { items }))
 }
 
@@ -135,23 +184,23 @@ pub async fn create(
         &mut tx,
         &fields.base_model_id,
         None,
-        fields.start_minutes,
-        fields.end_minutes,
+        &fields.windows,
         &fields.weekdays,
         &fields.timezone,
     )
     .await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO base_model_time_prices
-            (base_model_id, name, start_time, end_time, timezone,
+            (base_model_id, name, start_times, end_times, start_time, end_time, timezone,
              input_multiplier_bps, output_multiplier_bps, weekdays)
-         VALUES ($1, $2, $3::time, $4::time, $5, $6, $7, $8)
+         VALUES ($1, $2, $3::text[]::time[], $4::text[]::time[], ($3::text[])[1]::time,
+             ($4::text[])[1]::time, $5, $6, $7, $8)
          RETURNING id",
     )
     .bind(&fields.base_model_id)
     .bind(&fields.name)
-    .bind(fields.start_time())
-    .bind(fields.end_time())
+    .bind(fields.start_times())
+    .bind(fields.end_times())
     .bind(&fields.timezone)
     .bind(fields.input_multiplier_bps)
     .bind(fields.output_multiplier_bps)
@@ -183,8 +232,7 @@ pub async fn update(
             &mut tx,
             &fields.base_model_id,
             Some(id),
-            fields.start_minutes,
-            fields.end_minutes,
+            &fields.windows,
             &fields.weekdays,
             &fields.timezone,
         )
@@ -192,7 +240,9 @@ pub async fn update(
     }
     sqlx::query(
         "UPDATE base_model_time_prices
-         SET base_model_id = $2, name = $3, start_time = $4::time, end_time = $5::time,
+         SET base_model_id = $2, name = $3, start_times = $4::text[]::time[],
+             end_times = $5::text[]::time[], start_time = ($4::text[])[1]::time,
+             end_time = ($5::text[])[1]::time,
              timezone = $6, input_multiplier_bps = $7, output_multiplier_bps = $8,
              weekdays = $9
          WHERE id = $1",
@@ -200,8 +250,8 @@ pub async fn update(
     .bind(id)
     .bind(&fields.base_model_id)
     .bind(&fields.name)
-    .bind(fields.start_time())
-    .bind(fields.end_time())
+    .bind(fields.start_times())
+    .bind(fields.end_times())
     .bind(&fields.timezone)
     .bind(fields.input_multiplier_bps)
     .bind(fields.output_multiplier_bps)
@@ -238,14 +288,12 @@ pub async fn set_active(
             lock_model(&mut tx, &row.base_model_id).await?;
         }
         let current = fetch_one(&mut tx, id).await?;
-        let start = parse_time(&current.start_time)?;
-        let end = parse_end_time(&current.end_time)?;
+        let windows = parse_windows(&current.windows)?;
         ensure_no_conflict(
             &mut tx,
             &row.base_model_id,
             Some(id),
-            start,
-            end,
+            &windows,
             &current.weekdays,
             &current.timezone,
         )
@@ -292,12 +340,13 @@ async fn begin(state: &AppState) -> Result<Transaction<'static, Postgres>, ApiEr
 }
 
 async fn fetch_one(conn: &mut PgConnection, id: Uuid) -> Result<TimePriceView, ApiError> {
-    let view: Option<TimePriceView> = sqlx::query_as(select_time_prices!("WHERE id = $1"))
+    let row: Option<TimePriceRow> = sqlx::query_as(select_time_prices!("WHERE id = $1"))
         .bind(id)
         .fetch_optional(conn)
         .await
         .map_err(internal("fetch time price"))?;
-    view.ok_or(ApiError::TimePriceNotFound)
+    row.map(TimePriceView::from)
+        .ok_or(ApiError::TimePriceNotFound)
 }
 
 async fn lock_model(conn: &mut PgConnection, model_id: &str) -> Result<(), ApiError> {
@@ -339,14 +388,15 @@ async fn ensure_no_conflict(
     conn: &mut PgConnection,
     model_id: &str,
     exclude_id: Option<Uuid>,
-    start: u16,
-    end: u16,
+    windows: &[(u16, u16)],
     weekdays: &[i16],
     timezone: &str,
 ) -> Result<(), ApiError> {
-    let others: Vec<ExistingWindow> = sqlx::query_as(
-        "SELECT to_char(start_time, 'HH24:MI') AS start_time,
-            to_char(end_time, 'HH24:MI') AS end_time, weekdays, timezone
+    let others: Vec<ExistingRule> = sqlx::query_as(
+        "SELECT ARRAY(SELECT to_char(s, 'HH24:MI') FROM unnest(start_times) WITH ORDINALITY u(s, n)
+                      ORDER BY n) AS start_times,
+            ARRAY(SELECT to_char(e, 'HH24:MI') FROM unnest(end_times) WITH ORDINALITY u(e, n)
+                      ORDER BY n) AS end_times, weekdays, timezone
          FROM base_model_time_prices
          WHERE base_model_id = $1 AND is_active AND ($2::uuid IS NULL OR id <> $2)",
     )
@@ -359,11 +409,14 @@ async fn ensure_no_conflict(
         if other.timezone != timezone {
             return Err(ApiError::TimePriceTimezoneMismatch);
         }
-        let other_start = parse_time(&other.start_time)?;
-        let other_end = parse_end_time(&other.end_time)?;
-        let shares_day = other.weekdays.iter().any(|day| weekdays.contains(day));
-        if shares_day && windows_overlap((start, end), (other_start, other_end)) {
-            return Err(ApiError::TimePriceOverlap);
+        if !other.weekdays.iter().any(|day| weekdays.contains(day)) {
+            continue;
+        }
+        for (start, end) in other.start_times.iter().zip(&other.end_times) {
+            let other = (parse_time(start)?, parse_end_time(end)?);
+            if windows.iter().any(|window| windows_overlap(*window, other)) {
+                return Err(ApiError::TimePriceOverlap);
+            }
         }
     }
     Ok(())
@@ -383,12 +436,8 @@ fn validate_fields(input: &TimePriceInput) -> Result<TimePriceFields, ApiError> 
     if name_chars == 0 || name_chars > MAX_NAME_CHARS {
         return Err(ApiError::TimePriceInvalid);
     }
-    let start_minutes = parse_time(&input.start_time)?;
-    let end_minutes = parse_end_time(&input.end_time)?;
+    let windows = parse_windows(&input.windows)?;
     let weekdays = normalize_weekdays(&input.weekdays)?;
-    if start_minutes == end_minutes {
-        return Err(ApiError::TimePriceInvalid);
-    }
     let timezone = input.timezone.trim();
     if timezone.is_empty() || timezone.len() > MAX_TIMEZONE_LEN {
         return Err(ApiError::TimePriceInvalid);
@@ -402,13 +451,34 @@ fn validate_fields(input: &TimePriceInput) -> Result<TimePriceFields, ApiError> 
     Ok(TimePriceFields {
         base_model_id,
         name: name.to_owned(),
-        start_minutes,
-        end_minutes,
+        windows,
         weekdays,
         timezone: timezone.to_owned(),
         input_multiplier_bps: input.input_multiplier_bps,
         output_multiplier_bps: input.output_multiplier_bps,
     })
+}
+
+fn parse_windows(raw: &[TimeWindow]) -> Result<Vec<(u16, u16)>, ApiError> {
+    if raw.is_empty() || raw.len() > MAX_WINDOWS {
+        return Err(ApiError::TimePriceInvalid);
+    }
+    let mut windows = Vec::with_capacity(raw.len());
+    for window in raw {
+        let parsed = (
+            parse_time(&window.start_time)?,
+            parse_end_time(&window.end_time)?,
+        );
+        if parsed.0 == parsed.1 {
+            return Err(ApiError::TimePriceInvalid);
+        }
+        if windows.iter().any(|other| windows_overlap(parsed, *other)) {
+            return Err(ApiError::TimePriceOverlap);
+        }
+        windows.push(parsed);
+    }
+    windows.sort_unstable();
+    Ok(windows)
 }
 
 fn every_day() -> Vec<i16> {
@@ -473,12 +543,18 @@ fn windows_overlap(a: (u16, u16), b: (u16, u16)) -> bool {
 mod tests {
     use super::*;
 
+    fn window(start: &str, end: &str) -> TimeWindow {
+        TimeWindow {
+            start_time: start.into(),
+            end_time: end.into(),
+        }
+    }
+
     fn sample() -> TimePriceInput {
         TimePriceInput {
             base_model_id: " DeepSeek-R1 ".into(),
             name: " 夜间闲时 ".into(),
-            start_time: "23:00".into(),
-            end_time: "07:00".into(),
+            windows: vec![window("23:00", "07:00")],
             weekdays: vec![5, 1, 5],
             timezone: "Asia/Shanghai".into(),
             input_multiplier_bps: 5_000,
@@ -522,20 +598,58 @@ mod tests {
         let fields = validate_fields(&sample()).unwrap();
         assert_eq!(fields.base_model_id, "deepseek-r1");
         assert_eq!(fields.name, "夜间闲时");
-        assert_eq!(fields.start_time(), "23:00");
-        assert_eq!(fields.end_time(), "07:00");
+        assert_eq!(fields.start_times(), ["23:00"]);
+        assert_eq!(fields.end_times(), ["07:00"]);
         assert_eq!(fields.weekdays, [1, 5]);
     }
 
     #[test]
     fn end_time_accepts_end_of_day() {
         let mut input = sample();
-        input.start_time = "00:00".into();
-        input.end_time = "24:00".into();
+        input.windows = vec![window("00:00", "24:00")];
         let fields = validate_fields(&input).unwrap();
-        assert_eq!(fields.end_time(), "24:00");
+        assert_eq!(fields.end_times(), ["24:00"]);
         assert!(windows_overlap((0, 1440), (1439, 10)));
         assert!(!windows_overlap((1080, 1440), (0, 1080)));
+    }
+
+    #[test]
+    fn multiple_windows_are_sorted() {
+        let mut input = sample();
+        input.windows = vec![
+            window("22:00", "06:00"),
+            window("14:00", "18:00"),
+            window("09:00", "12:00"),
+            window("12:00", "14:00"),
+        ];
+        let fields = validate_fields(&input).unwrap();
+        assert_eq!(fields.start_times(), ["09:00", "12:00", "14:00", "22:00"]);
+        assert_eq!(fields.end_times(), ["12:00", "14:00", "18:00", "06:00"]);
+    }
+
+    #[test]
+    fn accepts_maximum_window_count() {
+        let mut input = sample();
+        input.windows = (0..8)
+            .map(|h| window(&format!("{h:02}:00"), &format!("{h:02}:30")))
+            .collect();
+        assert_eq!(validate_fields(&input).unwrap().windows.len(), MAX_WINDOWS);
+    }
+
+    #[test]
+    fn rejects_overlapping_windows_in_one_rule() {
+        for windows in [
+            vec![window("09:00", "12:00"), window("11:59", "14:00")],
+            vec![window("22:00", "06:00"), window("05:00", "08:00")],
+            vec![window("00:00", "24:00"), window("09:00", "10:00")],
+        ] {
+            let mut input = sample();
+            input.windows = windows;
+            assert_eq!(
+                validate_fields(&input).unwrap_err(),
+                ApiError::TimePriceOverlap
+            );
+        }
     }
 
     #[test]
@@ -544,9 +658,15 @@ mod tests {
             |i| i.base_model_id = "  ".into(),
             |i| i.name = "   ".into(),
             |i| i.name = "名".repeat(65),
-            |i| i.end_time = "23:00".into(),
-            |i| i.start_time = "25:00".into(),
-            |i| i.start_time = "24:00".into(),
+            |i| i.windows = vec![],
+            |i| i.windows = vec![window("23:00", "23:00")],
+            |i| i.windows = vec![window("25:00", "07:00")],
+            |i| i.windows = vec![window("24:00", "07:00")],
+            |i| {
+                i.windows = (0..9)
+                    .map(|h| window(&format!("{h:02}:00"), &format!("{h:02}:30")))
+                    .collect();
+            },
             |i| i.weekdays = vec![],
             |i| i.weekdays = vec![0, 1],
             |i| i.weekdays = vec![8],

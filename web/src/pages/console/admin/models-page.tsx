@@ -9,6 +9,7 @@ import {
   SparklesIcon,
   TagIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from "react"
 
@@ -43,10 +44,20 @@ import { toBaseModelInput } from "@/lib/base-models"
 import {
   ALL_TIME_PRICE_TIMEZONES,
   DEFAULT_TIME_PRICE_TIMEZONE,
+  formatTimeWindow,
+  formatTimeWindows,
   formatWeekdays,
+  FULL_DAY_WINDOW,
+  MAX_TIME_WINDOWS,
+  nextTimeWindow,
+  parseMinutes,
   sameWeekdays,
+  toMinuteSegments,
+  validateTimeWindows,
   WEEKDAY_PRESETS,
   WEEKDAYS,
+  windowsOverlap,
+  type TimeWindow,
 } from "@/lib/time-prices"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -66,25 +77,12 @@ type PageTab = "models" | "time-prices" | "tags"
 
 const MAX_VISIBLE_MODEL_TAGS = 3
 
+const DEFAULT_TIME_WINDOW: TimeWindow = { start_time: "00:30", end_time: "08:30" }
+
 const CATEGORY_META: Record<TagCategory, { label: string; badge: "default" | "success" | "outline" }> = {
   capability: { label: "核心能力", badge: "default" },
   modality: { label: "输入/输出模态", badge: "success" },
   feature: { label: "网关特性", badge: "outline" },
-}
-
-/** 将 "HH:MM" 转为一天内的分钟数 0..1440 */
-function parseMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(":").map(Number)
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return 0
-  return Math.min(1440, Math.max(0, h * 60 + m))
-}
-
-/** 将时段拆成不跨零点的区间段 [startMin, endMin][]，用于重叠校验和 24h 可视化条 */
-function toMinuteSegments(start: string, end: string): Array<[number, number]> {
-  const s = parseMinutes(start)
-  const e = parseMinutes(end)
-  if (s === e) return []
-  return s < e ? [[s, e]] : [[0, e], [s, 1440]]
 }
 
 type TimelineMarker = {
@@ -156,15 +154,6 @@ const SYNC_STATUS_LABEL: Record<CatalogSyncRun["status"], string> = {
   failed: "失败",
 }
 
-function segmentsOverlap(a: Array<[number, number]>, b: Array<[number, number]>): boolean {
-  for (const [as, ae] of a) {
-    for (const [bs, be] of b) {
-      if (Math.max(as, bs) < Math.min(ae, be)) return true
-    }
-  }
-  return false
-}
-
 export function AdminModelsPage() {
   const { toast } = useToast()
   const {
@@ -212,8 +201,7 @@ export function AdminModelsPage() {
   const [editingTp, setEditingTp] = useState<ModelTimePrice | null>(null)
   const [tpModelId, setTpModelId] = useState(baseModels[0]?.id ?? "")
   const [tpName, setTpName] = useState("")
-  const [tpStart, setTpStart] = useState("00:30")
-  const [tpEnd, setTpEnd] = useState("08:30")
+  const [tpWindows, setTpWindows] = useState<TimeWindow[]>([DEFAULT_TIME_WINDOW])
   const [tpWeekdays, setTpWeekdays] = useState<number[]>([...WEEKDAY_PRESETS[0].days])
   const [tpTimezone, setTpTimezone] = useState(DEFAULT_TIME_PRICE_TIMEZONE)
   const [tpInMult, setTpInMult] = useState("0.50")
@@ -482,8 +470,7 @@ export function AdminModelsPage() {
     if (item) {
       setTpModelId(item.base_model_id)
       setTpName(item.name)
-      setTpStart(item.start_time)
-      setTpEnd(item.end_time)
+      setTpWindows(item.windows.length > 0 ? item.windows : [DEFAULT_TIME_WINDOW])
       setTpWeekdays(item.weekdays)
       setTpTimezone(item.timezone)
       setTpInMult((item.input_multiplier_bps / 10_000).toFixed(2))
@@ -492,14 +479,20 @@ export function AdminModelsPage() {
       const firstModelId = baseModels[0]?.id ?? ""
       setTpModelId(firstModelId)
       setTpName("")
-      setTpStart("00:30")
-      setTpEnd("08:30")
+      setTpWindows([DEFAULT_TIME_WINDOW])
       setTpWeekdays([...WEEKDAY_PRESETS[0].days])
       setTpTimezone(modelTimezone(firstModelId) ?? DEFAULT_TIME_PRICE_TIMEZONE)
       setTpInMult("0.50")
       setTpOutMult("0.50")
     }
     setTpDialogOpen(true)
+  }
+
+  const tpWindowsError = validateTimeWindows(tpWindows)
+  const tpNextWindow = tpWindows.length < MAX_TIME_WINDOWS ? nextTimeWindow(tpWindows) : null
+
+  function updateTpWindow(index: number, patch: Partial<TimeWindow>) {
+    setTpWindows((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   }
 
   function toggleTpWeekday(day: number) {
@@ -517,11 +510,10 @@ export function AdminModelsPage() {
   function findTimePriceConflict(
     candidate: Pick<
       ModelTimePrice,
-      "base_model_id" | "start_time" | "end_time" | "weekdays" | "timezone"
+      "base_model_id" | "windows" | "weekdays" | "timezone"
     >,
     excludeId?: string,
   ): string | null {
-    const candidateSegs = toMinuteSegments(candidate.start_time, candidate.end_time)
     for (const other of timePrices) {
       if (other.id === excludeId || other.base_model_id !== candidate.base_model_id || !other.is_active) {
         continue
@@ -530,8 +522,12 @@ export function AdminModelsPage() {
         return `同一模型的启用时段必须使用相同时区，已启用时段「${other.name}」使用 ${other.timezone}`
       }
       const sharesDay = other.weekdays.some((day) => candidate.weekdays.includes(day))
-      if (sharesDay && segmentsOverlap(candidateSegs, toMinuteSegments(other.start_time, other.end_time))) {
-        return `与同模型已启用时段「${other.name} (${formatWeekdays(other.weekdays)} ${other.start_time}~${other.end_time})」存在时间重叠`
+      if (!sharesDay) continue
+      const overlapped = other.windows.find((window) =>
+        candidate.windows.some((item) => windowsOverlap(item, window)),
+      )
+      if (overlapped) {
+        return `与同模型已启用时段「${other.name} (${formatWeekdays(other.weekdays)} ${formatTimeWindow(overlapped)})」存在时间重叠`
       }
     }
     return null
@@ -545,8 +541,8 @@ export function AdminModelsPage() {
       toast.error("请选择关联模型并填写时段名称", "信息不完整")
       return
     }
-    if (!tpStart || !tpEnd || tpStart === tpEnd) {
-      toast.error("请填写开始与结束时间，且两者不能相同", "时段无效")
+    if (tpWindowsError) {
+      toast.error(tpWindowsError, "时间段无效")
       return
     }
     if (tpWeekdays.length === 0) {
@@ -564,8 +560,7 @@ export function AdminModelsPage() {
     const input = {
       base_model_id: tpModelId,
       name,
-      start_time: tpStart,
-      end_time: tpEnd,
+      windows: tpWindows,
       weekdays: tpWeekdays,
       timezone: tpTimezone,
       input_multiplier_bps: inBps as number,
@@ -1223,9 +1218,14 @@ export function AdminModelsPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {timePrices.map((tp) => {
               const model = baseModels.find((m) => m.id === tp.base_model_id)
-              const crossMidnight = parseMinutes(tp.end_time) < parseMinutes(tp.start_time)
-              const segments = toMinuteSegments(tp.start_time, tp.end_time)
-              const markers = buildTimelineMarkers(tp.start_time, tp.end_time)
+              const crossMidnight = tp.windows.some(
+                (window) => parseMinutes(window.end_time) < parseMinutes(window.start_time),
+              )
+              const segments = tp.windows.flatMap(toMinuteSegments)
+              const markers =
+                tp.windows.length === 1
+                  ? buildTimelineMarkers(tp.windows[0].start_time, tp.windows[0].end_time)
+                  : []
               return (
                 <div
                   key={tp.id}
@@ -1264,7 +1264,11 @@ export function AdminModelsPage() {
                       <div>
                         <div className="text-[12px] text-muted-foreground">生效时段</div>
                         <div className="mt-0.5 font-mono font-semibold">
-                          {tp.start_time} ~ {tp.end_time}
+                          {tp.windows.map((window) => (
+                            <div key={formatTimeWindow(window)} className="whitespace-nowrap">
+                              {window.start_time} ~ {window.end_time}
+                            </div>
+                          ))}
                         </div>
                       </div>
                       <div>
@@ -1283,13 +1287,15 @@ export function AdminModelsPage() {
 
                     {/* 24 小时时间轴可视化覆盖条 */}
                     <div className="mt-3 space-y-1">
-                      <div className="relative h-4 font-mono text-[11px] leading-none font-semibold text-primary">
-                        {markers.map((m, i) => (
-                          <span key={i} style={m.style} className="absolute whitespace-nowrap">
-                            {m.label}
-                          </span>
-                        ))}
-                      </div>
+                      {markers.length > 0 && (
+                        <div className="relative h-4 font-mono text-[11px] leading-none font-semibold text-primary">
+                          {markers.map((m, i) => (
+                            <span key={i} style={m.style} className="absolute whitespace-nowrap">
+                              {m.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <div className="relative h-2.5 overflow-hidden rounded-full bg-muted">
                         {segments.map(([s, e], i) => (
                           <div
@@ -1447,11 +1453,11 @@ export function AdminModelsPage() {
           if (!savingTp) setTpDialogOpen(open)
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
           <div className="space-y-1 pr-6">
             <DialogTitle>{editingTp ? "编辑分时定价时段" : "新增分时定价时段"}</DialogTitle>
             <DialogDescription>
-              支持跨零点时段（如 23:00 ~ 07:00）；同一模型在同一天的启用时段不能重叠，且需使用相同时区。
+              可添加多个时间段，支持跨零点（如 23:00 ~ 07:00）；同一模型在同一天的启用时段不能重叠，且需使用相同时区。
             </DialogDescription>
           </div>
 
@@ -1526,33 +1532,66 @@ export function AdminModelsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="tp-start">开始时间（含）</Label>
-                <TimeSelect id="tp-start" aria-label="开始时间" value={tpStart} onValueChange={setTpStart} />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label>生效时间段（含开始，不含结束）</Label>
+                <button
+                  type="button"
+                  onClick={() => setTpWindows([FULL_DAY_WINDOW])}
+                  className="text-[12px] text-primary hover:underline"
+                >
+                  设为全天
+                </button>
               </div>
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="tp-end">结束时间（不含）</Label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTpStart("00:00")
-                      setTpEnd("24:00")
-                    }}
-                    className="text-[12px] text-primary hover:underline"
-                  >
-                    设为全天
-                  </button>
-                </div>
-                <TimeSelect
-                  id="tp-end"
-                  aria-label="结束时间"
-                  allowEndOfDay
-                  value={tpEnd}
-                  onValueChange={setTpEnd}
-                />
+              <div className="space-y-2">
+                {tpWindows.map((window, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <TimeSelect
+                        aria-label={`第 ${i + 1} 段开始时间`}
+                        value={window.start_time}
+                        onValueChange={(value) => updateTpWindow(i, { start_time: value })}
+                      />
+                    </div>
+                    <span className="text-xs text-muted-foreground">至</span>
+                    <div className="min-w-0 flex-1">
+                      <TimeSelect
+                        aria-label={`第 ${i + 1} 段结束时间`}
+                        allowEndOfDay
+                        value={window.end_time}
+                        onValueChange={(value) => updateTpWindow(i, { end_time: value })}
+                      />
+                    </div>
+                    {tpWindows.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`删除第 ${i + 1} 个时间段`}
+                        onClick={() => setTpWindows((prev) => prev.filter((_, index) => index !== i))}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+                      >
+                        <XIcon className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
+              {tpWindowsError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {tpWindowsError}
+                </p>
+              )}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={!tpNextWindow}
+                onClick={() => {
+                  if (tpNextWindow) setTpWindows((prev) => [...prev, tpNextWindow])
+                }}
+              >
+                <PlusIcon />
+                添加时间段
+              </Button>
             </div>
 
             <div className="space-y-1.5">
@@ -1699,7 +1738,7 @@ export function AdminModelsPage() {
         title="确认删除该分时时段？"
         description={
           deletingTp
-            ? `删除「${deletingTp.name} (${deletingTp.start_time}~${deletingTp.end_time})」后，该时段新请求将恢复按标准原价计费，历史账单保留但不再关联该时段。`
+            ? `删除「${deletingTp.name} (${formatTimeWindows(deletingTp.windows)})」后，该时段新请求将恢复按标准原价计费，历史账单保留但不再关联该时段。`
             : ""
         }
         confirmLabel="确认删除"

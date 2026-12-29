@@ -74,7 +74,7 @@ function sortTimePrices(list: ModelTimePrice[]): ModelTimePrice[] {
   return [...list].sort(
     (a, b) =>
       a.base_model_id.localeCompare(b.base_model_id) ||
-      a.start_time.localeCompare(b.start_time) ||
+      (a.windows[0]?.start_time ?? "").localeCompare(b.windows[0]?.start_time ?? "") ||
       a.created_at_ms - b.created_at_ms,
   )
 }

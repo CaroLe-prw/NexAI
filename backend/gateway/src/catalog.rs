@@ -41,9 +41,11 @@ pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, G
                  FROM (SELECT now() AT TIME ZONE t.timezone AS moment) clock
              ) local
              WHERE t.base_model_id = b.id AND t.is_active AND local.weekday = ANY(t.weekdays)
-               AND CASE WHEN t.start_time < t.end_time
-                        THEN local.at >= t.start_time AND local.at < t.end_time
-                        ELSE local.at >= t.start_time OR local.at < t.end_time END
+               AND EXISTS (
+                   SELECT 1 FROM unnest(t.start_times, t.end_times) AS w(start_at, end_at)
+                   WHERE CASE WHEN w.start_at < w.end_at
+                              THEN local.at >= w.start_at AND local.at < w.end_at
+                              ELSE local.at >= w.start_at OR local.at < w.end_at END)
              ORDER BY t.id
              LIMIT 1
          ) tp ON true

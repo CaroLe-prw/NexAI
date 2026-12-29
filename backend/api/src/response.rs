@@ -518,10 +518,10 @@ impl ApiError {
             Self::ModelTagNotFound => "绑定的能力标签不存在，请刷新后重试",
             Self::TimePriceNotFound => "分时时段不存在或已被删除",
             Self::TimePriceInvalid => {
-                "分时时段参数不合法：名称 1-64 字，时间格式 HH:MM 且起止不同，至少选择一天，时区有效，倍数 0.01x-10.00x"
+                "分时时段参数不合法：名称 1-64 字，时间段 1-8 个，时间格式 HH:MM 且起止不同，至少选择一天，时区有效，倍数 0.01x-10.00x"
             }
             Self::TimePriceOverlap => {
-                "与该模型同一天已启用的其他时段重叠，请调整时间或先停用冲突时段"
+                "时间段之间互相重叠，或与该模型同一天已启用的其他时段重叠，请调整时间或先停用冲突时段"
             }
             Self::TimePriceTimezoneMismatch => "同一模型的启用时段必须使用相同时区",
             Self::MerchantNotFound => "商户不存在或已被删除",
