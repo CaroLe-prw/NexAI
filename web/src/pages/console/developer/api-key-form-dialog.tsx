@@ -12,7 +12,6 @@ import {
   ShieldCheckIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
-  StarIcon,
   XIcon,
 } from "lucide-react"
 import { useMemo, useState, type FormEvent } from "react"
@@ -240,8 +239,6 @@ function ApiKeyFormBody({
   const [vendorTab, setVendorTab] = useState<string>("all")
   const [merchantSearch, setMerchantSearch] = useState("")
   const [merchantSort, setMerchantSort] = useState<MerchantSort>("recommended")
-  const [onlyFavoriteMerchants, setOnlyFavoriteMerchants] = useState(false)
-  const [favoriteMerchantIds] = useState<string[]>([])
   const [boundMerchantsList, setBoundMerchantsList] = useState<MerchantBinding[]>(
     () => baseRouting.merchants.bindings,
   )
@@ -319,7 +316,6 @@ function ApiKeyFormBody({
 
   const todayDateStr = toDateInputValue(openedAtMs)
   const merchantById = useMemo(() => new Map(channels.map((m) => [m.id, m])), [channels])
-  const favoriteSet = useMemo(() => new Set(favoriteMerchantIds), [favoriteMerchantIds])
   const boundSet = useMemo(
     () => new Set(boundMerchantsList.map((b) => b.channel_id)),
     [boundMerchantsList],
@@ -338,7 +334,6 @@ function ApiKeyFormBody({
   const filteredMerchants = useMemo(() => {
     const q = merchantSearch.trim().toLowerCase()
     const list = channels.filter((m) => {
-      if (onlyFavoriteMerchants && !favoriteSet.has(m.id)) return false
       if (
         vendorTab !== "all" &&
         !m.listings.some((l) => (l.tier_vendor ?? l.vendor) === vendorTab)
@@ -372,7 +367,7 @@ function ApiKeyFormBody({
         merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
       )
     })
-  }, [channels, onlyFavoriteMerchants, favoriteSet, vendorTab, merchantSearch, merchantSort])
+  }, [channels, vendorTab, merchantSearch, merchantSort])
 
   const boundMerchants = useMemo(
     () =>
@@ -799,20 +794,6 @@ function ApiKeyFormBody({
                       </SelectContent>
                     </Select>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setOnlyFavoriteMerchants((v) => !v)}
-                    className={cn(
-                      "inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition-colors",
-                      onlyFavoriteMerchants
-                        ? "border-warning/40 bg-warning/10 text-warning"
-                        : "bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <StarIcon className={cn("size-3.5", onlyFavoriteMerchants && "fill-warning")} />
-                    <span>仅看收藏</span>
-                  </button>
                 </div>
 
                 {/* 商户选择列表 */}

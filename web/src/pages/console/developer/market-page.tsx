@@ -10,7 +10,6 @@ import {
   RefreshCwIcon,
   SearchIcon,
   SparklesIcon,
-  StarIcon,
   TagIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -27,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
@@ -48,7 +46,6 @@ import {
   MODEL_AVAILABILITY_LABEL,
 } from "@/lib/market"
 import { cn } from "@/lib/utils"
-import { useToast } from "@/providers/toast-context"
 
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { PelicanLightbox } from "./pelican-lightbox"
@@ -160,17 +157,14 @@ function formatClockTime(ms: number): string {
 }
 
 export function MarketPage() {
-  const { toast } = useToast()
 
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
   const [timeWindow, setTimeWindow] = useState<MarketWindow>("2h")
   const [sortMode, setSortMode] = useState<SortMode>("recommended")
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
-  const [onlyFavorites, setOnlyFavorites] = useState(false)
   const [showTagsBar, setShowTagsBar] = useState(false)
   const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [favoriteIds, setFavoriteIds] = useState<string[]>([])
   const [activeMerchant, setActiveMerchant] = useState<MarketMerchant | null>(null)
   const [market, setMarket] = useState<MarketView | null>(null)
   const [loading, setLoading] = useState(true)
@@ -196,7 +190,6 @@ export function MarketPage() {
 
   const merchants = useMemo(() => market?.merchants ?? [], [market])
   const marketTags = market?.tags ?? []
-  const favoriteSet = useMemo(() => new Set(favoriteIds), [favoriteIds])
 
   const modelOptions = useMemo(() => {
     const options = new Map<
@@ -244,7 +237,6 @@ export function MarketPage() {
   const filteredMerchants = useMemo(() => {
     const q = search.trim().toLowerCase()
     const list = merchants.filter((m) => {
-      if (onlyFavorites && !favoriteSet.has(m.id)) return false
       if (modelFilter !== "all" && !m.listings.some((l) => l.base_model_id === modelFilter)) {
         return false
       }
@@ -296,15 +288,7 @@ export function MarketPage() {
         getDisplayMultiplierBps(a, modelFilter) - getDisplayMultiplierBps(b, modelFilter)
       )
     })
-  }, [merchants, onlyFavorites, favoriteSet, modelFilter, selectedTags, search, sortMode])
-
-  function toggleFavorite(merchant: MarketMerchant) {
-    const exists = favoriteSet.has(merchant.id)
-    setFavoriteIds((prev) =>
-      exists ? prev.filter((id) => id !== merchant.id) : [...prev, merchant.id],
-    )
-    toast.success(exists ? `已取消收藏「${merchantCode(merchant)} · ${merchant.channel_label}」` : `已收藏「${merchantCode(merchant)} · ${merchant.channel_label}」`)
-  }
+  }, [merchants, modelFilter, selectedTags, search, sortMode])
 
   function toggleTag(tagId: string) {
     setSelectedTags((prev) =>
@@ -327,7 +311,6 @@ export function MarketPage() {
   function resetAllFilters() {
     setModelFilter("all")
     setSearch("")
-    setOnlyFavorites(false)
     setSelectedTags([])
   }
 
@@ -527,15 +510,6 @@ export function MarketPage() {
                 />
               </div>
 
-              {/* 只看收藏 */}
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border bg-background px-2.5 py-1 text-xs text-muted-foreground">
-                <Switch
-                  checked={onlyFavorites}
-                  onCheckedChange={setOnlyFavorites}
-                  aria-label="只看收藏商户"
-                />
-                <span>只看收藏</span>
-              </label>
             </div>
 
             {/* 右侧刷新 + 横排/竖排切换 */}
@@ -689,7 +663,7 @@ export function MarketPage() {
             <SearchIcon className="mx-auto size-7 text-muted-foreground/60" />
             <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的认证商户</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              尝试清空搜索词、取消「只看收藏」或切换筛选模型。
+              尝试清空搜索词或切换筛选模型。
             </p>
             <Button className="mt-4" variant="outline" onClick={resetAllFilters}>
               清空全部筛选
@@ -705,8 +679,6 @@ export function MarketPage() {
                 modelFilter={modelFilter}
                 timeWindow={timeWindow}
                 anchor={anchor}
-                isFavorite={favoriteSet.has(merchant.id)}
-                onToggleFavorite={() => toggleFavorite(merchant)}
                 onOpenDetail={() => setActiveMerchant(merchant)}
               />
             ))}
@@ -718,14 +690,12 @@ export function MarketPage() {
             modelFilter={modelFilter}
             timeWindow={timeWindow}
             anchor={anchor}
-            favoriteSet={favoriteSet}
-            onToggleFavorite={toggleFavorite}
             onOpenDetail={setActiveMerchant}
           />
         )}
 
         <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-          成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。收藏暂不保存，刷新页面后会清空。
+          成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。
         </div>
 
         {/* 商户在售模型与调用示例弹窗 */}
@@ -747,16 +717,12 @@ function MerchantGridCard({
   modelFilter,
   timeWindow,
   anchor,
-  isFavorite,
-  onToggleFavorite,
   onOpenDetail,
 }: {
   merchant: MarketMerchant
   modelFilter: string
   timeWindow: MarketWindow
   anchor: TimelineAnchor
-  isFavorite: boolean
-  onToggleFavorite: () => void
   onOpenDetail: () => void
 }) {
   const healthMeta = MARKET_HEALTH_META[merchant.health]
@@ -940,10 +906,6 @@ function MerchantGridCard({
           <Button size="xs" variant="outline" onClick={onOpenDetail}>
             模型 ({merchant.listings.length})
           </Button>
-          <Button size="xs" variant="outline" onClick={onToggleFavorite}>
-            <StarIcon className={cn(isFavorite && "fill-warning text-warning")} />
-            {isFavorite ? "已收藏" : "收藏"}
-          </Button>
         </div>
 
         <Button size="xs" onClick={onOpenDetail}>
@@ -1016,16 +978,12 @@ function MerchantTableView({
   modelFilter,
   timeWindow,
   anchor,
-  favoriteSet,
-  onToggleFavorite,
   onOpenDetail,
 }: {
   merchants: MarketMerchant[]
   modelFilter: string
   timeWindow: MarketWindow
   anchor: TimelineAnchor
-  favoriteSet: Set<string>
-  onToggleFavorite: (merchant: MarketMerchant) => void
   onOpenDetail: (merchant: MarketMerchant) => void
 }) {
   return (
@@ -1037,7 +995,6 @@ function MerchantTableView({
         <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
-              <th className="w-10 px-3 py-3 text-center">收藏</th>
               <th className="px-3 py-3">商户与渠道类型</th>
               <th className="px-3 py-3">倍率</th>
               <th className="px-3 py-3">状态与探测</th>
@@ -1054,25 +1011,11 @@ function MerchantTableView({
           <tbody className="divide-y">
             {merchants.map((merchant) => {
               const healthMeta = MARKET_HEALTH_META[merchant.health]
-              const isFavorite = favoriteSet.has(merchant.id)
               const { avgBps } = merchantMultiplierRange(merchant)
               const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
 
               return (
                 <tr key={merchant.id} className="transition-colors hover:bg-muted/20">
-                  <td className="px-3 py-3.5 text-center">
-                    <button
-                      type="button"
-                      aria-label={isFavorite ? "取消收藏" : "收藏商户"}
-                      onClick={() => onToggleFavorite(merchant)}
-                      className="text-muted-foreground transition-colors hover:text-warning"
-                    >
-                      <StarIcon
-                        className={cn("size-4", isFavorite && "fill-warning text-warning")}
-                      />
-                    </button>
-                  </td>
-
                   <td className="px-3 py-3.5">
                     <div className="flex items-center gap-2.5">
                       <ProviderIcon provider={merchant.primary_vendor} className="size-5 shrink-0" />
