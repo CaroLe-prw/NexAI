@@ -1,5 +1,6 @@
 import { ArrowRightIcon } from "lucide-react"
 import type { ReactNode } from "react"
+import { useNavigate } from "react-router"
 
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/providers/auth-context"
@@ -10,20 +11,20 @@ const DEMO = {
   model: "Claude 3.7 Sonnet",
   basePrice: 3.0, // 平台基准价，$ / 1M tokens
   multiplier: 0.85, // 商户倍率
-  platformFee: 0.05, // 平台抽成
+  platformFee: 0.1, // 平台抽成
 }
-
-const STATS = [
-  { value: "42+", label: "认证入驻商户" },
-  { value: "120+", label: "聚合主流模型" },
-  { value: "0.70x 起", label: "市场竞争倍率", highlight: true },
-  { value: "18ms", label: "网关转发开销" },
-]
 
 const usd = (n: number) => `$${n.toFixed(2)} / 1M`
 
 export function Hero() {
-  const { openAuthDialog } = useAuth()
+  const { user, status, openAuthDialog } = useAuth()
+  const navigate = useNavigate()
+
+  function enter(path: string) {
+    if (user || status === "loading") navigate(path)
+    else openAuthDialog("register", path)
+  }
+
   const userPrice = DEMO.basePrice * DEMO.multiplier
   const merchantNet = userPrice * (1 - DEMO.platformFee)
 
@@ -55,16 +56,16 @@ export function Hero() {
           <Button
             size="lg"
             className="h-10 rounded-xl px-6 shadow-sm"
-            onClick={() => openAuthDialog("register")}
+            onClick={() => enter("/console/keys")}
           >
-            免费注册获取 API Key
+            {user ? "创建 API Key" : "免费注册获取 API Key"}
             <ArrowRightIcon data-icon="inline-end" />
           </Button>
           <Button
             size="lg"
             variant="outline"
             className="h-10 rounded-xl bg-card px-6"
-            onClick={() => openAuthDialog("register")}
+            onClick={() => enter("/console/merchant/apply")}
           >
             我是商户，我要上架模型
           </Button>
@@ -73,6 +74,9 @@ export function Hero() {
         {/* 产品核心链路示意 */}
         <div className="pt-6">
           <div className="rounded-2xl border bg-card/90 p-4 text-left shadow-lg backdrop-blur sm:p-5">
+            <p className="mb-3 text-xs text-muted-foreground">
+              计费示例（价格与抽成仅作演示，以实际为准）
+            </p>
             <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-3">
               <FlowCard>
                 <div className="flex items-center justify-between">
@@ -103,18 +107,6 @@ export function Hero() {
               </FlowCard>
             </div>
           </div>
-        </div>
-
-        {/* 关键指标 */}
-        <div className="mx-auto grid max-w-2xl grid-cols-2 gap-6 pt-4 sm:grid-cols-4">
-          {STATS.map((s) => (
-            <div key={s.label}>
-              <div className={`text-xl font-bold tabular-nums ${s.highlight ? "text-success" : ""}`}>
-                {s.value}
-              </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">{s.label}</div>
-            </div>
-          ))}
         </div>
       </div>
     </section>

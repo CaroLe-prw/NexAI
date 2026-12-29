@@ -17,7 +17,7 @@ export type AuthContextValue = {
   /** 登录/注册弹窗状态 */
   dialogOpen: boolean
   dialogMode: AuthMode
-  openAuthDialog: (mode?: AuthMode) => void
+  openAuthDialog: (mode?: AuthMode, redirectTo?: string) => void
   setDialogOpen: (open: boolean) => void
   setDialogMode: (mode: AuthMode) => void
   login: (email: string, password: string) => Promise<User>

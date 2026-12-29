@@ -19,6 +19,7 @@ import {
   registerWithCode,
   sendRegisterCode,
 } from "@/lib/email";
+import { takeLoginRedirect } from "@/lib/login-redirect";
 import { listPublicOAuthProviders, type PublicOAuthProvider } from "@/lib/oauth";
 import { cn } from "@/lib/utils";
 import { useAuth, type AuthMode } from "@/providers/auth-context";
@@ -151,7 +152,7 @@ export function AuthDialog() {
       await login(trimmedEmail, password);
       toast.success("登录成功");
       if (!location.pathname.startsWith("/console")) {
-        navigate("/console");
+        navigate(takeLoginRedirect());
       }
     } catch (error) {
       toast.error(errorMessage(error, "登录失败，请重试"), "登录失败");

@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/api"
 import { setToken } from "@/lib/auth-token"
+import { takeLoginRedirect } from "@/lib/login-redirect"
 import { exchangeOAuthTicket, oauthErrorMessage } from "@/lib/oauth"
 import { useAuth } from "@/providers/auth-context"
 
@@ -23,7 +24,7 @@ export function OAuthCallbackPage() {
       .then(async (result) => {
         setToken(result.token)
         await reloadUser()
-        if (!cancelled) navigate("/console", { replace: true })
+        if (!cancelled) navigate(takeLoginRedirect(), { replace: true })
       })
       .catch((cause: unknown) => {
         if (!cancelled) setExchangeError(errorMessage(cause, oauthErrorMessage(failure)))

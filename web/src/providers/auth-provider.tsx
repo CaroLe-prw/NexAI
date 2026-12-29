@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { onUnauthorized, request } from "@/lib/api"
 import { clearToken, getToken, setToken } from "@/lib/auth-token"
+import { setLoginRedirect } from "@/lib/login-redirect"
 
 import { useToast } from "./toast-context"
 import { AuthContext, type AuthMode, type AuthStatus, type User } from "./auth-context"
@@ -24,7 +25,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     userRef.current = user
   }, [user])
 
-  const openAuthDialog = useCallback((mode: AuthMode = "login") => {
+  const openAuthDialog = useCallback((mode: AuthMode = "login", redirectTo?: string) => {
+    setLoginRedirect(redirectTo ?? null)
     setDialogMode(mode)
     setDialogOpen(true)
   }, [])
