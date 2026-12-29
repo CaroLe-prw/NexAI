@@ -9,16 +9,19 @@ import {
 const range = (length: number) => Array.from({ length }, (_, i) => String(i).padStart(2, "0"))
 const HOURS = range(24)
 const MINUTES = range(60)
+const END_OF_DAY_HOUR = "24"
 
 export function TimeSelect({
   id,
   value,
   onValueChange,
+  allowEndOfDay = false,
   "aria-label": ariaLabel,
 }: {
   id?: string
   value: string
   onValueChange: (value: string) => void
+  allowEndOfDay?: boolean
   "aria-label": string
 }) {
   const [hour = "00", minute = "00"] = value.split(":")
@@ -27,14 +30,16 @@ export function TimeSelect({
       <TimePart
         id={id}
         label={`${ariaLabel}：小时`}
-        options={HOURS}
+        options={allowEndOfDay ? [...HOURS, END_OF_DAY_HOUR] : HOURS}
         value={hour}
-        onChange={(next) => onValueChange(`${next}:${minute}`)}
+        onChange={(next) =>
+          onValueChange(`${next}:${next === END_OF_DAY_HOUR ? "00" : minute}`)
+        }
       />
       <span className="font-mono text-xs text-muted-foreground">:</span>
       <TimePart
         label={`${ariaLabel}：分钟`}
-        options={MINUTES}
+        options={hour === END_OF_DAY_HOUR ? ["00"] : MINUTES}
         value={minute}
         onChange={(next) => onValueChange(`${hour}:${next}`)}
       />

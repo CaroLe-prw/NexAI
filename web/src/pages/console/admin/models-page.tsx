@@ -40,7 +40,14 @@ import {
   type CatalogSyncRun,
 } from "@/lib/model-catalog"
 import { toBaseModelInput } from "@/lib/base-models"
-import { ALL_TIME_PRICE_TIMEZONES, DEFAULT_TIME_PRICE_TIMEZONE } from "@/lib/time-prices"
+import {
+  ALL_TIME_PRICE_TIMEZONES,
+  DEFAULT_TIME_PRICE_TIMEZONE,
+  formatWeekdays,
+  sameWeekdays,
+  WEEKDAY_PRESETS,
+  WEEKDAYS,
+} from "@/lib/time-prices"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -207,6 +214,7 @@ export function AdminModelsPage() {
   const [tpName, setTpName] = useState("")
   const [tpStart, setTpStart] = useState("00:30")
   const [tpEnd, setTpEnd] = useState("08:30")
+  const [tpWeekdays, setTpWeekdays] = useState<number[]>([...WEEKDAY_PRESETS[0].days])
   const [tpTimezone, setTpTimezone] = useState(DEFAULT_TIME_PRICE_TIMEZONE)
   const [tpInMult, setTpInMult] = useState("0.50")
   const [tpOutMult, setTpOutMult] = useState("0.50")
@@ -476,6 +484,7 @@ export function AdminModelsPage() {
       setTpName(item.name)
       setTpStart(item.start_time)
       setTpEnd(item.end_time)
+      setTpWeekdays(item.weekdays)
       setTpTimezone(item.timezone)
       setTpInMult((item.input_multiplier_bps / 10_000).toFixed(2))
       setTpOutMult((item.output_multiplier_bps / 10_000).toFixed(2))
@@ -485,11 +494,18 @@ export function AdminModelsPage() {
       setTpName("")
       setTpStart("00:30")
       setTpEnd("08:30")
+      setTpWeekdays([...WEEKDAY_PRESETS[0].days])
       setTpTimezone(modelTimezone(firstModelId) ?? DEFAULT_TIME_PRICE_TIMEZONE)
       setTpInMult("0.50")
       setTpOutMult("0.50")
     }
     setTpDialogOpen(true)
+  }
+
+  function toggleTpWeekday(day: number) {
+    setTpWeekdays((prev) =>
+      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day].sort((a, b) => a - b),
+    )
   }
 
   function handleTpModelChange(modelId: string) {
@@ -499,7 +515,10 @@ export function AdminModelsPage() {
   }
 
   function findTimePriceConflict(
-    candidate: Pick<ModelTimePrice, "base_model_id" | "start_time" | "end_time" | "timezone">,
+    candidate: Pick<
+      ModelTimePrice,
+      "base_model_id" | "start_time" | "end_time" | "weekdays" | "timezone"
+    >,
     excludeId?: string,
   ): string | null {
     const candidateSegs = toMinuteSegments(candidate.start_time, candidate.end_time)
@@ -510,8 +529,9 @@ export function AdminModelsPage() {
       if (other.timezone !== candidate.timezone) {
         return `同一模型的启用时段必须使用相同时区，已启用时段「${other.name}」使用 ${other.timezone}`
       }
-      if (segmentsOverlap(candidateSegs, toMinuteSegments(other.start_time, other.end_time))) {
-        return `与同模型已启用时段「${other.name} (${other.start_time}~${other.end_time})」存在时间重叠`
+      const sharesDay = other.weekdays.some((day) => candidate.weekdays.includes(day))
+      if (sharesDay && segmentsOverlap(candidateSegs, toMinuteSegments(other.start_time, other.end_time))) {
+        return `与同模型已启用时段「${other.name} (${formatWeekdays(other.weekdays)} ${other.start_time}~${other.end_time})」存在时间重叠`
       }
     }
     return null
@@ -529,6 +549,10 @@ export function AdminModelsPage() {
       toast.error("请填写开始与结束时间，且两者不能相同", "时段无效")
       return
     }
+    if (tpWeekdays.length === 0) {
+      toast.error("请至少选择一天", "生效星期未选择")
+      return
+    }
     const inBps = multiplierInputToBps(tpInMult)
     const outBps = multiplierInputToBps(tpOutMult)
     const inRange = (bps: number | null) => bps !== null && bps >= 100 && bps <= 100_000
@@ -542,6 +566,7 @@ export function AdminModelsPage() {
       name,
       start_time: tpStart,
       end_time: tpEnd,
+      weekdays: tpWeekdays,
       timezone: tpTimezone,
       input_multiplier_bps: inBps as number,
       output_multiplier_bps: outBps as number,
@@ -1164,7 +1189,7 @@ export function AdminModelsPage() {
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">
               23:00 ~ 07:00
             </code>
-            ）自动按跨零点时段处理；同一标准模型的启用时段不允许重叠，未命中任何时段时按原价{" "}
+            ）自动按跨零点时段处理，零点之后的部分按次日的星期判断；同一标准模型在同一天的启用时段不允许重叠，未命中任何时段时按原价{" "}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">1.00x</code>{" "}
             计费。
           </div>
@@ -1217,6 +1242,7 @@ export function AdminModelsPage() {
                           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
                             {tp.timezone}
                           </span>
+                          <Badge variant="default">{formatWeekdays(tp.weekdays)}</Badge>
                           {crossMidnight && <Badge variant="outline">跨零点</Badge>}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
@@ -1425,7 +1451,7 @@ export function AdminModelsPage() {
           <div className="space-y-1 pr-6">
             <DialogTitle>{editingTp ? "编辑分时定价时段" : "新增分时定价时段"}</DialogTitle>
             <DialogDescription>
-              支持跨零点时段（如 23:00 ~ 07:00）；同一模型的启用时段需使用相同时区且不能重叠。
+              支持跨零点时段（如 23:00 ~ 07:00）；同一模型在同一天的启用时段不能重叠，且需使用相同时区。
             </DialogDescription>
           </div>
 
@@ -1455,14 +1481,77 @@ export function AdminModelsPage() {
               />
             </div>
 
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label>生效星期</Label>
+                <div className="flex items-center gap-2 text-[12px]">
+                  {WEEKDAY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => setTpWeekdays([...preset.days])}
+                      className={cn(
+                        "transition-colors hover:text-primary",
+                        sameWeekdays(preset.days, tpWeekdays)
+                          ? "font-medium text-primary"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAYS.map((day) => {
+                  const selected = tpWeekdays.includes(day.value)
+                  return (
+                    <button
+                      key={day.value}
+                      type="button"
+                      aria-label={`周${day.label}`}
+                      aria-pressed={selected}
+                      onClick={() => toggleTpWeekday(day.value)}
+                      className={cn(
+                        "h-9 rounded-xl border text-xs font-medium transition-colors",
+                        selected
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {day.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="tp-start">开始时间（含）</Label>
                 <TimeSelect id="tp-start" aria-label="开始时间" value={tpStart} onValueChange={setTpStart} />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="tp-end">结束时间（不含）</Label>
-                <TimeSelect id="tp-end" aria-label="结束时间" value={tpEnd} onValueChange={setTpEnd} />
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="tp-end">结束时间（不含）</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTpStart("00:00")
+                      setTpEnd("24:00")
+                    }}
+                    className="text-[12px] text-primary hover:underline"
+                  >
+                    设为全天
+                  </button>
+                </div>
+                <TimeSelect
+                  id="tp-end"
+                  aria-label="结束时间"
+                  allowEndOfDay
+                  value={tpEnd}
+                  onValueChange={setTpEnd}
+                />
               </div>
             </div>
 

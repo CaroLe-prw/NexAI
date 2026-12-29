@@ -36,8 +36,11 @@ pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, G
          LEFT JOIN LATERAL (
              SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
              FROM base_model_time_prices t
-             CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE t.timezone)::time AS at) local
-             WHERE t.base_model_id = b.id AND t.is_active
+             CROSS JOIN LATERAL (
+                 SELECT moment::time AS at, EXTRACT(ISODOW FROM moment)::smallint AS weekday
+                 FROM (SELECT now() AT TIME ZONE t.timezone AS moment) clock
+             ) local
+             WHERE t.base_model_id = b.id AND t.is_active AND local.weekday = ANY(t.weekdays)
                AND CASE WHEN t.start_time < t.end_time
                         THEN local.at >= t.start_time AND local.at < t.end_time
                         ELSE local.at >= t.start_time OR local.at < t.end_time END

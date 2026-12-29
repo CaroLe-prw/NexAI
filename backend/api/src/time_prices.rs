@@ -23,7 +23,7 @@ macro_rules! select_time_prices {
             "SELECT id, base_model_id, name,
                 to_char(start_time, 'HH24:MI') AS start_time,
                 to_char(end_time, 'HH24:MI') AS end_time,
-                timezone, input_multiplier_bps, output_multiplier_bps, is_active,
+                weekdays, timezone, input_multiplier_bps, output_multiplier_bps, is_active,
                 (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms,
                 (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_at_ms
              FROM base_model_time_prices ",
@@ -39,6 +39,7 @@ pub struct TimePriceView {
     name: String,
     start_time: String,
     end_time: String,
+    weekdays: Vec<i16>,
     timezone: String,
     input_multiplier_bps: i32,
     output_multiplier_bps: i32,
@@ -53,6 +54,8 @@ pub struct TimePriceInput {
     name: String,
     start_time: String,
     end_time: String,
+    #[serde(default = "every_day")]
+    weekdays: Vec<i16>,
     timezone: String,
     input_multiplier_bps: i32,
     output_multiplier_bps: i32,
@@ -79,6 +82,7 @@ struct TimePriceFields {
     name: String,
     start_minutes: u16,
     end_minutes: u16,
+    weekdays: Vec<i16>,
     timezone: String,
     input_multiplier_bps: i32,
     output_multiplier_bps: i32,
@@ -98,6 +102,7 @@ impl TimePriceFields {
 struct ExistingWindow {
     start_time: String,
     end_time: String,
+    weekdays: Vec<i16>,
     timezone: String,
 }
 
@@ -132,14 +137,15 @@ pub async fn create(
         None,
         fields.start_minutes,
         fields.end_minutes,
+        &fields.weekdays,
         &fields.timezone,
     )
     .await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO base_model_time_prices
             (base_model_id, name, start_time, end_time, timezone,
-             input_multiplier_bps, output_multiplier_bps)
-         VALUES ($1, $2, $3::time, $4::time, $5, $6, $7)
+             input_multiplier_bps, output_multiplier_bps, weekdays)
+         VALUES ($1, $2, $3::time, $4::time, $5, $6, $7, $8)
          RETURNING id",
     )
     .bind(&fields.base_model_id)
@@ -149,6 +155,7 @@ pub async fn create(
     .bind(&fields.timezone)
     .bind(fields.input_multiplier_bps)
     .bind(fields.output_multiplier_bps)
+    .bind(&fields.weekdays)
     .fetch_one(&mut *tx)
     .await
     .map_err(internal("create time price"))?;
@@ -178,6 +185,7 @@ pub async fn update(
             Some(id),
             fields.start_minutes,
             fields.end_minutes,
+            &fields.weekdays,
             &fields.timezone,
         )
         .await?;
@@ -185,7 +193,8 @@ pub async fn update(
     sqlx::query(
         "UPDATE base_model_time_prices
          SET base_model_id = $2, name = $3, start_time = $4::time, end_time = $5::time,
-             timezone = $6, input_multiplier_bps = $7, output_multiplier_bps = $8
+             timezone = $6, input_multiplier_bps = $7, output_multiplier_bps = $8,
+             weekdays = $9
          WHERE id = $1",
     )
     .bind(id)
@@ -196,6 +205,7 @@ pub async fn update(
     .bind(&fields.timezone)
     .bind(fields.input_multiplier_bps)
     .bind(fields.output_multiplier_bps)
+    .bind(&fields.weekdays)
     .execute(&mut *tx)
     .await
     .map_err(internal("update time price"))?;
@@ -229,13 +239,14 @@ pub async fn set_active(
         }
         let current = fetch_one(&mut tx, id).await?;
         let start = parse_time(&current.start_time)?;
-        let end = parse_time(&current.end_time)?;
+        let end = parse_end_time(&current.end_time)?;
         ensure_no_conflict(
             &mut tx,
             &row.base_model_id,
             Some(id),
             start,
             end,
+            &current.weekdays,
             &current.timezone,
         )
         .await?;
@@ -330,11 +341,12 @@ async fn ensure_no_conflict(
     exclude_id: Option<Uuid>,
     start: u16,
     end: u16,
+    weekdays: &[i16],
     timezone: &str,
 ) -> Result<(), ApiError> {
     let others: Vec<ExistingWindow> = sqlx::query_as(
         "SELECT to_char(start_time, 'HH24:MI') AS start_time,
-            to_char(end_time, 'HH24:MI') AS end_time, timezone
+            to_char(end_time, 'HH24:MI') AS end_time, weekdays, timezone
          FROM base_model_time_prices
          WHERE base_model_id = $1 AND is_active AND ($2::uuid IS NULL OR id <> $2)",
     )
@@ -348,8 +360,9 @@ async fn ensure_no_conflict(
             return Err(ApiError::TimePriceTimezoneMismatch);
         }
         let other_start = parse_time(&other.start_time)?;
-        let other_end = parse_time(&other.end_time)?;
-        if windows_overlap((start, end), (other_start, other_end)) {
+        let other_end = parse_end_time(&other.end_time)?;
+        let shares_day = other.weekdays.iter().any(|day| weekdays.contains(day));
+        if shares_day && windows_overlap((start, end), (other_start, other_end)) {
             return Err(ApiError::TimePriceOverlap);
         }
     }
@@ -371,7 +384,8 @@ fn validate_fields(input: &TimePriceInput) -> Result<TimePriceFields, ApiError> 
         return Err(ApiError::TimePriceInvalid);
     }
     let start_minutes = parse_time(&input.start_time)?;
-    let end_minutes = parse_time(&input.end_time)?;
+    let end_minutes = parse_end_time(&input.end_time)?;
+    let weekdays = normalize_weekdays(&input.weekdays)?;
     if start_minutes == end_minutes {
         return Err(ApiError::TimePriceInvalid);
     }
@@ -390,10 +404,32 @@ fn validate_fields(input: &TimePriceInput) -> Result<TimePriceFields, ApiError> 
         name: name.to_owned(),
         start_minutes,
         end_minutes,
+        weekdays,
         timezone: timezone.to_owned(),
         input_multiplier_bps: input.input_multiplier_bps,
         output_multiplier_bps: input.output_multiplier_bps,
     })
+}
+
+fn every_day() -> Vec<i16> {
+    (1..=7).collect()
+}
+
+fn normalize_weekdays(raw: &[i16]) -> Result<Vec<i16>, ApiError> {
+    let mut days = raw.to_vec();
+    days.sort_unstable();
+    days.dedup();
+    if days.is_empty() || days.iter().any(|day| !(1..=7).contains(day)) {
+        return Err(ApiError::TimePriceInvalid);
+    }
+    Ok(days)
+}
+
+fn parse_end_time(raw: &str) -> Result<u16, ApiError> {
+    if raw.trim() == "24:00" {
+        return Ok(MINUTES_PER_DAY);
+    }
+    parse_time(raw)
 }
 
 fn parse_time(raw: &str) -> Result<u16, ApiError> {
@@ -443,6 +479,7 @@ mod tests {
             name: " 夜间闲时 ".into(),
             start_time: "23:00".into(),
             end_time: "07:00".into(),
+            weekdays: vec![5, 1, 5],
             timezone: "Asia/Shanghai".into(),
             input_multiplier_bps: 5_000,
             output_multiplier_bps: 8_500,
@@ -487,6 +524,18 @@ mod tests {
         assert_eq!(fields.name, "夜间闲时");
         assert_eq!(fields.start_time(), "23:00");
         assert_eq!(fields.end_time(), "07:00");
+        assert_eq!(fields.weekdays, [1, 5]);
+    }
+
+    #[test]
+    fn end_time_accepts_end_of_day() {
+        let mut input = sample();
+        input.start_time = "00:00".into();
+        input.end_time = "24:00".into();
+        let fields = validate_fields(&input).unwrap();
+        assert_eq!(fields.end_time(), "24:00");
+        assert!(windows_overlap((0, 1440), (1439, 10)));
+        assert!(!windows_overlap((1080, 1440), (0, 1080)));
     }
 
     #[test]
@@ -497,6 +546,10 @@ mod tests {
             |i| i.name = "名".repeat(65),
             |i| i.end_time = "23:00".into(),
             |i| i.start_time = "25:00".into(),
+            |i| i.start_time = "24:00".into(),
+            |i| i.weekdays = vec![],
+            |i| i.weekdays = vec![0, 1],
+            |i| i.weekdays = vec![8],
             |i| i.timezone = " ".into(),
             |i| i.input_multiplier_bps = 99,
             |i| i.output_multiplier_bps = 100_001,
