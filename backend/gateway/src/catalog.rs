@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     auth::AuthedKey,
     billing::ModelPricing,
+    codex::{self, CodexModel},
     error::{GatewayError, internal},
     routing::Candidate,
 };
@@ -19,6 +20,7 @@ struct ListedModel {
     id: String,
     display_name: String,
     vendor: String,
+    context_length: Option<i32>,
     created_at_secs: i64,
     created_at_iso: String,
 }
@@ -85,11 +87,13 @@ pub async fn list_models(
     db: &PgPool,
     key: &AuthedKey,
     protocol: Protocol,
+    codex_version: Option<&str>,
     headers: &HeaderMap,
 ) -> Result<Response, GatewayError> {
     let gemini_only = protocol == Protocol::Gemini;
+    let channel_protocol = (gemini_only || codex_version.is_some()).then(|| protocol.as_str());
     let models: Vec<ListedModel> = sqlx::query_as(
-        "SELECT b.id, b.display_name, b.vendor,
+        "SELECT b.id, b.display_name, b.vendor, b.context_length,
             EXTRACT(EPOCH FROM b.created_at)::bigint AS created_at_secs,
             to_char(b.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')
                 AS created_at_iso
@@ -99,10 +103,10 @@ pub async fn list_models(
              JOIN channels c ON c.id = l.channel_id
              JOIN merchants m ON m.id = l.merchant_id
              WHERE l.base_model_id = b.id AND l.status = 'active' AND c.status = 'active'
-               AND m.status = 'approved' AND (NOT $1 OR c.protocol = 'gemini'))
+               AND m.status = 'approved' AND ($1::text IS NULL OR c.protocol = $1))
          ORDER BY b.vendor, b.id",
     )
-    .bind(gemini_only)
+    .bind(channel_protocol)
     .fetch_all(db)
     .await
     .map_err(internal("list gateway models"))?;
@@ -112,6 +116,13 @@ pub async fn list_models(
         .collect();
     let body = if gemini_only {
         gemini_list(&models)
+    } else if let Some(version) = codex_version {
+        let models = models.iter().map(|m| CodexModel {
+            id: &m.id,
+            display_name: &m.display_name,
+            context_length: m.context_length,
+        });
+        codex::model_list(version, models)
     } else if headers.contains_key("anthropic-version") {
         anthropic_list(&models)
     } else {
@@ -124,7 +135,14 @@ fn openai_list(models: &[ListedModel]) -> Value {
     let data: Vec<Value> = models
         .iter()
         .map(|m| {
-            json!({ "id": m.id, "object": "model", "created": m.created_at_secs, "owned_by": m.vendor })
+            json!({
+                "id": m.id,
+                "object": "model",
+                "type": "model",
+                "display_name": m.display_name,
+                "created": m.created_at_secs,
+                "owned_by": m.vendor,
+            })
         })
         .collect();
     json!({ "object": "list", "data": data })

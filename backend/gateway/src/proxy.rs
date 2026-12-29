@@ -153,7 +153,10 @@ async fn list_models(
         let client_ip = ip::client_ip(peer, &headers, &state.config.trusted_proxies);
         let query_key = query_key(protocol, &query);
         let key = auth::authenticate(&state.db, &headers, query_key, client_ip).await?;
-        catalog::list_models(&state.db, &key, protocol, &headers).await
+        let codex_version = (protocol == Protocol::OpenAi)
+            .then(|| query.get("client_version").map(String::as_str))
+            .flatten();
+        catalog::list_models(&state.db, &key, protocol, codex_version, &headers).await
     }
     .await;
     match result {
