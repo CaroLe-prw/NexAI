@@ -67,6 +67,12 @@ pub enum ApiError {
     PasswordAttemptsExceeded,
     PasswordNotSet,
     OAuthPendingInvalid,
+    OAuthLinkExpired,
+    OAuthLinkTaken,
+    OAuthLinkExists,
+    OAuthLinkNotFound,
+    OAuthLastLogin,
+    DisplayNameInvalid,
     EmailSettingsInvalid,
     EmailPasswordRequired,
     CatalogSyncRunning,
@@ -186,6 +192,12 @@ impl ApiError {
             Self::EmailAuthFailed => 10018,
             Self::EmailRejected => 10019,
             Self::EmailServerUnreachable => 10020,
+            Self::OAuthLinkExpired => 10021,
+            Self::OAuthLinkTaken => 10022,
+            Self::OAuthLinkExists => 10023,
+            Self::OAuthLinkNotFound => 10024,
+            Self::OAuthLastLogin => 10025,
+            Self::DisplayNameInvalid => 10026,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -296,6 +308,8 @@ impl ApiError {
             | Self::PasswordUnchanged
             | Self::PasswordNotSet
             | Self::OAuthPendingInvalid
+            | Self::OAuthLinkExpired
+            | Self::DisplayNameInvalid
             | Self::EmailSettingsInvalid
             | Self::EmailPasswordRequired
             | Self::TagInvalid
@@ -367,6 +381,9 @@ impl ApiError {
             | Self::RechargeOrderNotRefundable
             | Self::WithdrawalStatusConflict
             | Self::WithdrawalInsufficientBalance
+            | Self::OAuthLinkTaken
+            | Self::OAuthLinkExists
+            | Self::OAuthLastLogin
             | Self::UserSelfModification => StatusCode::CONFLICT,
             Self::NotFound
             | Self::TagNotFound
@@ -383,6 +400,7 @@ impl ApiError {
             | Self::PaymentGatewayNotFound
             | Self::RechargeOrderNotFound
             | Self::OAuthProviderNotFound
+            | Self::OAuthLinkNotFound
             | Self::WalletNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
@@ -421,6 +439,12 @@ impl ApiError {
                 "该账号尚未设置密码，请退出后重新使用第三方登录，按提示设置密码"
             }
             Self::OAuthPendingInvalid => "登录信息已过期，请重新使用第三方登录",
+            Self::OAuthLinkExpired => "绑定请求无效或已过期，请回到个人中心重新绑定",
+            Self::OAuthLinkTaken => "该第三方账号已绑定到其他用户，请先在原账号解绑",
+            Self::OAuthLinkExists => "你已绑定过该登录方式，请先解绑再绑定新的账号",
+            Self::OAuthLinkNotFound => "绑定记录不存在或已解绑",
+            Self::OAuthLastLogin => "这是你唯一的登录方式，请先设置密码再解绑",
+            Self::DisplayNameInvalid => "显示名称最多 50 个字符，且不能包含换行等控制字符",
             Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
             Self::EmailSendFailed => "邮件发送失败，请稍后重试或联系管理员",
             Self::EmailAuthFailed => "SMTP 登录失败，请检查用户名和密码（授权码）",

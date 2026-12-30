@@ -26,6 +26,9 @@ const AdminModelsPage = lazy(() =>
 const AdminMerchantsPage = lazy(() =>
   import("@/pages/console/admin/merchants-page").then((m) => ({ default: m.AdminMerchantsPage })),
 )
+const AccountPage = lazy(() =>
+  import("@/pages/console/account/account-page").then((m) => ({ default: m.AccountPage })),
+)
 const AdminQualityRulesPage = lazy(() =>
   import("@/pages/console/admin/quality-rules-page").then((m) => ({
     default: m.AdminQualityRulesPage,
@@ -158,6 +161,7 @@ function App() {
                   <Route path="admin/logs" element={<AdminLogsPage />} />
 
                   {/* 开发者工作台与商户中心 */}
+                  <Route path="account" element={<AccountPage />} />
                   <Route path="market" element={<MarketPage />} />
                   <Route path="keys" element={<ApiKeysPage />} />
                   <Route path="wallet" element={<WalletPage />} />

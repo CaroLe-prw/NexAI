@@ -1,17 +1,61 @@
 import { Loader2Icon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { Button } from "@/components/ui/button"
+import { ACCOUNT_PATH, confirmOAuthLink } from "@/lib/account"
 import { errorMessage } from "@/lib/api"
 import { setToken } from "@/lib/auth-token"
 import { takeLoginRedirect } from "@/lib/login-redirect"
-import { exchangeOAuthTicket, oauthErrorMessage } from "@/lib/oauth"
+import { exchangeOAuthTicket, oauthErrorMessage, oauthLinkErrorMessage } from "@/lib/oauth"
 import { useAuth } from "@/providers/auth-context"
+import { useToast } from "@/providers/toast-context"
 
 import { OAuthCompleteForm } from "./oauth-complete-form"
 
 export function OAuthCallbackPage() {
+  const [params] = useSearchParams()
+  const linkTicket = params.get("link")
+  const linkFailure = params.get("link_error")
+  if (linkTicket || linkFailure) return <OAuthLinkResult ticket={linkTicket} failure={linkFailure} />
+  return <OAuthLoginResult />
+}
+
+function OAuthLinkResult({ ticket, failure }: { ticket: string | null; failure: string | null }) {
+  const navigate = useNavigate()
+  const { toast } = useToast()
+  const [error, setError] = useState(() => (failure ? oauthLinkErrorMessage(failure) : null))
+  const submitted = useRef(false)
+
+  useEffect(() => {
+    if (!ticket || submitted.current) return
+    submitted.current = true
+    confirmOAuthLink(ticket)
+      .then(({ provider_name }) => {
+        toast.success(`现在可以用 ${provider_name} 登录了`, "绑定成功")
+        navigate(ACCOUNT_PATH, { replace: true })
+      })
+      .catch((cause: unknown) => setError(errorMessage(cause, oauthLinkErrorMessage("internal"))))
+  }, [ticket, navigate, toast])
+
+  if (!error) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+        <Loader2Icon className="size-6 animate-spin" />
+        正在完成绑定…
+      </div>
+    )
+  }
+  return (
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
+      <h1 className="text-lg font-semibold">绑定未完成</h1>
+      <p className="max-w-md text-sm text-muted-foreground">{error}</p>
+      <Button render={<Link to={ACCOUNT_PATH} replace />}>返回个人中心</Button>
+    </div>
+  )
+}
+
+function OAuthLoginResult() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { reloadUser, openAuthDialog } = useAuth()

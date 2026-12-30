@@ -36,6 +36,16 @@ export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   internal: "登录失败，请稍后重试",
 }
 
+export const OAUTH_LINK_ERROR_MESSAGES: Record<string, string> = {
+  ...OAUTH_ERROR_MESSAGES,
+  cancelled: "已取消绑定",
+  internal: "绑定失败，请稍后重试",
+}
+
+export function oauthLinkErrorMessage(code: string): string {
+  return OAUTH_LINK_ERROR_MESSAGES[code] ?? OAUTH_LINK_ERROR_MESSAGES.internal
+}
+
 export function oauthErrorMessage(code: string | null): string {
   if (!code) return OAUTH_ERROR_MESSAGES.internal
   return OAUTH_ERROR_MESSAGES[code] ?? OAUTH_ERROR_MESSAGES.internal

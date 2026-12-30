@@ -16,6 +16,7 @@ import {
   SlidersHorizontalIcon,
   StoreIcon,
   SunIcon,
+  UserRoundIcon,
   UsersIcon,
   WalletIcon,
   XIcon,
@@ -24,10 +25,10 @@ import {
 import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
-import { ChangePasswordDialog } from "@/components/auth/change-password-dialog"
 import { Logo } from "@/components/brand/logo"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ACCOUNT_PATH } from "@/lib/account"
 import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useAuth } from "@/providers/auth-context"
@@ -50,6 +51,10 @@ const DEVELOPER_ITEMS: NavItem[] = [
   { to: "/console/usage", label: "调用明细", icon: ActivityIcon },
 ]
 
+const ACCOUNT_ITEMS: NavItem[] = [
+  { to: ACCOUNT_PATH, label: "个人中心", icon: UserRoundIcon },
+]
+
 const MERCHANT_ITEMS: NavItem[] = [
   { to: "/console/merchant/channels", label: "渠道与报价", icon: NetworkIcon },
   { to: "/console/merchant/usage", label: "调用记录", icon: ActivityIcon },
@@ -61,7 +66,6 @@ export function ConsoleLayout() {
   const navigate = useNavigate()
   const { theme, toggleTheme } = useTheme()
   const { user, logout } = useAuth()
-  const [passwordOpen, setPasswordOpen] = useState(false)
   const { toast } = useToast()
   const {
     merchants,
@@ -157,6 +161,7 @@ export function ConsoleLayout() {
 
   const allGroups = [
     { title: "开发者", items: developerItems, adminOnly: false },
+    { title: "账号", items: ACCOUNT_ITEMS, adminOnly: false },
     ...(isMerchantActive ? [{ title: "商户中心", items: merchantItems, adminOnly: false }] : []),
     ...(isRealAdmin ? [{ title: "平台管理", items: adminItems, adminOnly: true }] : []),
   ]
@@ -258,23 +263,21 @@ export function ConsoleLayout() {
       <div className="shrink-0 space-y-2.5 border-t border-sidebar-border p-3">
         {user && (
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-2.5 py-2">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-medium text-foreground">{user.email}</div>
+            <Link
+              to={ACCOUNT_PATH}
+              title="个人中心"
+              onClick={() => setMobileOpen(false)}
+              className="min-w-0 flex-1 transition-opacity hover:opacity-75"
+            >
+              <div className="truncate text-xs font-medium text-foreground">
+                {user.display_name || user.email}
+              </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
                 <span>{user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
               </div>
-            </div>
+            </Link>
             <div className="flex shrink-0 items-center">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                title="修改密码"
-                aria-label="修改密码"
-                onClick={() => setPasswordOpen(true)}
-              >
-                <KeyRoundIcon className="size-3.5 text-muted-foreground" />
-              </Button>
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -296,13 +299,6 @@ export function ConsoleLayout() {
 
   return (
     <div className="flex min-h-screen bg-background">
-      {user && (
-        <ChangePasswordDialog
-          open={passwordOpen}
-          email={user.email}
-          onOpenChange={setPasswordOpen}
-        />
-      )}
       {/* 桌面端固定侧边栏 */}
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-sidebar-border lg:block">
         {sidebarContent}

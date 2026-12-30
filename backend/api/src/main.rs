@@ -117,6 +117,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/auth/logout", post(auth::login::logout))
         .route("/api/auth/me", get(auth::login::me))
         .route(
+            "/api/account",
+            get(auth::account::get).patch(auth::account::update),
+        )
+        .route(
+            "/api/account/oauth/{provider}/link",
+            post(auth::oauth::link::start),
+        )
+        .route(
+            "/api/account/oauth/confirm",
+            post(auth::oauth::link::confirm),
+        )
+        .route(
+            "/api/account/oauth/accounts/{id}",
+            axum::routing::delete(auth::oauth::link::unlink),
+        )
+        .route(
             "/api/auth/password/change",
             post(auth::change_password::change),
         )

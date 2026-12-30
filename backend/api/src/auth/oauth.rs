@@ -1,3 +1,5 @@
+pub mod link;
+
 use std::time::Duration;
 
 use axum::{
@@ -27,10 +29,13 @@ use crate::{
 const STATE_TTL_SECS: u64 = 600;
 const TICKET_TTL_SECS: u64 = 120;
 const PENDING_TTL_SECS: u64 = 30 * 60;
+const LINK_TTL_SECS: u64 = 300;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_CLIENT_ID_CHARS: usize = 128;
 const MAX_SECRET_CHARS: usize = 256;
 const MAX_NAME_CHARS: usize = 100;
+const MAX_ACCOUNT_NAME_CHARS: usize = 254;
+const LINK_STATE_PREFIX: &str = "link:";
 const FRONTEND_CALLBACK_PATH: &str = "/auth/oauth/callback";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,36 @@ impl Provider {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Intent {
+    Login,
+    Link(Uuid),
+}
+
+impl Intent {
+    fn encode(self, provider: Provider) -> String {
+        match self {
+            Self::Login => provider.key().to_owned(),
+            Self::Link(user_id) => format!("{LINK_STATE_PREFIX}{}:{user_id}", provider.key()),
+        }
+    }
+
+    fn decode(raw: &str, provider: Provider) -> Option<Self> {
+        if raw == provider.key() {
+            return Some(Self::Login);
+        }
+        let (key, user_id) = raw.strip_prefix(LINK_STATE_PREFIX)?.split_once(':')?;
+        if key != provider.key() {
+            return None;
+        }
+        Uuid::parse_str(user_id).ok().map(Self::Link)
+    }
+}
+
+pub fn provider_name(key: &str) -> Option<&'static str> {
+    Provider::parse(key).map(Provider::name)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Endpoints {
     authorize: &'static str,
     token: &'static str,
@@ -116,6 +151,7 @@ struct Identity {
     email: Option<String>,
     email_verified: bool,
     name: Option<String>,
+    account_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -196,6 +232,15 @@ pub async fn start(
     Path(provider): Path<String>,
 ) -> Result<Response, ApiError> {
     let provider = Provider::parse(&provider).ok_or(ApiError::OAuthProviderNotFound)?;
+    let url = authorize_url(&state, provider, Intent::Login).await?;
+    Ok(Redirect::temporary(url.as_str()).into_response())
+}
+
+async fn authorize_url(
+    state: &AppState,
+    provider: Provider,
+    intent: Intent,
+) -> Result<Url, ApiError> {
     let row = load(&state.db, provider).await?;
     if !row.enabled {
         return Err(ApiError::OAuthProviderNotFound);
@@ -207,7 +252,7 @@ pub async fn start(
     let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
     redis::cmd("SET")
         .arg(state_key(&token))
-        .arg(provider.key())
+        .arg(intent.encode(provider))
         .arg("EX")
         .arg(STATE_TTL_SECS)
         .query_async::<()>(&mut conn)
@@ -222,7 +267,11 @@ pub async fn start(
         .append_pair("response_type", "code")
         .append_pair("scope", provider.scope())
         .append_pair("state", &token);
-    Ok(Redirect::temporary(url.as_str()).into_response())
+    if intent != Intent::Login {
+        url.query_pairs_mut()
+            .append_pair("prompt", "select_account");
+    }
+    Ok(url)
 }
 
 pub async fn callback(
@@ -244,10 +293,16 @@ pub async fn callback(
         Ok(params) => params,
         Err(_) => return redirect(&origin, "error", "invalid_request"),
     };
-    match finish(&state, provider, &row, &params).await {
+    let intent = match consume_state(&state, provider, &params).await {
+        Ok(intent) => intent,
+        Err(code) => return redirect(&origin, "error", code),
+    };
+    match finish(&state, provider, intent, &row, &params).await {
         Ok(Outcome::Ticket(ticket)) => redirect(&origin, "ticket", &ticket),
         Ok(Outcome::Pending(token)) => redirect(&origin, "pending", &token),
-        Err(code) => redirect(&origin, "error", code),
+        Ok(Outcome::Link(token)) => redirect(&origin, "link", &token),
+        Err(code) if intent == Intent::Login => redirect(&origin, "error", code),
+        Err(code) => redirect(&origin, "link_error", code),
     }
 }
 
@@ -277,6 +332,7 @@ pub async fn exchange(
 enum Outcome {
     Ticket(String),
     Pending(String),
+    Link(String),
 }
 
 enum Resolution {
@@ -300,6 +356,8 @@ struct PendingSignup {
     display_name: Option<String>,
     email: Option<String>,
     user_id: Option<Uuid>,
+    #[serde(default)]
+    account_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -418,12 +476,14 @@ async fn create_user(
     .map_err(internal("create oauth user"))?
     .ok_or(ApiError::EmailTaken)?;
     let linked = sqlx::query(
-        "INSERT INTO oauth_accounts (user_id, provider, provider_user_id) VALUES ($1, $2, $3)
+        "INSERT INTO oauth_accounts (user_id, provider, provider_user_id, account_name)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (provider, provider_user_id) DO NOTHING",
     )
     .bind(user_id)
     .bind(&signup.provider)
     .bind(&signup.provider_user_id)
+    .bind(signup.account_name.as_deref())
     .execute(&mut *tx)
     .await
     .map_err(internal("link oauth account"))?;
@@ -543,17 +603,17 @@ pub async fn admin_set_enabled(
     Ok(ApiResponse::ok(admin_view(&state, provider).await?))
 }
 
-async fn finish(
+async fn consume_state(
     state: &AppState,
     provider: Provider,
-    row: &ProviderRow,
     params: &CallbackParams,
-) -> Result<Outcome, &'static str> {
-    if params.error.is_some() {
-        return Err("cancelled");
-    }
-    let (Some(code), Some(state_token)) = (params.code.as_deref(), params.state.as_deref()) else {
-        return Err("invalid_request");
+) -> Result<Intent, &'static str> {
+    let Some(state_token) = params.state.as_deref() else {
+        return Err(if params.error.is_some() {
+            "cancelled"
+        } else {
+            "invalid_request"
+        });
     };
     if !is_well_formed(state_token) {
         return Err("invalid_state");
@@ -571,9 +631,22 @@ async fn finish(
             "internal"
         })?;
     drop(conn);
-    if stored.as_deref() != Some(provider.key()) {
-        return Err("invalid_state");
+    stored
+        .and_then(|raw| Intent::decode(&raw, provider))
+        .ok_or("invalid_state")
+}
+
+async fn finish(
+    state: &AppState,
+    provider: Provider,
+    intent: Intent,
+    row: &ProviderRow,
+    params: &CallbackParams,
+) -> Result<Outcome, &'static str> {
+    if params.error.is_some() {
+        return Err("cancelled");
     }
+    let code = params.code.as_deref().ok_or("invalid_request")?;
     if !row.enabled {
         return Err("provider_disabled");
     }
@@ -605,13 +678,24 @@ async fn finish(
     let identity = fetch_identity(&state.http, provider, endpoints, &access_token)
         .await
         .ok_or("userinfo_failed")?;
+    let token = random_token();
+    if let Intent::Link(user_id) = intent {
+        let link = link::PendingLink::new(user_id, provider, identity);
+        store_ticket(
+            state,
+            link::link_key(&token),
+            to_json(&link)?,
+            LINK_TTL_SECS,
+        )
+        .await?;
+        return Ok(Outcome::Link(token));
+    }
     let resolution = resolve_user(&state.db, provider, &identity)
         .await
         .map_err(|error| {
             tracing::error!(%error, "resolve oauth user");
             "internal"
         })?;
-    let token = random_token();
     let (key, value, ttl, outcome) = match resolution {
         Resolution::Disabled => return Err("account_disabled"),
         Resolution::Login(user_id) => {
@@ -623,19 +707,30 @@ async fn finish(
                 Outcome::Ticket(token),
             )
         }
-        Resolution::Pending(pending) => {
-            let value = serde_json::to_string(&pending).map_err(|error| {
-                tracing::error!(%error, "serialize pending oauth signup");
-                "internal"
-            })?;
-            (
-                pending_key(&token),
-                value,
-                PENDING_TTL_SECS,
-                Outcome::Pending(token),
-            )
-        }
+        Resolution::Pending(pending) => (
+            pending_key(&token),
+            to_json(&pending)?,
+            PENDING_TTL_SECS,
+            Outcome::Pending(token),
+        ),
     };
+    store_ticket(state, key, value, ttl).await?;
+    Ok(outcome)
+}
+
+fn to_json<T: Serialize>(value: &T) -> Result<String, &'static str> {
+    serde_json::to_string(value).map_err(|error| {
+        tracing::error!(%error, "serialize oauth ticket");
+        "internal"
+    })
+}
+
+async fn store_ticket(
+    state: &AppState,
+    key: String,
+    value: String,
+    ttl: u64,
+) -> Result<(), &'static str> {
     let mut conn = state.redis.get().await.map_err(|error| {
         tracing::error!(%error, "redis pool");
         "internal"
@@ -650,8 +745,7 @@ async fn finish(
         .map_err(|error| {
             tracing::error!(%error, "store oauth ticket");
             "internal"
-        })?;
-    Ok(outcome)
+        })
 }
 
 async fn exchange_token(
@@ -733,8 +827,15 @@ async fn fetch_identity(
             )
         }
     };
+    let account_name = match provider {
+        Provider::GitHub => body.get("login").and_then(Value::as_str).map(str::to_owned),
+        Provider::Google => email.clone(),
+    }
+    .filter(|name| !name.is_empty())
+    .map(|name| name.chars().take(MAX_ACCOUNT_NAME_CHARS).collect());
     Some(Identity {
         id,
+        account_name,
         email,
         email_verified,
         name,
@@ -771,6 +872,15 @@ async fn resolve_user(
     .fetch_optional(db)
     .await?;
     if let Some(account) = linked {
+        sqlx::query(
+            "UPDATE oauth_accounts SET account_name = $3
+             WHERE provider = $1 AND provider_user_id = $2 AND account_name IS DISTINCT FROM $3",
+        )
+        .bind(provider.key())
+        .bind(&identity.id)
+        .bind(identity.account_name.as_deref())
+        .execute(db)
+        .await?;
         return Ok(resolve_account(provider, identity, account));
     }
 
@@ -788,12 +898,13 @@ async fn resolve_user(
         .await?;
         if let Some(account) = owner {
             sqlx::query(
-                "INSERT INTO oauth_accounts (user_id, provider, provider_user_id)
-                 VALUES ($1, $2, $3) ON CONFLICT (provider, provider_user_id) DO NOTHING",
+                "INSERT INTO oauth_accounts (user_id, provider, provider_user_id, account_name)
+                 VALUES ($1, $2, $3, $4) ON CONFLICT (provider, provider_user_id) DO NOTHING",
             )
             .bind(account.id)
             .bind(provider.key())
             .bind(&identity.id)
+            .bind(identity.account_name.as_deref())
             .execute(db)
             .await?;
             return Ok(resolve_account(provider, identity, account));
@@ -805,6 +916,7 @@ async fn resolve_user(
         display_name: identity.name.clone(),
         email: email.map(str::to_ascii_lowercase),
         user_id: None,
+        account_name: identity.account_name.clone(),
     }))
 }
 
@@ -821,6 +933,7 @@ fn resolve_account(provider: Provider, identity: &Identity, account: AccountRow)
         display_name: identity.name.clone(),
         email: Some(account.email),
         user_id: Some(account.id),
+        account_name: identity.account_name.clone(),
     })
 }
 
@@ -968,6 +1081,19 @@ mod tests {
             Some("api.github.com")
         );
         assert_eq!(Provider::Google.urls().emails, None);
+    }
+
+    #[test]
+    fn state_carries_intent_for_one_provider() {
+        let user_id = Uuid::from_u128(7);
+        for intent in [Intent::Login, Intent::Link(user_id)] {
+            let raw = intent.encode(Provider::GitHub);
+            assert_eq!(Intent::decode(&raw, Provider::GitHub), Some(intent));
+            assert_eq!(Intent::decode(&raw, Provider::Google), None);
+        }
+        for raw in ["", "link:", "link:github", "link:github:nope", "githubx"] {
+            assert_eq!(Intent::decode(raw, Provider::GitHub), None, "{raw}");
+        }
     }
 
     #[test]
