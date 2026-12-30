@@ -29,7 +29,10 @@ import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
 import {
+  ALL_VENDORS,
   merchantCode,
+  merchantsOfVendor,
+  vendorCategories,
   getMarket,
   MARKET_WINDOWS,
   RECENT_PELICAN_LIMIT,
@@ -52,6 +55,7 @@ import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { InjectionRow } from "./injection-row"
 import { PelicanLightbox } from "./pelican-lightbox"
+import { VendorTabs } from "./vendor-tabs"
 
 type ViewMode = "grid" | "table"
 type SortMode = "recommended" | "multiplier" | "success" | "ttft" | "cache" | "tps"
@@ -207,6 +211,7 @@ export function MarketPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
   const [timeWindow, setTimeWindow] = useState<MarketWindow>("2h")
   const [sortMode, setSortMode] = useState<SortMode>("recommended")
+  const [vendorFilter, setVendorFilter] = useState(ALL_VENDORS)
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
   const [activeMerchant, setActiveMerchant] = useState<MarketMerchant | null>(null)
@@ -232,7 +237,13 @@ export function MarketPage() {
     return () => controller.abort()
   }, [timeWindow, reloadToken])
 
-  const merchants = useMemo(() => market?.merchants ?? [], [market])
+  const allMerchants = useMemo(() => market?.merchants ?? [], [market])
+  const categories = useMemo(() => vendorCategories(allMerchants), [allMerchants])
+  const activeVendor = categories.some((c) => c.key === vendorFilter) ? vendorFilter : ALL_VENDORS
+  const merchants = useMemo(
+    () => merchantsOfVendor(allMerchants, activeVendor),
+    [allMerchants, activeVendor],
+  )
 
   const modelOptions = useMemo(() => {
     const options = new Map<
@@ -337,7 +348,18 @@ export function MarketPage() {
     setTimeWindow(next)
   }
 
+  function handleVendorChange(next: string) {
+    if (next === activeVendor) return
+    setVendorFilter(next)
+    setModelFilter("all")
+  }
+
+  function openMerchant(merchant: MarketMerchant) {
+    setActiveMerchant(allMerchants.find((m) => m.id === merchant.id) ?? merchant)
+  }
+
   function resetAllFilters() {
+    setVendorFilter(ALL_VENDORS)
     setModelFilter("all")
     setSearch("")
   }
@@ -434,6 +456,14 @@ export function MarketPage() {
             </span>
           </div>
         </div>
+
+        {allMerchants.length > 0 && (
+          <VendorTabs
+            categories={categories}
+            value={activeVendor}
+            onValueChange={handleVendorChange}
+          />
+        )}
 
         {/* 筛选与视图切换工具栏 */}
         <div className="space-y-3 rounded-2xl border bg-card p-3.5 shadow-2xs">
@@ -643,7 +673,7 @@ export function MarketPage() {
             <SearchIcon className="mx-auto size-7 text-muted-foreground/60" />
             <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的认证商户</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              尝试清空搜索词或切换筛选模型。
+              尝试清空搜索词，或切换厂商分类与筛选模型。
             </p>
             <Button className="mt-4" variant="outline" onClick={resetAllFilters}>
               清空全部筛选
@@ -659,7 +689,7 @@ export function MarketPage() {
                 modelFilter={modelFilter}
                 timeWindow={timeWindow}
                 anchor={anchor}
-                onOpenDetail={() => setActiveMerchant(merchant)}
+                onOpenDetail={() => openMerchant(merchant)}
               />
             ))}
           </div>
@@ -670,7 +700,7 @@ export function MarketPage() {
             modelFilter={modelFilter}
             timeWindow={timeWindow}
             anchor={anchor}
-            onOpenDetail={setActiveMerchant}
+            onOpenDetail={openMerchant}
           />
         )}
 
