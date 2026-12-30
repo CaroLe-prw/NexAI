@@ -13,6 +13,7 @@ const RETRY_FAILED_SECS: f64 = 3600.0;
 const BATCH: i64 = 100;
 const CONCURRENCY: usize = 2;
 const CLAIM_GRACE_SECS: u64 = 60;
+const MIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug, FromRow)]
 struct TargetRow {
@@ -143,9 +144,13 @@ async fn measure(state: &MonitorState, target: &TargetRow) -> Result<Report, Str
         Arc::new(prober),
         &target.base_model_id,
         &target.upstream_model,
-        state.config.fingerprint_timeout,
+        check_timeout(state),
     )
     .await
+}
+
+fn check_timeout(state: &MonitorState) -> Duration {
+    state.config.fingerprint_timeout.max(MIN_TIMEOUT)
 }
 
 async fn claim(state: &MonitorState, listing_id: Uuid) -> Result<bool, String> {
@@ -155,7 +160,7 @@ async fn claim(state: &MonitorState, listing_id: Uuid) -> Result<bool, String> {
         .arg("1")
         .arg("NX")
         .arg("EX")
-        .arg(state.config.fingerprint_timeout.as_secs() + CLAIM_GRACE_SECS)
+        .arg(check_timeout(state).as_secs() + CLAIM_GRACE_SECS)
         .query_async(&mut conn)
         .await
         .map_err(|e| e.to_string())?;

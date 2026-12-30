@@ -122,6 +122,7 @@ pub struct ChatSpec<'a> {
     pub timeout: Duration,
     pub capture_limit: usize,
     pub reasoning_effort: Option<&'a str>,
+    pub disable_thinking: bool,
 }
 
 impl ChatSpec<'static> {
@@ -132,6 +133,7 @@ impl ChatSpec<'static> {
             timeout: config.probe_timeout,
             capture_limit: 0,
             reasoning_effort: Some(LIVENESS_REASONING_EFFORT),
+            disable_thinking: false,
         }
     }
 
@@ -142,6 +144,7 @@ impl ChatSpec<'static> {
             timeout: config.test_timeout,
             capture_limit: 0,
             reasoning_effort: Some(LIVENESS_REASONING_EFFORT),
+            disable_thinking: false,
         }
     }
 }
@@ -231,6 +234,15 @@ impl ChannelProber {
                 && let Some(limit) = output_limits.next()
             {
                 spec.max_tokens = Some(limit);
+                continue;
+            }
+            if spec.disable_thinking
+                && matches!(
+                    status,
+                    StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY
+                )
+            {
+                spec.disable_thinking = false;
                 continue;
             }
             let retry = self.protocol == Protocol::OpenAi
@@ -378,17 +390,25 @@ impl ChannelProber {
                 if let Some(max_tokens) = max_tokens {
                     body[key] = json!(max_tokens);
                 }
-                if let Some(effort) = spec.reasoning_effort {
+                if spec.disable_thinking {
+                    body["thinking"] = json!({ "type": "disabled" });
+                } else if let Some(effort) = spec.reasoning_effort {
                     body["reasoning_effort"] = json!(effort);
                 }
                 body
             }
-            Protocol::Anthropic => json!({
-                "model": model,
-                "max_tokens": max_tokens,
-                "stream": true,
-                "messages": [{ "role": "user", "content": prompt }],
-            }),
+            Protocol::Anthropic => {
+                let mut body = json!({
+                    "model": model,
+                    "max_tokens": max_tokens,
+                    "stream": true,
+                    "messages": [{ "role": "user", "content": prompt }],
+                });
+                if spec.disable_thinking {
+                    body["thinking"] = json!({ "type": "disabled" });
+                }
+                body
+            }
             Protocol::Gemini => {
                 let mut body = json!({
                     "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
@@ -525,6 +545,7 @@ mod tests {
             timeout: Duration::from_secs(10),
             capture_limit: 0,
             reasoning_effort: None,
+            disable_thinking: false,
         };
         let body = p.request_body("o3", spec, TokenParam::MaxTokens);
         assert_eq!(body["max_tokens"], 64);
@@ -540,6 +561,13 @@ mod tests {
         };
         let body = p.request_body("o3", high, TokenParam::MaxTokens);
         assert_eq!(body["reasoning_effort"], "high");
+        let direct = ChatSpec {
+            disable_thinking: true,
+            ..high
+        };
+        let body = p.request_body("deepseek-flash", direct, TokenParam::MaxTokens);
+        assert_eq!(body["thinking"]["type"], "disabled");
+        assert!(body.get("reasoning_effort").is_none());
         let unlimited = ChatSpec {
             max_tokens: None,
             ..spec

@@ -118,7 +118,13 @@ pub async fn check(
         tracing::error!(%error, "failed to generate fingerprint challenges");
         "模型指纹出题失败，请稍后重新检测".to_owned()
     })?;
-    let sampling = sample_all(prober, upstream_model, challenges, timeout);
+    let sampling = sample_all(
+        prober,
+        upstream_model,
+        challenges,
+        thinks_by_default(base_model_id),
+        timeout,
+    );
     let outputs = tokio::time::timeout(timeout, sampling)
         .await
         .map_err(|_| {
@@ -141,13 +147,16 @@ async fn sample_all(
     prober: Arc<ChannelProber>,
     upstream_model: &str,
     challenges: Vec<Challenge>,
+    disable_thinking: bool,
     timeout: Duration,
 ) -> Result<Vec<Output>, String> {
     let mut tasks = JoinSet::new();
     for challenge in challenges {
         let prober = prober.clone();
         let model = upstream_model.to_owned();
-        tasks.spawn(async move { sample(&prober, &model, &challenge, timeout).await });
+        tasks.spawn(
+            async move { sample(&prober, &model, &challenge, disable_thinking, timeout).await },
+        );
     }
     let mut outputs = Vec::with_capacity(CHALLENGE_COUNT);
     while let Some(joined) = tasks.join_next().await {
@@ -163,6 +172,7 @@ async fn sample(
     prober: &ChannelProber,
     model: &str,
     challenge: &Challenge,
+    disable_thinking: bool,
     timeout: Duration,
 ) -> Result<Output, String> {
     let mut attempt = 1;
@@ -173,6 +183,7 @@ async fn sample(
             timeout,
             capture_limit: CAPTURE_LIMIT,
             reasoning_effort: Some(REASONING_EFFORT),
+            disable_thinking,
         };
         let result = prober.probe(model, spec).await;
         if result.ok() {
@@ -188,6 +199,10 @@ async fn sample(
         attempt += 1;
         tokio::time::sleep(RETRY_DELAY).await;
     }
+}
+
+fn thinks_by_default(base_model_id: &str) -> bool {
+    canonical(base_model_id).starts_with("deepseek-")
 }
 
 fn is_transient(result: &ProbeResult) -> bool {
@@ -354,6 +369,14 @@ mod tests {
         }
         assert_ne!(canonical("gpt-6-astra"), canonical("gpt-6.2-astra"));
         assert_ne!(canonical("hy4"), canonical("hy4-preview"));
+    }
+
+    #[test]
+    fn thinking_is_disabled_for_deepseek_only() {
+        assert!(thinks_by_default("deepseek-v4.1-flash"));
+        assert!(thinks_by_default("deepseek/deepseek-v4-pro"));
+        assert!(!thinks_by_default("gpt-6-astra"));
+        assert!(!thinks_by_default("claude-opus-5-6"));
     }
 
     #[test]

@@ -385,6 +385,7 @@ async fn execute(
         timeout: state.config.quality_timeout,
         capture_limit: CAPTURE_LIMIT,
         reasoning_effort: rule.reasoning_effort.as_deref(),
+        disable_thinking: false,
     };
     prober.probe(&target.upstream_model, spec).await
 }
