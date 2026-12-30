@@ -235,6 +235,15 @@ function ChannelFormBody({
   const timePricedModels = baseModelList
     .filter((m) => m.has_time_price && rows.some((r) => r.selected && r.base_model_id === m.id))
     .map((m) => m.id)
+  const isOpenAIVendor = (vendor: string | null | undefined) =>
+    vendor?.trim().toLowerCase() === "openai"
+  const tierVendor =
+    selectedTier?.vendor ??
+    (tierId === editingChannel?.tier_id ? editingChannel?.tier_vendor : undefined)
+  const showLongContextSurcharge =
+    effectiveProtocol === "openai" &&
+    (isOpenAIVendor(tierVendor) ||
+      rows.some((r) => r.selected && isOpenAIVendor(baseModelMap.get(r.base_model_id)?.vendor)))
   const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
     const first = editingChannel?.models.find((m) => m.status !== "banned")
     return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
@@ -539,7 +548,7 @@ function ChannelFormBody({
       api_key: apiKey.trim() || undefined,
       rpm_limit: parsedChannelRpm,
       description: trimmedDescription || null,
-      long_context_surcharge: effectiveProtocol !== "openai" || longContextSurcharge,
+      long_context_surcharge: !showLongContextSurcharge || longContextSurcharge,
       time_price_mode: timePriceMode,
       models: nextModels,
     }
@@ -782,7 +791,7 @@ function ChannelFormBody({
                 </div>
               </div>
 
-              {effectiveProtocol === "openai" && (
+              {showLongContextSurcharge && (
                 <div className="flex items-center justify-between gap-4 rounded-xl border bg-muted/30 px-3 py-2.5">
                   <div className="space-y-0.5">
                     <div className="text-xs font-medium text-foreground">长上下文加价（双倍计费）</div>
