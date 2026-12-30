@@ -20,6 +20,7 @@ const LISTING_TEST_PROMPT: &str = "hi";
 const LISTING_TEST_MAX_TOKENS: u32 = 16;
 const LIVENESS_REASONING_EFFORT: &str = "low";
 const PROBE_FIXED_TOKENS: i32 = 30;
+const ANTHROPIC_OUTPUT_LIMITS: [u32; 3] = [64_000, 32_000, 8_192];
 const MAX_PARAM_RETRIES: u32 = 3;
 const PROBE_PROMPT: &str =
     "Count from 1 to 40, separated by single spaces. Output only the numbers.";
@@ -117,7 +118,7 @@ pub struct ChannelProber {
 #[derive(Debug, Clone, Copy)]
 pub struct ChatSpec<'a> {
     pub prompt: &'a str,
-    pub max_tokens: u32,
+    pub max_tokens: Option<u32>,
     pub timeout: Duration,
     pub capture_limit: usize,
     pub reasoning_effort: Option<&'a str>,
@@ -127,7 +128,7 @@ impl ChatSpec<'static> {
     pub fn probe(config: &MonitorConfig) -> Self {
         Self {
             prompt: PROBE_PROMPT,
-            max_tokens: config.max_output_tokens,
+            max_tokens: Some(config.max_output_tokens),
             timeout: config.probe_timeout,
             capture_limit: 0,
             reasoning_effort: Some(LIVENESS_REASONING_EFFORT),
@@ -137,7 +138,7 @@ impl ChatSpec<'static> {
     pub fn listing_test(config: &MonitorConfig) -> Self {
         Self {
             prompt: LISTING_TEST_PROMPT,
-            max_tokens: LISTING_TEST_MAX_TOKENS,
+            max_tokens: Some(LISTING_TEST_MAX_TOKENS),
             timeout: config.test_timeout,
             capture_limit: 0,
             reasoning_effort: Some(LIVENESS_REASONING_EFFORT),
@@ -203,6 +204,11 @@ impl ChannelProber {
         };
         let mut spec = spec;
         let mut token_param = TokenParam::MaxTokens;
+        let mut output_limits = ANTHROPIC_OUTPUT_LIMITS.into_iter();
+        let unlimited = spec.max_tokens.is_none();
+        if unlimited && self.protocol == Protocol::Anthropic {
+            spec.max_tokens = output_limits.next();
+        }
         let mut attempts = 0;
         loop {
             attempts += 1;
@@ -218,6 +224,15 @@ impl ChannelProber {
                     .await;
             }
             let body = read_error_body(&mut response).await;
+            if unlimited
+                && self.protocol == Protocol::Anthropic
+                && status == StatusCode::BAD_REQUEST
+                && body.contains("max_tokens")
+                && let Some(limit) = output_limits.next()
+            {
+                spec.max_tokens = Some(limit);
+                continue;
+            }
             let retry = self.protocol == Protocol::OpenAi
                 && status == StatusCode::BAD_REQUEST
                 && attempts < MAX_PARAM_RETRIES;
@@ -360,7 +375,9 @@ impl ChannelProber {
                     TokenParam::MaxTokens => "max_tokens",
                     TokenParam::MaxCompletionTokens => "max_completion_tokens",
                 };
-                body[key] = json!(max_tokens);
+                if let Some(max_tokens) = max_tokens {
+                    body[key] = json!(max_tokens);
+                }
                 if let Some(effort) = spec.reasoning_effort {
                     body["reasoning_effort"] = json!(effort);
                 }
@@ -372,10 +389,15 @@ impl ChannelProber {
                 "stream": true,
                 "messages": [{ "role": "user", "content": prompt }],
             }),
-            Protocol::Gemini => json!({
-                "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
-                "generationConfig": { "maxOutputTokens": max_tokens },
-            }),
+            Protocol::Gemini => {
+                let mut body = json!({
+                    "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+                });
+                if let Some(max_tokens) = max_tokens {
+                    body["generationConfig"] = json!({ "maxOutputTokens": max_tokens });
+                }
+                body
+            }
         }
     }
 }
@@ -499,7 +521,7 @@ mod tests {
         let p = prober(Protocol::OpenAi, "https://api.openai.com/v1");
         let spec = ChatSpec {
             prompt: "hi",
-            max_tokens: 64,
+            max_tokens: Some(64),
             timeout: Duration::from_secs(10),
             capture_limit: 0,
             reasoning_effort: None,
@@ -518,6 +540,15 @@ mod tests {
         };
         let body = p.request_body("o3", high, TokenParam::MaxTokens);
         assert_eq!(body["reasoning_effort"], "high");
+        let unlimited = ChatSpec {
+            max_tokens: None,
+            ..spec
+        };
+        let body = p.request_body("o3", unlimited, TokenParam::MaxTokens);
+        assert!(body.get("max_tokens").is_none());
+        let gemini = prober(Protocol::Gemini, "https://g.example.com/v1beta");
+        let body = gemini.request_body("g", unlimited, TokenParam::MaxTokens);
+        assert!(body.get("generationConfig").is_none());
     }
 
     #[test]

@@ -25,6 +25,7 @@ function clockLabel(ms: number) {
 function tileLabel(probe: QualityProbe) {
   if (probe.svg) return null
   if (probe.verdict === "error") {
+    if (probe.truncated) return "未写完"
     return probe.reasons.some((r) => r.includes("超过")) ? "超时" : "失败"
   }
   return "无图"
@@ -33,7 +34,7 @@ function tileLabel(probe: QualityProbe) {
 function caption(probe: QualityProbe) {
   if (probe.verdict === "passed") return "检测通过 · SVG 可解析、有动画、含本次校验码"
   if (probe.verdict === "failed") return `未通过 · ${probe.reasons.join("；")}`
-  return `请求失败 · ${probe.reasons[0] ?? "上游未正常响应"}`
+  return `未完成 · ${probe.reasons[0] ?? "上游未正常响应"}`
 }
 
 export function PelicanLightbox({
@@ -80,7 +81,7 @@ function LightboxBody({
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return
-        setError(errorMessage(err, "加载鹈鹕记录失败"))
+        setError(errorMessage(err, "加载绘图记录失败"))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -122,13 +123,13 @@ function LightboxBody({
       className="fixed inset-0 z-[100] flex flex-col bg-black/90 text-white"
       role="dialog"
       aria-modal="true"
-      aria-label={`${title} 鹈鹕画像`}
+      aria-label={`${title} 绘图记录`}
     >
       <div className="flex shrink-0 items-center justify-between px-5 py-3 text-sm">
         <div className="flex items-baseline gap-2">
           <span className="font-semibold">{title}</span>
           <span className="text-white/60">
-            {days > 0 ? `近 ${days} 天的鹈鹕画像` : "鹈鹕画像"}
+            {days > 0 ? `近 ${days} 天的绘图记录` : "绘图记录"}
           </span>
         </div>
         <button
@@ -147,12 +148,12 @@ function LightboxBody({
         ) : error ? (
           <div className="text-sm text-red-300">{error}</div>
         ) : !current ? (
-          <div className="text-sm text-white/60">暂无鹈鹕检测记录</div>
+          <div className="text-sm text-white/60">暂无绘图检测记录</div>
         ) : current.svg ? (
           <img
             key={current.id}
             src={svgDataUrl(current.svg)}
-            alt={`鹈鹕 ${dayLabel(current.created_at_ms)} ${clockLabel(current.created_at_ms)}`}
+            alt={`绘图 ${dayLabel(current.created_at_ms)} ${clockLabel(current.created_at_ms)}`}
             className="max-h-full max-w-full rounded-xl bg-white object-contain shadow-2xl"
           />
         ) : (

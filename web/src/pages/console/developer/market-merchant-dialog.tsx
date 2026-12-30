@@ -426,7 +426,7 @@ const VERDICT_META: Record<
 > = {
   passed: { label: "通过", variant: "success" },
   failed: { label: "未通过", variant: "destructive" },
-  error: { label: "请求失败", variant: "warning" },
+  error: { label: "未完成", variant: "warning" },
 }
 
 function formatProbeTime(ms: number): string {
@@ -513,7 +513,7 @@ function QualitySection({ channelId }: { channelId: string }) {
                 {item.svg ? (
                   <img
                     src={svgDataUrl(item.svg)}
-                    alt={`鹈鹕检测 ${formatProbeTime(item.created_at_ms)}`}
+                    alt={`绘图检测 ${formatProbeTime(item.created_at_ms)}`}
                     className="size-full object-contain"
                     loading="lazy"
                   />
@@ -567,7 +567,7 @@ function QualitySection({ channelId }: { channelId: string }) {
                 </div>
                 <div className="font-mono text-muted-foreground">
                   {item.verdict === "error"
-                    ? (item.reasons[0] ?? "请求失败")
+                    ? (item.reasons[0] ?? "未完成")
                     : `答 ${item.answer ?? "—"} / 正确 ${item.expected_answer ?? "—"}`}
                   {item.latency_ms !== null && ` · ${formatDurationMs(item.latency_ms)}`}
                 </div>
@@ -589,7 +589,7 @@ function QualitySection({ channelId }: { channelId: string }) {
         }}
       >
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogTitle className="pr-6">鹈鹕检测详情</DialogTitle>
+          <DialogTitle className="pr-6">绘图检测详情</DialogTitle>
           {preview?.kind === "pelican" && (
             <ProbeDetail probe={preview} onClose={() => setPreview(null)} />
           )}
@@ -637,7 +637,7 @@ function ProbeDetail({
         <div className="flex justify-center rounded-lg border bg-white p-2">
           <img
             src={svgDataUrl(probe.svg)}
-            alt="鹈鹕检测大图"
+            alt="绘图检测大图"
             className="max-h-[60vh] w-full object-contain"
           />
         </div>
@@ -649,9 +649,6 @@ function ProbeDetail({
           ))}
         </ul>
       )}
-      {probe.truncated && (
-        <div className="text-[12px] text-destructive">回答达到输出上限被截断</div>
-      )}
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
         <summary className="cursor-pointer text-[12px] font-medium text-foreground">题目</summary>
         <pre className="mt-2 max-h-64 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
@@ -661,7 +658,7 @@ function ProbeDetail({
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
         <summary className="cursor-pointer text-[12px] font-medium text-foreground">模型回答</summary>
         <pre className="mt-2 max-h-80 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
-          {probe.output || "（没有拿到回答，可能是请求失败或超时）"}
+          {probe.output || "（没有拿到回答，可能是请求失败、超时，或思考过程用完了输出额度）"}
         </pre>
       </details>
     </div>

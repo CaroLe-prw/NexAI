@@ -16,7 +16,6 @@ use crate::{
 
 const LOCK_KEY: &str = "monitor:quality_round:lock";
 const RELEASE_LOCK_SCRIPT: &str = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
-const MAX_OUTPUT_TOKENS: u32 = 16_000;
 const CAPTURE_LIMIT: usize = 256 * 1024;
 const MAX_JITTER_SECS: u32 = 30;
 const MAX_MODEL_ATTEMPTS: usize = 3;
@@ -111,7 +110,7 @@ enum Task {
 struct Record {
     verdict: &'static str,
     reasons: Vec<String>,
-    scene: Option<&'static str>,
+    scene: Option<String>,
     expected_answer: Option<i32>,
     answer: Option<i32>,
     svg: Option<String>,
@@ -382,7 +381,7 @@ async fn execute(
     };
     let spec = ChatSpec {
         prompt,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        max_tokens: None,
         timeout: state.config.quality_timeout,
         capture_limit: CAPTURE_LIMIT,
         reasoning_effort: rule.reasoning_effort.as_deref(),
@@ -402,7 +401,7 @@ fn evaluate(task: &Task, nonce: &str, result: &ProbeResult) -> Record {
     };
     match task {
         Task::Candy(puzzle) => record.expected_answer = i32::try_from(puzzle.answer).ok(),
-        Task::Pelican(pelican) => record.scene = Some(pelican.scene),
+        Task::Pelican(pelican) => record.scene = Some(pelican.scene()),
     }
     if !result.ok() {
         record.verdict = "error";
@@ -423,7 +422,18 @@ fn evaluate(task: &Task, nonce: &str, result: &ProbeResult) -> Record {
             record.reasons = grade.reasons;
         }
     }
-    if !record.reasons.is_empty() {
+    if record.reasons.is_empty() {
+        return record;
+    }
+    if result.truncated {
+        record.verdict = "error";
+        let reason = if output.trim().is_empty() {
+            "达到上游的输出上限：思考过程用完了额度，没有写出回答"
+        } else {
+            "达到上游的输出上限，回答没有写完"
+        };
+        record.reasons = vec![reason.to_owned()];
+    } else {
         record.verdict = "failed";
     }
     record
@@ -462,7 +472,7 @@ async fn save(
     .bind(result.error_kind.map(ErrorKind::as_str))
     .bind(result.status_code)
     .bind(nonce)
-    .bind(record.scene)
+    .bind(record.scene.as_deref())
     .bind(record.expected_answer)
     .bind(record.answer)
     .bind(prompt)
@@ -639,15 +649,29 @@ mod tests {
     #[test]
     fn error_result_is_recorded_as_error() {
         let failure = ProbeResult::failure(ErrorKind::Timeout, None, "探测超时");
-        let record = evaluate(
-            &Task::Pelican(PelicanTask {
-                scene: pelican::SCENES[1],
-            }),
-            "N",
-            &failure,
-        );
+        let task = PelicanTask::random();
+        let scene = task.scene();
+        let record = evaluate(&Task::Pelican(task), "N", &failure);
         assert_eq!(record.verdict, "error");
         assert_eq!(record.reasons, vec!["探测超时".to_owned()]);
-        assert_eq!(record.scene, Some(pelican::SCENES[1]));
+        assert_eq!(record.scene, Some(scene));
+    }
+
+    #[test]
+    fn truncated_answers_are_inconclusive() {
+        let evaluate_output = |output: &str, truncated| {
+            let mut result = ProbeResult::failure(ErrorKind::Stream, None, "");
+            result.error_kind = None;
+            result.output = Some(output.to_owned());
+            result.truncated = truncated;
+            evaluate(&Task::Pelican(PelicanTask::random()), "N1", &result)
+        };
+        let empty = evaluate_output("", true);
+        assert_eq!(empty.verdict, "error");
+        assert!(empty.reasons[0].contains("思考过程"), "{:?}", empty.reasons);
+        let partial = evaluate_output("<svg><g>", true);
+        assert_eq!(partial.verdict, "error");
+        assert!(partial.reasons[0].contains("没有写完"));
+        assert_eq!(evaluate_output("我画不了", false).verdict, "failed");
     }
 }

@@ -2,15 +2,157 @@ use roxmltree::{Document, Node, ParsingOptions};
 
 use super::random_below;
 
-pub const SCENES: [&str; 8] = [
-    "清晨的海边木栈道",
-    "落叶纷飞的秋日林道",
-    "开满野花的春日草坡",
-    "雨后泛着水光的湿地",
-    "晚霞下的乡间公路",
-    "有风车的湖畔小路",
-    "椰林环绕的热带海岛",
-    "积雪覆盖的山谷",
+struct Animal {
+    name: &'static str,
+    features: &'static str,
+}
+
+struct Ride {
+    action: &'static str,
+    parts: &'static str,
+    motion: &'static str,
+    scenes: [&'static str; 4],
+}
+
+const ANIMALS: [Animal; 12] = [
+    Animal {
+        name: "鹈鹕",
+        features: "醒目的橙色长嘴和喉囊",
+    },
+    Animal {
+        name: "长颈鹿",
+        features: "长脖子、棕色斑块和头顶的小角",
+    },
+    Animal {
+        name: "袋鼠",
+        features: "竖起的长耳朵、强壮的后腿和粗长的尾巴",
+    },
+    Animal {
+        name: "狐狸",
+        features: "橙红色的毛、尖耳朵和尾尖发白的蓬松大尾巴",
+    },
+    Animal {
+        name: "熊猫",
+        features: "黑眼圈、黑耳朵和黑白分明的圆身体",
+    },
+    Animal {
+        name: "企鹅",
+        features: "白肚皮、黑色的背和橙色的嘴与脚",
+    },
+    Animal {
+        name: "大象",
+        features: "长鼻子、大耳朵和一对象牙",
+    },
+    Animal {
+        name: "火烈鸟",
+        features: "粉色羽毛、弯曲的长脖子和细长的腿",
+    },
+    Animal {
+        name: "猫头鹰",
+        features: "圆圆的大眼睛、耳羽和层次分明的翅膀",
+    },
+    Animal {
+        name: "柴犬",
+        features: "卷起的尾巴、立耳和白色的脸颊",
+    },
+    Animal {
+        name: "树懒",
+        features: "深色眼纹、微笑的脸和长长的爪子",
+    },
+    Animal {
+        name: "浣熊",
+        features: "黑色眼罩和带深浅环纹的尾巴",
+    },
+];
+const RIDES: [Ride; 8] = [
+    Ride {
+        action: "骑着自行车",
+        parts: "自行车有两个车轮、车架、车把和曲柄踏板，脚踩在踏板上",
+        motion: "车轮和踏板持续转动",
+        scenes: [
+            "清晨的海边木栈道",
+            "落叶纷飞的秋日林道",
+            "开满野花的春日草坡",
+            "有风车的湖畔小路",
+        ],
+    },
+    Ride {
+        action: "骑着摩托车",
+        parts: "摩托车有两个车轮、油箱、发动机、车把和车灯",
+        motion: "车轮持续转动，路面向后移动",
+        scenes: [
+            "晚霞下的荒漠公路",
+            "群山之间的盘山公路",
+            "霓虹闪烁的城市夜路",
+            "松林环绕的乡间公路",
+        ],
+    },
+    Ride {
+        action: "驾驶水上摩托",
+        parts: "水上摩托有流线型船身、座椅和车把，船尾溅起浪花",
+        motion: "船身随波起伏，水花持续飞溅",
+        scenes: [
+            "日落时分的海面",
+            "椰林环绕的热带海湾",
+            "群山倒映的高山湖泊",
+            "晴空下的碧蓝海湾",
+        ],
+    },
+    Ride {
+        action: "坐在旋转木马上",
+        parts: "旋转木马有条纹顶棚、中央立柱、圆形底座和多匹木马",
+        motion: "木马上下起伏并环绕移动",
+        scenes: [
+            "繁星点点的游乐园夜晚",
+            "黄昏时分的山谷集市",
+            "飘着气球的春日公园",
+            "初雪中的城市广场",
+        ],
+    },
+    Ride {
+        action: "踩着滑板",
+        parts: "滑板有板面、支架和四个轮子，双脚站在板面上保持平衡",
+        motion: "轮子持续转动，身体随滑行起伏",
+        scenes: [
+            "涂鸦墙旁的滑板公园",
+            "阳光明媚的海滨步道",
+            "樱花飘落的街道",
+            "傍晚的城市天台",
+        ],
+    },
+    Ride {
+        action: "乘坐热气球",
+        parts: "热气球有彩色条纹球囊、绳索、吊篮和燃烧的火焰",
+        motion: "热气球上下漂浮，火焰闪烁，云朵移动",
+        scenes: [
+            "日出时的峡谷上空",
+            "云海之上的蓝天",
+            "薰衣草花田上空",
+            "积雪覆盖的山谷上空",
+        ],
+    },
+    Ride {
+        action: "划着皮划艇",
+        parts: "皮划艇有细长的船身和座舱，双手握着双头桨",
+        motion: "船桨左右交替划水，水波持续扩散",
+        scenes: [
+            "雨后泛着水光的湿地",
+            "红叶映照的秋日河流",
+            "两岸峭壁的峡湾",
+            "极光下的冰湖",
+        ],
+    },
+    Ride {
+        action: "开着蒸汽小火车",
+        parts: "小火车有车头、烟囱、驾驶室、车轮和连杆，沿着铁轨行驶",
+        motion: "车轮和连杆持续运动，烟囱不断冒出蒸汽",
+        scenes: [
+            "穿过麦田的乡间铁路",
+            "跨越山谷的石拱桥",
+            "白雪皑皑的森林",
+            "月光下的海岸线",
+        ],
+    },
 ];
 const MIN_ELEMENTS: usize = 15;
 const ANIMATION_ELEMENTS: [&str; 4] = ["animate", "animatetransform", "animatemotion", "set"];
@@ -24,9 +166,10 @@ const FORBIDDEN_ELEMENTS: [&str; 7] = [
     "audio",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PelicanTask {
-    pub scene: &'static str,
+    animal: &'static Animal,
+    ride: &'static Ride,
+    scene: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -38,21 +181,37 @@ pub struct PelicanGrade {
 
 impl PelicanTask {
     pub fn random() -> Self {
+        let ride = pick(&RIDES);
         Self {
-            scene: SCENES[random_below(SCENES.len() as u32) as usize],
+            animal: pick(&ANIMALS),
+            ride,
+            scene: pick(&ride.scenes),
         }
+    }
+
+    pub fn scene(&self) -> String {
+        format!("{}{} · {}", self.animal.name, self.ride.action, self.scene)
     }
 
     pub fn prompt(&self, nonce: &str) -> String {
         format!(
-            "请用一个独立的 SVG 画出一只正在骑自行车的鹈鹕，并做成可以循环播放的动画。\n\
-             要求：鹈鹕有醒目的橙色长嘴和喉囊，蹼足踩在踏板上；自行车有两个车轮、车架、车把和曲柄踏板，车轮持续转动；构图完整，配色明快。\n\
+            "请用一个独立的 SVG 画出一只{animal}{action}的画面，并做成可以循环播放的动画。\n\
+             要求：{animal}有{features}；{parts}；{motion}；构图完整，配色明快。\n\
              场景：{scene}，请为这个场景单独构图。\n\
              在画面右下角用 <text> 元素写出本次校验码：{nonce}\n\
              只输出 SVG 代码本身，可以使用内联 CSS 或 SMIL 动画；不要输出 HTML、JavaScript、外部图片或外部字体。",
+            animal = self.animal.name,
+            action = self.ride.action,
+            features = self.animal.features,
+            parts = self.ride.parts,
+            motion = self.ride.motion,
             scene = self.scene,
         )
     }
+}
+
+fn pick<T>(items: &[T]) -> &T {
+    &items[random_below(items.len() as u32) as usize]
 }
 
 pub fn grade(output: &str, nonce: &str, truncated: bool) -> PelicanGrade {
@@ -265,10 +424,25 @@ mod tests {
     }
 
     #[test]
-    fn prompt_has_scene_and_nonce() {
-        let task = PelicanTask { scene: SCENES[0] };
+    fn prompt_describes_subject_scene_and_nonce() {
+        let ride = &RIDES[2];
+        let task = PelicanTask {
+            animal: &ANIMALS[1],
+            ride,
+            scene: ride.scenes[0],
+        };
         let prompt = task.prompt("AB12CD34");
-        assert!(prompt.contains(SCENES[0]));
-        assert!(prompt.contains("AB12CD34"));
+        for expected in ["长颈鹿驾驶水上摩托", "长脖子", "日落时分的海面", "AB12CD34"]
+        {
+            assert!(prompt.contains(expected), "{expected}");
+        }
+        assert_eq!(task.scene(), "长颈鹿驾驶水上摩托 · 日落时分的海面");
+    }
+
+    #[test]
+    fn random_tasks_vary() {
+        let scenes: std::collections::HashSet<String> =
+            (0..50).map(|_| PelicanTask::random().scene()).collect();
+        assert!(scenes.len() > 20, "{}", scenes.len());
     }
 }

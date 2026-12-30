@@ -127,7 +127,7 @@ export type QualityProbe = {
 }
 
 export const QUALITY_KIND_LABEL: Record<MarketQualityKind, string> = {
-  pelican: "鹈鹕 SVG",
+  pelican: "绘图 SVG",
   candy: "糖果题",
 }
 

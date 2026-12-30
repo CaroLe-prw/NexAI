@@ -122,7 +122,7 @@ function SlotMark({
 const PELICAN_VERDICT_META: Record<MarketQualityVerdict, { label: string; dotClass: string }> = {
   passed: { label: "通过", dotClass: "bg-success" },
   failed: { label: "未通过", dotClass: "bg-destructive" },
-  error: { label: "请求失败", dotClass: "bg-muted-foreground/40" },
+  error: { label: "未完成", dotClass: "bg-muted-foreground/40" },
 }
 
 function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
@@ -157,7 +157,7 @@ function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
         })}
       </div>
       <div className="font-mono text-[11px] text-muted-foreground">
-        {probes.length > 0 ? `最近 ${probes.length} 次 · ${passed} 通过` : "暂无鹈鹕检测"}
+        {probes.length > 0 ? `最近 ${probes.length} 次 · ${passed} 通过` : "暂无绘图检测"}
       </div>
     </div>
   )
@@ -793,7 +793,7 @@ function MerchantGridCard({
                   >
                     <img
                       src={svgDataUrl(merchant.latest_pelican.svg)}
-                      alt={`${merchantCode(merchant)} 最新鹈鹕检测`}
+                      alt={`${merchantCode(merchant)} 最新绘图检测`}
                       className="size-full object-cover"
                       loading="lazy"
                     />
@@ -811,14 +811,14 @@ function MerchantGridCard({
                 }
               />
               <TooltipContent className="text-xs">
-                点击查看鹈鹕画像历史 · 最新 {formatSlotTime(merchant.latest_pelican.created_at_ms)} ·{" "}
+                点击查看绘图历史 · 最新 {formatSlotTime(merchant.latest_pelican.created_at_ms)} ·{" "}
                 {merchant.latest_pelican.base_model_id}
               </TooltipContent>
             </Tooltip>
           ) : (
             <div className="flex h-[120px] w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card">
               <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
-              <span className="text-[11px] text-muted-foreground">暂无鹈鹕画像</span>
+              <span className="text-[11px] text-muted-foreground">暂无绘图</span>
             </div>
           )}
 

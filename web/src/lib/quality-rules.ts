@@ -9,8 +9,8 @@ export const QUALITY_KIND_META: Record<QualityKind, { label: string; description
     description: "每次随机生成糖果数量并由程序算出正确答案，只比对回答最后一行的「最终答案」，用于发现降智或掉包。",
   },
   pelican: {
-    label: "鹈鹕骑自行车 SVG",
-    description: "随机场景 + 随机校验码，要求输出带动画的 SVG；检查能否解析、是否有动画、是否写出校验码、是否过于简单，并保存 SVG 供查看。",
+    label: "动物绘图 SVG",
+    description: "随机动物、交通工具与场景 + 随机校验码，要求输出带动画的 SVG；检查能否解析、是否有动画、是否写出校验码、是否过于简单，并保存 SVG 供查看。",
   },
 }
 

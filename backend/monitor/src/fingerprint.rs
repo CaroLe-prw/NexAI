@@ -140,7 +140,7 @@ async fn sample(
     loop {
         let spec = ChatSpec {
             prompt: &challenge.prompt,
-            max_tokens: MAX_OUTPUT_TOKENS,
+            max_tokens: Some(MAX_OUTPUT_TOKENS),
             timeout,
             capture_limit: CAPTURE_LIMIT,
             reasoning_effort: Some(REASONING_EFFORT),
