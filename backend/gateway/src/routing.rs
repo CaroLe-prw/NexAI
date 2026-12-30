@@ -2,6 +2,8 @@ use std::{cmp::Reverse, collections::HashSet};
 
 use uuid::Uuid;
 
+use crate::billing::TimePriceMode;
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RoutingPolicy {
     pub mode: String,
@@ -33,6 +35,9 @@ pub struct Candidate {
     pub multiplier_bps: i32,
     pub fee_bps: i32,
     pub long_context_surcharge: bool,
+    pub time_price_mode: TimePriceMode,
+    #[sqlx(skip)]
+    pub time_bps: i64,
     pub listing_rpm: Option<i32>,
     pub channel_rpm: Option<i32>,
     pub success_bps: Option<i32>,
@@ -40,6 +45,12 @@ pub struct Candidate {
     pub cache_hit_bps: Option<i32>,
     pub position: Option<i32>,
     pub weight: Option<i32>,
+}
+
+impl Candidate {
+    fn price(&self) -> i64 {
+        i64::from(self.multiplier_bps) * self.time_bps
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -95,7 +106,7 @@ fn select_channels(
         .collect();
     if selection.merchant_locked {
         let mut locked = affordable;
-        locked.sort_by_key(|c| (c.position.unwrap_or(i32::MAX), c.multiplier_bps));
+        locked.sort_by_key(|c| (c.position.unwrap_or(i32::MAX), c.price()));
         promote(&mut locked, selection.sticky);
         return (locked, Vec::new());
     }
@@ -183,7 +194,7 @@ fn missing_metrics(policy: &RoutingPolicy, c: &Candidate) -> bool {
 type SortKey = (i64, i64, i64, i64);
 
 fn preset_key(policy: &RoutingPolicy, c: &Candidate) -> SortKey {
-    let price = i64::from(c.multiplier_bps);
+    let price = c.price();
     let cache = -i64::from(c.cache_hit_bps.unwrap_or(0));
     let success = -i64::from(c.success_bps.unwrap_or(0));
     let ttft = i64::from(c.avg_ttft_ms.unwrap_or(i32::MAX));
@@ -197,7 +208,7 @@ fn preset_key(policy: &RoutingPolicy, c: &Candidate) -> SortKey {
 
 fn cheapest_key(c: &Candidate) -> SortKey {
     (
-        i64::from(c.multiplier_bps),
+        c.price(),
         -i64::from(c.success_bps.unwrap_or(0)),
         i64::from(c.avg_ttft_ms.unwrap_or(i32::MAX)),
         -i64::from(c.cache_hit_bps.unwrap_or(0)),
@@ -291,6 +302,8 @@ mod tests {
             multiplier_bps: multiplier,
             fee_bps: 1000,
             long_context_surcharge: true,
+            time_price_mode: TimePriceMode::Platform,
+            time_bps: 10_000,
             listing_rpm: None,
             channel_rpm: None,
             success_bps: Some(10_000),
@@ -441,6 +454,18 @@ mod tests {
         assert_eq!(run(&p, list.clone(), Some(1), &[]), [(1, true), (2, true)]);
         p.smart_session_cache_margin_bps = Some(1000);
         assert_eq!(run(&p, list, Some(1), &[]), [(2, true)]);
+    }
+
+    #[test]
+    fn ranking_uses_time_adjusted_price_but_caps_do_not() {
+        let mut p = policy("smart");
+        p.smart_preset = "cheapest".into();
+        p.smart_max_multiplier_bps = Some(1000);
+        let mut always_peak = candidate(1, 900);
+        always_peak.time_price_mode = TimePriceMode::Peak;
+        always_peak.time_bps = 20_000;
+        let list = vec![always_peak, candidate(2, 1000), candidate(3, 1100)];
+        assert_eq!(run(&p, list, None, &[]), [(2, true), (1, true)]);
     }
 
     #[test]

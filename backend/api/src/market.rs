@@ -15,6 +15,7 @@ const TIMELINE_SLOTS: usize = 24;
 const RECENT_PELICANS: i64 = 24;
 const MIN_INJECTION_USER_SAMPLES: i64 = 3;
 const FINGERPRINT_ROUNDS: i64 = 3;
+const UNIT_BPS: i32 = 10_000;
 const FINGERPRINT_CONFIDENT: f64 = 0.75;
 const CACHE_TTL_SECS: u64 = 30;
 const DEGRADED_BELOW_PCT: f64 = 85.0;
@@ -304,6 +305,9 @@ pub struct MarketListing {
     protocol: String,
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
+    time_price_mode: String,
+    time_input_bps: i32,
+    time_output_bps: i32,
     #[serde(default)]
     time_prices: Vec<MarketTimePrice>,
     #[serde(default)]
@@ -346,6 +350,7 @@ struct ListingRow {
     tier_name: Option<String>,
     protocol: String,
     multiplier_bps: i32,
+    time_price_mode: String,
     rpm_limit: Option<i32>,
     long_context_threshold: Option<i32>,
     long_context_input_bps: Option<i32>,
@@ -478,6 +483,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 COALESCE((SELECT array_agg(bt.tag_id ORDER BY bt.tag_id)
                           FROM base_model_tags bt WHERE bt.base_model_id = b.id), '{}') AS tag_ids,
                 t.vendor AS tier_vendor, t.name AS tier_name, c.protocol, l.multiplier_bps,
+                c.time_price_mode,
                 COALESCE(l.rpm_limit, c.rpm_limit) AS rpm_limit,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
                      THEN b.long_context_threshold END AS long_context_threshold,
@@ -623,6 +629,8 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
         if let Some(rules) = time_prices.get(&listing.base_model_id) {
             listing.time_prices.clone_from(rules);
+            (listing.time_input_bps, listing.time_output_bps) =
+                effective_time_bps(&listing.time_price_mode, rules);
         }
         if let Some(injection) = injections.get(&listing.id) {
             listing.injected_probe = injection.probe_median;
@@ -736,6 +744,9 @@ fn assemble(
                     protocol: row.protocol,
                     multiplier_bps: row.multiplier_bps,
                     rpm_limit: row.rpm_limit,
+                    time_price_mode: row.time_price_mode,
+                    time_input_bps: UNIT_BPS,
+                    time_output_bps: UNIT_BPS,
                     time_prices: Vec::new(),
                     injected_probe: None,
                     injected_user: None,
@@ -1043,6 +1054,19 @@ fn summarize_fingerprint(rows: &[FingerprintRow]) -> Option<Fingerprint> {
         error: None,
         checked_at_ms: latest.created_at_ms,
     })
+}
+
+fn effective_time_bps(mode: &str, rules: &[MarketTimePrice]) -> (i32, i32) {
+    let unit = (UNIT_BPS, UNIT_BPS);
+    let bps = |rule: &MarketTimePrice| (rule.input_multiplier_bps, rule.output_multiplier_bps);
+    let total = |(input, output): &(i32, i32)| input + output;
+    let candidates = std::iter::once(unit).chain(rules.iter().map(bps));
+    match mode {
+        "off_peak" => candidates.min_by_key(total),
+        "peak" => candidates.max_by_key(total),
+        _ => rules.iter().find(|rule| rule.in_effect).map(bps),
+    }
+    .unwrap_or(unit)
 }
 
 async fn load_time_prices(
@@ -1371,6 +1395,29 @@ mod tests {
             FingerprintVerdict::Match
         );
         assert!(summarize_fingerprint(&[]).is_none());
+    }
+
+    #[test]
+    fn time_price_follows_merchant_choice() {
+        let rule = |bps, in_effect| MarketTimePrice {
+            name: String::new(),
+            timezone: String::new(),
+            weekdays: Vec::new(),
+            start_times: Vec::new(),
+            end_times: Vec::new(),
+            input_multiplier_bps: bps,
+            output_multiplier_bps: bps,
+            in_effect,
+        };
+        let now = [rule(20_000, true)];
+        let later = [rule(20_000, false)];
+        assert_eq!(effective_time_bps("platform", &now), (20_000, 20_000));
+        assert_eq!(effective_time_bps("platform", &later), (10_000, 10_000));
+        assert_eq!(effective_time_bps("off_peak", &now), (10_000, 10_000));
+        assert_eq!(effective_time_bps("peak", &later), (20_000, 20_000));
+        let discount = [rule(5000, false), rule(15_000, false)];
+        assert_eq!(effective_time_bps("off_peak", &discount), (5000, 5000));
+        assert_eq!(effective_time_bps("peak", &discount), (15_000, 15_000));
     }
 
     #[test]

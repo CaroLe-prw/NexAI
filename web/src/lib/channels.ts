@@ -5,6 +5,30 @@ export type ChannelStatus = "active" | "disabled" | "unhealthy"
 export type ListingStatus = "active" | "paused" | "banned"
 export type ListingTestStatus = "pending" | "passed" | "failed"
 
+export type TimePriceMode = "platform" | "off_peak" | "peak"
+
+export const TIME_PRICE_MODES: readonly {
+  value: TimePriceMode
+  label: string
+  description: string
+}[] = [
+  {
+    value: "platform",
+    label: "跟随平台",
+    description: "按平台设置的分时规则计费，高峰与闲时自动切换。",
+  },
+  {
+    value: "off_peak",
+    label: "始终闲时价",
+    description: "全天按分时规则中的最低倍率计费，高峰时段上游若涨价，差价由你承担。",
+  },
+  {
+    value: "peak",
+    label: "始终峰价",
+    description: "全天按分时规则中的最高倍率计费，用户在闲时也按峰价付费。",
+  },
+]
+
 export type ChannelListing = {
   id: string
   channel_id: string
@@ -37,6 +61,7 @@ export type MerchantChannel = {
   rpm_limit: number | null
   description: string | null
   long_context_surcharge?: boolean
+  time_price_mode?: TimePriceMode
   status: ChannelStatus
   last_latency_ms: number | null
   last_error: string | null
@@ -54,6 +79,7 @@ export type BaseModelOption = {
   vendor: string
   input_price_micros: number
   output_price_micros: number
+  has_time_price?: boolean
 }
 
 export type DiscoveredModel = {
@@ -82,6 +108,7 @@ export type ChannelInput = {
   rpm_limit: number | null
   description: string | null
   long_context_surcharge: boolean
+  time_price_mode: TimePriceMode
   models: ListingInput[]
 }
 

@@ -31,7 +31,11 @@ pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, G
             b.cache_write_5m_price_micros, b.cache_write_1h_price_micros, b.long_context_enabled,
             b.long_context_threshold, b.long_context_input_multiplier_bps,
             b.long_context_output_multiplier_bps, tp.id AS time_price_id,
-            tp.input_multiplier_bps AS time_input_bps, tp.output_multiplier_bps AS time_output_bps
+            tp.input_multiplier_bps AS time_input_bps, tp.output_multiplier_bps AS time_output_bps,
+            low.id AS low_time_price_id, low.input_multiplier_bps AS low_time_input_bps,
+            low.output_multiplier_bps AS low_time_output_bps,
+            high.id AS high_time_price_id, high.input_multiplier_bps AS high_time_input_bps,
+            high.output_multiplier_bps AS high_time_output_bps
          FROM base_models b
          LEFT JOIN LATERAL (
              SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
@@ -49,6 +53,22 @@ pub async fn load_model(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, G
              ORDER BY t.id
              LIMIT 1
          ) tp ON true
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps < 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps, t.id
+             LIMIT 1
+         ) low ON true
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps > 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps DESC, t.id
+             LIMIT 1
+         ) high ON true
          WHERE b.id = $1 AND b.is_active",
     )
     .bind(id)
@@ -67,7 +87,7 @@ pub async fn load_candidates(
         "SELECT l.id AS listing_id, c.id AS channel_id, m.id AS merchant_id,
             m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
             c.api_key_ciphertext, c.api_key_nonce, l.multiplier_bps, m.fee_bps,
-            c.long_context_surcharge,
+            c.long_context_surcharge, c.time_price_mode,
             l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
             CASE WHEN lm.probe_total > 0
                  THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int END AS success_bps,

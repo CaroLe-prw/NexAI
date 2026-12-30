@@ -6,7 +6,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{
-    billing::{ModelPricing, TokenUsage, bill},
+    billing::{ModelPricing, TimePriceMode, TokenUsage, bill},
     error::{GatewayError, internal},
 };
 
@@ -103,6 +103,7 @@ pub fn estimate_micros(
     pricing: &ModelPricing,
     multiplier_bps: i32,
     long_context_surcharge: bool,
+    time_price_mode: TimePriceMode,
     protocol: Protocol,
     body: &Value,
     default_output_tokens: i64,
@@ -119,8 +120,15 @@ pub fn estimate_micros(
         completion: clamp(output),
         ..TokenUsage::default()
     };
-    bill(pricing, multiplier_bps, 0, long_context_surcharge, &usage)
-        .map_or(i64::MAX / 4, |bill| bill.cost_micros)
+    bill(
+        pricing,
+        multiplier_bps,
+        0,
+        long_context_surcharge,
+        time_price_mode,
+        &usage,
+    )
+    .map_or(i64::MAX / 4, |bill| bill.cost_micros)
 }
 
 fn output_tokens(

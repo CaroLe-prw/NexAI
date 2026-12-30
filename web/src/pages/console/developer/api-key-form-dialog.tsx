@@ -58,6 +58,7 @@ import {
 import {
   merchantCode,
   merchantMultiplierRange,
+  merchantSortPrice,
   type MarketMerchant,
   type MarketSlotState,
   MARKET_HEALTH_META,
@@ -370,7 +371,7 @@ function ApiKeyFormBody({
 
     return [...list].sort((a, b) => {
       if (merchantSort === "multiplier") {
-        return merchantMultiplierRange(a).minBps - merchantMultiplierRange(b).minBps
+        return merchantSortPrice(a) - merchantSortPrice(b)
       }
       if (merchantSort === "success") {
         return descNull(a.success_rate_pct, b.success_rate_pct)
@@ -381,7 +382,7 @@ function ApiKeyFormBody({
       if (merchantSort === "cache") {
         return descNull(a.cache_hit_pct, b.cache_hit_pct)
       }
-      return compareRecommended(a, b, (m) => merchantMultiplierRange(m).minBps)
+      return compareRecommended(a, b, (m) => merchantSortPrice(m))
     })
   }, [channels, vendorTab, merchantSearch, merchantSort])
 

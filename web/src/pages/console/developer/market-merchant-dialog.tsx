@@ -23,7 +23,6 @@ import {
 import { errorMessage } from "@/lib/api"
 import {
   merchantCode,
-  currentTimePrice,
   effectivePriceMicros,
   listQualityProbes,
   MODEL_SOURCE_LABEL,
@@ -208,16 +207,15 @@ resp = client.chat.completions.create(
           <div className="space-y-2">
             {sortedListings.map((listing) => {
               const prefixed = slug ? `${slug}/${listing.base_model_id}` : listing.base_model_id
-              const timePrice = currentTimePrice(listing)
               const effectiveIn = effectivePriceMicros(
                 listing.input_price_micros,
                 listing.multiplier_bps,
-                timePrice?.input_multiplier_bps,
+                listing.time_input_bps,
               )
               const effectiveOut = effectivePriceMicros(
                 listing.output_price_micros,
                 listing.multiplier_bps,
-                timePrice?.output_multiplier_bps,
+                listing.time_output_bps,
               )
               const isSelected = selectedModelId === listing.base_model_id
 

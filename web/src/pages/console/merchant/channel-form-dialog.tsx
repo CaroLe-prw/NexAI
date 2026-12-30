@@ -44,6 +44,8 @@ import {
   type ChannelProtocol,
   type ListingInput,
   type MerchantChannel,
+  TIME_PRICE_MODES,
+  type TimePriceMode,
 } from "@/lib/channels"
 import { formatMultiplierFromBps, formatPercentFromBps, formatUnitPrice } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -223,9 +225,15 @@ function ChannelFormBody({
   const [longContextSurcharge, setLongContextSurcharge] = useState(
     () => editingChannel?.long_context_surcharge ?? true,
   )
+  const [timePriceMode, setTimePriceMode] = useState<TimePriceMode>(
+    () => editingChannel?.time_price_mode ?? "platform",
+  )
   const [rows, setRows] = useState<DraftModelRow[]>(() =>
     editingChannel ? buildDraftRowsFromChannel(editingChannel) : [],
   )
+  const timePricedModels = baseModelList
+    .filter((m) => m.has_time_price && rows.some((r) => r.selected && r.base_model_id === m.id))
+    .map((m) => m.id)
   const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
     const first = editingChannel?.models.find((m) => m.status !== "banned")
     return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
@@ -531,6 +539,7 @@ function ChannelFormBody({
       rpm_limit: parsedChannelRpm,
       description: trimmedDescription || null,
       long_context_surcharge: effectiveProtocol !== "openai" || longContextSurcharge,
+      time_price_mode: timePriceMode,
       models: nextModels,
     }
 
@@ -792,6 +801,48 @@ function ChannelFormBody({
                     checked={longContextSurcharge}
                     onCheckedChange={setLongContextSurcharge}
                   />
+                </div>
+              )}
+
+              {timePricedModels.length > 0 && (
+                <div className="space-y-2 rounded-xl border bg-muted/30 px-3 py-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-foreground">分时定价</div>
+                    <div
+                      role="group"
+                      aria-label="分时定价方式"
+                      className="inline-flex items-center rounded-xl border bg-background p-0.5"
+                    >
+                      {TIME_PRICE_MODES.map((mode) => (
+                        <button
+                          key={mode.value}
+                          type="button"
+                          aria-pressed={timePriceMode === mode.value}
+                          onClick={() => setTimePriceMode(mode.value)}
+                          className={cn(
+                            "rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
+                            timePriceMode === mode.value
+                              ? "bg-primary text-primary-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <p
+                    className={cn(
+                      "text-[12px]",
+                      timePriceMode === "platform" ? "text-muted-foreground" : "text-warning",
+                    )}
+                  >
+                    {TIME_PRICE_MODES.find((mode) => mode.value === timePriceMode)?.description}
+                  </p>
+                  <p className="text-[12px] text-muted-foreground">
+                    仅影响配置了分时规则的模型：
+                    <span className="font-mono">{timePricedModels.join("、")}</span>
+                  </p>
                 </div>
               )}
 

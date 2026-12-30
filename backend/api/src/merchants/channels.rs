@@ -59,7 +59,7 @@ macro_rules! select_channels {
             " AS name,
                 c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
                 c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.description,
-                c.long_context_surcharge, c.status,
+                c.long_context_surcharge, c.time_price_mode, c.status,
                 c.last_latency_ms, c.last_error, c.breaker_reason,
                 (EXTRACT(EPOCH FROM c.breaker_tripped_at) * 1000)::bigint AS breaker_tripped_at_ms,
                 (EXTRACT(EPOCH FROM c.last_checked_at) * 1000)::bigint AS last_checked_at_ms,
@@ -105,6 +105,7 @@ struct ChannelRow {
     rpm_limit: Option<i32>,
     description: Option<String>,
     long_context_surcharge: bool,
+    time_price_mode: String,
     status: String,
     last_latency_ms: Option<i32>,
     last_error: Option<String>,
@@ -150,6 +151,7 @@ pub struct BaseModelOption {
     vendor: String,
     input_price_micros: i64,
     output_price_micros: i64,
+    has_time_price: bool,
 }
 
 #[derive(Serialize)]
@@ -182,6 +184,8 @@ pub struct ChannelInput {
     description: Option<String>,
     #[serde(default)]
     long_context_surcharge: Option<bool>,
+    #[serde(default)]
+    time_price_mode: Option<String>,
     #[serde(default)]
     models: Vec<ListingInput>,
 }
@@ -220,6 +224,7 @@ struct ChannelFields {
     rpm_limit: Option<i32>,
     description: Option<String>,
     long_context_surcharge: Option<bool>,
+    time_price_mode: Option<&'static str>,
     models: Vec<ListingFields>,
 }
 
@@ -307,7 +312,9 @@ pub async fn base_models(
 ) -> Result<ApiResponse<Vec<BaseModelOption>>, ApiError> {
     OwnedMerchant::load(&state.db, current.user_id).await?;
     let models: Vec<BaseModelOption> = sqlx::query_as(
-        "SELECT id, display_name, vendor, input_price_micros, output_price_micros
+        "SELECT id, display_name, vendor, input_price_micros, output_price_micros,
+            EXISTS (SELECT 1 FROM base_model_time_prices t
+                    WHERE t.base_model_id = base_models.id AND t.is_active) AS has_time_price
          FROM base_models
          WHERE is_active
          ORDER BY vendor, id",
@@ -373,8 +380,8 @@ pub async fn create(
         "INSERT INTO channels
             (merchant_id, name, tier_id, tier_seq, protocol, base_url,
              api_key_ciphertext, api_key_nonce, api_key_hint, rpm_limit, description,
-             long_context_surcharge)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             long_context_surcharge, time_price_mode)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          RETURNING id",
     )
     .bind(merchant.id)
@@ -389,6 +396,7 @@ pub async fn create(
     .bind(fields.rpm_limit)
     .bind(fields.description.as_deref())
     .bind(fields.long_context_surcharge.unwrap_or(true))
+    .bind(fields.time_price_mode.unwrap_or("platform"))
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error("create channel"))?;
@@ -454,7 +462,8 @@ pub async fn update(
              api_key_nonce = COALESCE($6, api_key_nonce),
              api_key_hint = COALESCE($7, api_key_hint),
              description = $11,
-             long_context_surcharge = COALESCE($12, long_context_surcharge)
+             long_context_surcharge = COALESCE($12, long_context_surcharge),
+             time_price_mode = COALESCE($13, time_price_mode)
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -469,6 +478,7 @@ pub async fn update(
     .bind(retier.as_ref().map(|(_, seq)| *seq))
     .bind(fields.description.as_deref())
     .bind(fields.long_context_surcharge)
+    .bind(fields.time_price_mode)
     .execute(&mut *tx)
     .await
     .map_err(write_error("update channel"))?;
@@ -984,6 +994,11 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         Protocol::OpenAi => input.long_context_surcharge,
         _ => Some(true),
     };
+    let time_price_mode = input
+        .time_price_mode
+        .as_deref()
+        .map(validate_time_price_mode)
+        .transpose()?;
     if input.models.len() > MAX_LISTINGS_PER_CHANNEL {
         return Err(ApiError::ListingInvalid);
     }
@@ -1004,8 +1019,18 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         rpm_limit,
         description,
         long_context_surcharge,
+        time_price_mode,
         models,
     })
+}
+
+fn validate_time_price_mode(raw: &str) -> Result<&'static str, ApiError> {
+    match raw {
+        "platform" => Ok("platform"),
+        "off_peak" => Ok("off_peak"),
+        "peak" => Ok("peak"),
+        _ => Err(ApiError::ChannelInvalid),
+    }
 }
 
 fn validate_listing(input: ListingInput) -> Result<ListingFields, ApiError> {
@@ -1096,6 +1121,7 @@ mod tests {
             rpm_limit: Some(5000),
             description: Some(" 官方直连通道，稳定低延迟 ".into()),
             long_context_surcharge: None,
+            time_price_mode: None,
             models,
         }
     }
@@ -1130,6 +1156,24 @@ mod tests {
             input.long_context_surcharge = requested;
             let fields = validate_channel(input).unwrap();
             assert_eq!(fields.long_context_surcharge, expected, "{protocol}");
+        }
+    }
+
+    #[test]
+    fn time_price_mode_is_validated() {
+        for (requested, expected) in [
+            (None, Ok(None)),
+            (Some("platform"), Ok(Some("platform"))),
+            (Some("off_peak"), Ok(Some("off_peak"))),
+            (Some("peak"), Ok(Some("peak"))),
+            (Some("3x"), Err(ApiError::ChannelInvalid)),
+        ] {
+            let mut input = channel(vec![]);
+            input.time_price_mode = requested.map(str::to_owned);
+            assert_eq!(
+                validate_channel(input).map(|fields| fields.time_price_mode),
+                expected
+            );
         }
     }
 

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use self::attempt::{Failure, attempt};
 use crate::{
     auth::{self, AuthedKey},
-    billing::{ModelPricing, TokenUsage, bill},
+    billing::{ModelPricing, TimePriceMode, TokenUsage, bill},
     catalog,
     error::{GatewayError, set_request_id},
     hold::{self, HoldRequest},
@@ -245,9 +245,12 @@ async fn prepare(
         ));
     }
     key.ensure_funds()?;
-    let candidates =
+    let mut candidates =
         catalog::load_candidates(&state.db, key.id, &pricing.id, target.merchant.as_deref())
             .await?;
+    for candidate in &mut candidates {
+        candidate.time_bps = pricing.time_price(candidate.time_price_mode).average_bps();
+    }
     let session = session::fingerprint(
         protocol,
         &pricing.id,
@@ -316,11 +319,12 @@ async fn run(
 
 async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(), GatewayError> {
     let config = &state.config;
-    let estimate = |multiplier: i32, long_context_surcharge: bool| {
+    let estimate = |multiplier: i32, long_context_surcharge: bool, time_price_mode| {
         hold::estimate_micros(
             &call.pricing,
             multiplier,
             long_context_surcharge,
+            time_price_mode,
             call.protocol,
             &call.body,
             config.default_output_tokens,
@@ -332,10 +336,11 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
             estimate(
                 route.candidate.multiplier_bps,
                 route.candidate.long_context_surcharge,
+                route.candidate.time_price_mode,
             )
         })
         .max()
-        .unwrap_or_else(|| estimate(UNROUTED_MULTIPLIER_BPS, true));
+        .unwrap_or_else(|| estimate(UNROUTED_MULTIPLIER_BPS, true, TimePriceMode::Platform));
     let request = HoldRequest {
         request_id: &call.request_id,
         user_id: call.key.user_id,
@@ -519,18 +524,36 @@ pub async fn record(
     candidate: Option<&Candidate>,
     outcome: Outcome,
 ) -> bool {
-    let (multiplier, fee, surcharge) = candidate.map_or((UNROUTED_MULTIPLIER_BPS, 0, true), |c| {
-        (c.multiplier_bps, c.fee_bps, c.long_context_surcharge)
-    });
+    let (multiplier, fee, surcharge, time_price_mode) = candidate.map_or(
+        (UNROUTED_MULTIPLIER_BPS, 0, true, TimePriceMode::Platform),
+        |c| {
+            (
+                c.multiplier_bps,
+                c.fee_bps,
+                c.long_context_surcharge,
+                c.time_price_mode,
+            )
+        },
+    );
+    let price = |usage: &TokenUsage| {
+        bill(
+            &call.pricing,
+            multiplier,
+            fee,
+            surcharge,
+            time_price_mode,
+            usage,
+        )
+    };
     let mut usage = outcome.usage.unwrap_or_default();
     let mut error = outcome.error;
-    let bill = match bill(&call.pricing, multiplier, fee, surcharge, &usage) {
+    let bill = match price(&usage) {
         Some(bill) => bill,
         None => {
             tracing::error!(request_id = call.request_id, ?usage, "bill overflow");
             usage = TokenUsage::default();
             error = Some("上游用量数值异常，本次未计费".into());
-            match bill(&call.pricing, multiplier, fee, surcharge, &usage) {
+            match price(&usage) {
                 Some(bill) => bill,
                 None => return true,
             }

@@ -38,6 +38,60 @@ pub struct ModelPricing {
     pub time_price_id: Option<Uuid>,
     pub time_input_bps: Option<i32>,
     pub time_output_bps: Option<i32>,
+    pub low_time_price_id: Option<Uuid>,
+    pub low_time_input_bps: Option<i32>,
+    pub low_time_output_bps: Option<i32>,
+    pub high_time_price_id: Option<Uuid>,
+    pub high_time_input_bps: Option<i32>,
+    pub high_time_output_bps: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum TimePriceMode {
+    Platform,
+    OffPeak,
+    Peak,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimePrice {
+    pub id: Option<Uuid>,
+    pub input_bps: i32,
+    pub output_bps: i32,
+}
+
+impl TimePrice {
+    pub fn average_bps(&self) -> i64 {
+        (i64::from(self.input_bps) + i64::from(self.output_bps)) / 2
+    }
+}
+
+impl ModelPricing {
+    pub fn time_price(&self, mode: TimePriceMode) -> TimePrice {
+        let (id, input_bps, output_bps) = match mode {
+            TimePriceMode::Platform => (
+                self.time_price_id,
+                self.time_input_bps,
+                self.time_output_bps,
+            ),
+            TimePriceMode::OffPeak => (
+                self.low_time_price_id,
+                self.low_time_input_bps,
+                self.low_time_output_bps,
+            ),
+            TimePriceMode::Peak => (
+                self.high_time_price_id,
+                self.high_time_input_bps,
+                self.high_time_output_bps,
+            ),
+        };
+        TimePrice {
+            id,
+            input_bps: input_bps.unwrap_or(UNIT_BPS),
+            output_bps: output_bps.unwrap_or(UNIT_BPS),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +118,7 @@ pub fn bill(
     multiplier_bps: i32,
     fee_bps: i32,
     long_context_surcharge: bool,
+    time_price_mode: TimePriceMode,
     usage: &TokenUsage,
 ) -> Option<Bill> {
     let long_context = long_context_surcharge
@@ -80,6 +135,7 @@ pub fn bill(
         (UNIT_BPS, UNIT_BPS)
     };
     let input_price = pricing.input_price_micros;
+    let time_price = pricing.time_price(time_price_mode);
     let mut bill = Bill {
         multiplier_bps,
         input_price_micros: input_price,
@@ -90,9 +146,9 @@ pub fn bill(
         long_context,
         long_context_input_bps,
         long_context_output_bps,
-        time_price_id: pricing.time_price_id,
-        time_input_bps: pricing.time_input_bps.unwrap_or(UNIT_BPS),
-        time_output_bps: pricing.time_output_bps.unwrap_or(UNIT_BPS),
+        time_price_id: time_price.id,
+        time_input_bps: time_price.input_bps,
+        time_output_bps: time_price.output_bps,
         cost_micros: 0,
         platform_fee_micros: 0,
         merchant_earning_micros: 0,
@@ -151,6 +207,12 @@ mod tests {
             time_price_id: Some(Uuid::nil()),
             time_input_bps: Some(8000),
             time_output_bps: Some(8000),
+            low_time_price_id: Some(Uuid::nil()),
+            low_time_input_bps: Some(8000),
+            low_time_output_bps: Some(8000),
+            high_time_price_id: None,
+            high_time_input_bps: None,
+            high_time_output_bps: None,
         }
     }
 
@@ -163,7 +225,7 @@ mod tests {
             cache_write_5m: 5000,
             cache_write_1h: 0,
         };
-        let bill = bill(&pricing(), 9000, 500, true, &usage).unwrap();
+        let bill = bill(&pricing(), 9000, 500, true, TimePriceMode::Platform, &usage).unwrap();
         assert!(bill.long_context);
         assert_eq!(bill.cost_micros, 150_120);
         assert_eq!(bill.platform_fee_micros, 7506);
@@ -181,7 +243,7 @@ mod tests {
             cache_read: 200_000,
             ..TokenUsage::default()
         };
-        let bill = bill(&p, 10_000, 1000, true, &usage).unwrap();
+        let bill = bill(&p, 10_000, 1000, true, TimePriceMode::Platform, &usage).unwrap();
         assert!(!bill.long_context);
         assert_eq!(bill.cache_read_price_micros, 3_000_000);
         assert_eq!(bill.cost_micros, 600_000);
@@ -199,15 +261,53 @@ mod tests {
             completion: 1000,
             ..TokenUsage::default()
         };
-        let charged = bill(&p, 10_000, 1000, true, &usage).unwrap();
+        let charged = bill(&p, 10_000, 1000, true, TimePriceMode::Platform, &usage).unwrap();
         assert!(charged.long_context);
         assert_eq!(charged.cost_micros, 1_822_500);
-        let waived = bill(&p, 10_000, 1000, false, &usage).unwrap();
+        let waived = bill(&p, 10_000, 1000, false, TimePriceMode::Platform, &usage).unwrap();
         assert!(!waived.long_context);
         assert_eq!(waived.long_context_input_bps, UNIT_BPS);
         assert_eq!(waived.long_context_output_bps, UNIT_BPS);
         assert_eq!(waived.cost_micros, 915_000);
         assert_eq!(waived.merchant_earning_micros, 823_500);
+    }
+
+    #[test]
+    fn merchants_can_fix_peak_or_off_peak_price() {
+        let peak_rule = Uuid::from_u128(9);
+        let mut p = pricing();
+        p.low_time_price_id = None;
+        p.low_time_input_bps = None;
+        p.low_time_output_bps = None;
+        p.high_time_price_id = Some(peak_rule);
+        p.high_time_input_bps = Some(20_000);
+        p.high_time_output_bps = Some(20_000);
+        let usage = TokenUsage {
+            prompt: 100_000,
+            completion: 10_000,
+            ..TokenUsage::default()
+        };
+        for (current, mode, id, cost) in [
+            (None, TimePriceMode::Platform, None, 450_000),
+            (
+                Some(20_000),
+                TimePriceMode::Platform,
+                Some(peak_rule),
+                900_000,
+            ),
+            (Some(20_000), TimePriceMode::OffPeak, None, 450_000),
+            (None, TimePriceMode::Peak, Some(peak_rule), 900_000),
+        ] {
+            p.time_price_id = current.map(|_| peak_rule);
+            p.time_input_bps = current;
+            p.time_output_bps = current;
+            let bill = bill(&p, 10_000, 1000, true, mode, &usage).unwrap();
+            assert_eq!(
+                (bill.time_price_id, bill.cost_micros),
+                (id, cost),
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -220,7 +320,17 @@ mod tests {
             prompt: 1,
             ..TokenUsage::default()
         };
-        assert_eq!(bill(&p, 10_000, 0, true, &usage).unwrap().cost_micros, 1);
-        assert_eq!(bill(&p, 9000, 0, true, &usage).unwrap().cost_micros, 0);
+        assert_eq!(
+            bill(&p, 10_000, 0, true, TimePriceMode::Platform, &usage)
+                .unwrap()
+                .cost_micros,
+            1
+        );
+        assert_eq!(
+            bill(&p, 9000, 0, true, TimePriceMode::Platform, &usage)
+                .unwrap()
+                .cost_micros,
+            0
+        );
     }
 }

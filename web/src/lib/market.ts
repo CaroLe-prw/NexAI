@@ -1,5 +1,5 @@
 import { request } from "./api"
-import type { ChannelProtocol } from "./channels"
+import type { ChannelProtocol, TimePriceMode } from "./channels"
 import { formatTokens } from "./format"
 import type { TagCategory } from "./model-tags"
 
@@ -87,6 +87,9 @@ export type MarketListing = {
   protocol: ChannelProtocol
   multiplier_bps: number
   rpm_limit: number | null
+  time_price_mode: TimePriceMode
+  time_input_bps: number
+  time_output_bps: number
   time_prices: MarketTimePrice[]
   injected_probe: number | null
   injected_user: number | null
@@ -273,6 +276,9 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
       listings: (merchant.listings ?? []).map((l) => ({
         ...l,
         available: l.available ?? null,
+        time_price_mode: l.time_price_mode ?? "platform",
+        time_input_bps: l.time_input_bps ?? 10_000,
+        time_output_bps: l.time_output_bps ?? 10_000,
         time_prices: l.time_prices ?? [],
         injected_probe: l.injected_probe ?? null,
         injected_user: l.injected_user ?? null,
@@ -317,8 +323,14 @@ export function listingInjection(listing: MarketListing): number | null {
   return user === null ? probe : Math.max(probe, user)
 }
 
-export function currentTimePrice(listing: MarketListing): MarketTimePrice | null {
-  return listing.time_prices.find((rule) => rule.in_effect) ?? null
+export function merchantSortPrice(merchant: MarketMerchant, modelFilter = "all"): number {
+  const listings = merchant.listings.filter(
+    (l) => modelFilter === "all" || l.base_model_id === modelFilter,
+  )
+  if (listings.length === 0) return 0
+  return Math.min(
+    ...listings.map((l) => (l.multiplier_bps * (l.time_input_bps + l.time_output_bps)) / 20_000),
+  )
 }
 
 export type VendorCategory = {

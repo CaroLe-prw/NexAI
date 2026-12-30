@@ -30,6 +30,7 @@ import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
 import {
   merchantCode,
+  merchantSortPrice,
   merchantsOfVendor,
   vendorCategories,
   getMarket,
@@ -310,7 +311,7 @@ export function MarketPage() {
     return [...list].sort((a, b) => {
       if (sortMode === "multiplier") {
         return (
-          getDisplayMultiplierBps(a, modelFilter) - getDisplayMultiplierBps(b, modelFilter) ||
+          merchantSortPrice(a, modelFilter) - merchantSortPrice(b, modelFilter) ||
           descNullLast(a.success_rate_pct, b.success_rate_pct)
         )
       }
@@ -332,7 +333,7 @@ export function MarketPage() {
       if (sortMode === "tps") {
         return descNullLast(a.tps, b.tps)
       }
-      return compareRecommended(a, b, (m) => getDisplayMultiplierBps(m, modelFilter))
+      return compareRecommended(a, b, (m) => merchantSortPrice(m, modelFilter))
     })
   }, [merchants, modelFilter, search, sortMode])
 
