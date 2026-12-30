@@ -152,6 +152,10 @@ pub struct BaseModelOption {
     input_price_micros: i64,
     output_price_micros: i64,
     has_time_price: bool,
+    time_low_input_bps: i32,
+    time_low_output_bps: i32,
+    time_high_input_bps: i32,
+    time_high_output_bps: i32,
 }
 
 #[derive(Serialize)]
@@ -312,12 +316,32 @@ pub async fn base_models(
 ) -> Result<ApiResponse<Vec<BaseModelOption>>, ApiError> {
     OwnedMerchant::load(&state.db, current.user_id).await?;
     let models: Vec<BaseModelOption> = sqlx::query_as(
-        "SELECT id, display_name, vendor, input_price_micros, output_price_micros,
+        "SELECT b.id, b.display_name, b.vendor, b.input_price_micros, b.output_price_micros,
             EXISTS (SELECT 1 FROM base_model_time_prices t
-                    WHERE t.base_model_id = base_models.id AND t.is_active) AS has_time_price
-         FROM base_models
-         WHERE is_active
-         ORDER BY vendor, id",
+                    WHERE t.base_model_id = b.id AND t.is_active) AS has_time_price,
+            COALESCE(low.input_multiplier_bps, 10000) AS time_low_input_bps,
+            COALESCE(low.output_multiplier_bps, 10000) AS time_low_output_bps,
+            COALESCE(high.input_multiplier_bps, 10000) AS time_high_input_bps,
+            COALESCE(high.output_multiplier_bps, 10000) AS time_high_output_bps
+         FROM base_models b
+         LEFT JOIN LATERAL (
+             SELECT t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps < 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps, t.id
+             LIMIT 1
+         ) low ON true
+         LEFT JOIN LATERAL (
+             SELECT t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps > 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps DESC, t.id
+             LIMIT 1
+         ) high ON true
+         WHERE b.is_active
+         ORDER BY b.vendor, b.id",
     )
     .fetch_all(&state.db)
     .await

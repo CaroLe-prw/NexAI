@@ -56,6 +56,7 @@ import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { FingerprintRow } from "./fingerprint-status"
 import { InjectionRow } from "./injection-row"
 import { PelicanLightbox } from "./pelican-lightbox"
+import { TimePriceBadge } from "./time-price-badge"
 import { VendorTabs } from "./vendor-tabs"
 
 type ViewMode = "grid" | "table"
@@ -776,7 +777,8 @@ function MerchantGridCard({
                   : `均价 ${formatMultiplierFromBps(avgBps)}`}
               </div>
             )}
-            <div className="mt-1.5 flex justify-end">
+            <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+              <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
               <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
             </div>
           </div>
@@ -1044,6 +1046,7 @@ function MerchantTableView({
                           : `均价 ${formatMultiplierFromBps(avgBps)}`}
                       </div>
                     )}
+                    <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
                     <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
                   </td>
 

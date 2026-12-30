@@ -258,7 +258,7 @@ resp = client.chat.completions.create(
                       <Badge variant="secondary" className="font-mono text-[11px]">
                         {PROTOCOL_META[listing.protocol].label}
                       </Badge>
-                      <TimePriceBadge listing={listing} />
+                      <TimePriceBadge listings={[listing]} />
                       <LongContextBadge listings={[listing]} />
                     </div>
 

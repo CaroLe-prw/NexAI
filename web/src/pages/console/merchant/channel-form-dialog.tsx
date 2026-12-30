@@ -28,7 +28,6 @@ import { errorMessage } from "@/lib/api"
 import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
 import {
   bpsToMultiplierInput,
-  computeEffectiveAndNetMicros,
   createChannel,
   DEFAULT_MULTIPLIER_BPS,
   discoverChannelModels,
@@ -47,9 +46,11 @@ import {
   TIME_PRICE_MODES,
   type TimePriceMode,
 } from "@/lib/channels"
-import { formatMultiplierFromBps, formatPercentFromBps, formatUnitPrice } from "@/lib/format"
+import { formatMultiplierFromBps, formatPercentFromBps } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
+
+import { ListingPrice } from "./listing-price"
 
 type DraftModelRow = {
   id: string
@@ -973,23 +974,6 @@ function ChannelFormBody({
                           const invalidMultiplier = row.selected && parsedBps === null
                           const missingBase = row.selected && !row.base_model_id
 
-                          const inPreview =
-                            refModel && parsedBps !== null
-                              ? computeEffectiveAndNetMicros(
-                                  refModel.input_price_micros,
-                                  parsedBps,
-                                  platformFeeBps,
-                                )
-                              : null
-                          const outPreview =
-                            refModel && parsedBps !== null
-                              ? computeEffectiveAndNetMicros(
-                                  refModel.output_price_micros,
-                                  parsedBps,
-                                  platformFeeBps,
-                                )
-                              : null
-
                           return (
                             <tr
                               key={row.id}
@@ -1086,17 +1070,15 @@ function ChannelFormBody({
                               </td>
 
                               <td className="px-3 py-2.5 font-mono text-[12px]">
-                                {inPreview && outPreview ? (
-                                  <div className="space-y-0.5">
-                                    <div className="text-muted-foreground">
-                                      用户 {formatUnitPrice(inPreview.userPriceMicros)} /{" "}
-                                      {formatUnitPrice(outPreview.userPriceMicros)}
-                                    </div>
-                                    <div className="font-medium text-success">
-                                      实得 {formatUnitPrice(inPreview.netEarningMicros)} /{" "}
-                                      {formatUnitPrice(outPreview.netEarningMicros)}
-                                    </div>
-                                  </div>
+                                {refModel && parsedBps !== null ? (
+                                  <ListingPrice
+                                    inputPriceMicros={refModel.input_price_micros}
+                                    outputPriceMicros={refModel.output_price_micros}
+                                    multiplierBps={parsedBps}
+                                    platformFeeBps={platformFeeBps}
+                                    baseModel={baseModelMap.get(row.base_model_id)}
+                                    timePriceMode={timePriceMode}
+                                  />
                                 ) : (
                                   <span className="text-muted-foreground">—</span>
                                 )}

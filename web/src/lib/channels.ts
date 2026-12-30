@@ -80,6 +80,10 @@ export type BaseModelOption = {
   input_price_micros: number
   output_price_micros: number
   has_time_price?: boolean
+  time_low_input_bps?: number
+  time_low_output_bps?: number
+  time_high_input_bps?: number
+  time_high_output_bps?: number
 }
 
 export type DiscoveredModel = {
@@ -210,12 +214,40 @@ function channelPath(id: string, action?: string) {
   return action ? `${base}/${action}` : base
 }
 
+export type TimePriceTier = {
+  label: string | null
+  inputBps: number
+  outputBps: number
+}
+
+export function timePriceTiers(
+  model: BaseModelOption | undefined,
+  mode: TimePriceMode,
+): TimePriceTier[] {
+  if (!model?.has_time_price) return [{ label: null, inputBps: 10_000, outputBps: 10_000 }]
+  const low = {
+    inputBps: model.time_low_input_bps ?? 10_000,
+    outputBps: model.time_low_output_bps ?? 10_000,
+  }
+  const high = {
+    inputBps: model.time_high_input_bps ?? 10_000,
+    outputBps: model.time_high_output_bps ?? 10_000,
+  }
+  if (mode === "off_peak") return [{ label: "全天闲时价", ...low }]
+  if (mode === "peak") return [{ label: "全天峰价", ...high }]
+  return [
+    { label: "闲时", ...low },
+    { label: "高峰", ...high },
+  ]
+}
+
 export function computeEffectiveAndNetMicros(
   baseMicros: number,
   multiplierBps: number,
   platformFeeBps: number,
+  timeBps = 10_000,
 ): { userPriceMicros: number; netEarningMicros: number } {
-  const userPriceMicros = Math.round((baseMicros * multiplierBps) / 10_000)
+  const userPriceMicros = Math.round((baseMicros * multiplierBps * timeBps) / 100_000_000)
   const feeMicros = Math.round((userPriceMicros * platformFeeBps) / 10_000)
   return {
     userPriceMicros,

@@ -27,7 +27,6 @@ import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
 import {
-  computeEffectiveAndNetMicros,
   deleteChannel,
   deleteListing,
   formatCheckedAt,
@@ -47,13 +46,13 @@ import {
 import {
   formatMultiplierFromBps,
   formatPercentFromBps,
-  formatUnitPrice,
 } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useToast } from "@/providers/toast-context"
 
 import { ChannelFormDialog } from "./channel-form-dialog"
+import { ListingPrice } from "./listing-price"
 
 const CHANNEL_STATUS_META: Record<
   ChannelStatus,
@@ -798,17 +797,6 @@ export function MerchantChannelsPage() {
                           const rowBusy = busyKey === `listing:${model.id}`
 
                           const effectiveStatus = isSuspended ? "banned" : model.status
-                          const inCalc = computeEffectiveAndNetMicros(
-                            model.input_price_micros,
-                            model.multiplier_bps,
-                            platformFeeBps,
-                          )
-                          const outCalc = computeEffectiveAndNetMicros(
-                            model.output_price_micros,
-                            model.multiplier_bps,
-                            platformFeeBps,
-                          )
-
                           return (
                             <tr
                               key={model.id}
@@ -849,16 +837,14 @@ export function MerchantChannelsPage() {
                               </td>
 
                               <td className="px-4 py-3 font-mono text-[12px]">
-                                <div>
-                                  <div className="text-muted-foreground">
-                                    用户 {formatUnitPrice(inCalc.userPriceMicros)} /{" "}
-                                    {formatUnitPrice(outCalc.userPriceMicros)}
-                                  </div>
-                                  <div className="font-medium text-success">
-                                    实得 {formatUnitPrice(inCalc.netEarningMicros)} /{" "}
-                                    {formatUnitPrice(outCalc.netEarningMicros)}
-                                  </div>
-                                </div>
+                                <ListingPrice
+                                  inputPriceMicros={model.input_price_micros}
+                                  outputPriceMicros={model.output_price_micros}
+                                  multiplierBps={model.multiplier_bps}
+                                  platformFeeBps={platformFeeBps}
+                                  baseModel={baseModels.find((m) => m.id === model.base_model_id)}
+                                  timePriceMode={channel.time_price_mode ?? "platform"}
+                                />
                               </td>
 
                               <td className="px-4 py-3 font-mono text-[12px]">
