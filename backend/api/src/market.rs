@@ -12,6 +12,7 @@ use crate::{
 };
 
 const TIMELINE_SLOTS: usize = 24;
+const RECENT_PELICANS: i64 = 24;
 const CACHE_TTL_SECS: u64 = 30;
 const DEGRADED_BELOW_PCT: f64 = 85.0;
 const FLUCTUATING_BELOW_PCT: f64 = 90.0;
@@ -168,7 +169,7 @@ pub struct MarketMerchant {
     latest_round_passed: Option<bool>,
     latest_pelican: Option<LatestPelican>,
     timeline: Vec<TimelineSlot>,
-    quality_timeline: Vec<TimelineSlot>,
+    recent_pelicans: Vec<RecentPelican>,
     quality: Vec<QualityStat>,
     listings: Vec<MarketListing>,
 }
@@ -202,6 +203,14 @@ pub struct LatestPelican {
     verdict: String,
     base_model_id: String,
     svg: String,
+    created_at_ms: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct RecentPelican {
+    verdict: String,
+    reasons: Vec<String>,
+    base_model_id: String,
     created_at_ms: i64,
 }
 
@@ -537,27 +546,6 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     .map_err(internal("aggregate market timeline"))?;
     let timelines = bucket_slots(slots);
 
-    let quality_slots: Vec<SlotRow> = sqlx::query_as(
-        "SELECT channel_id,
-                least($3, greatest(0, floor(
-                    (extract(epoch FROM created_at) * 1000 - $1) / $2
-                )))::int AS slot,
-                count(*) AS total,
-                count(*) FILTER (WHERE verdict = 'passed') AS ok_count,
-                COALESCE(array_agg(DISTINCT base_model_id) FILTER (WHERE verdict <> 'passed'), '{}')
-         FROM listing_quality_probes
-         WHERE created_at >= to_timestamp($1 / 1000.0)
-           AND kind = 'pelican' AND verdict <> 'error'
-         GROUP BY 1, 2",
-    )
-    .bind(window_start_ms as f64)
-    .bind((window.slot_seconds() * 1000) as f64)
-    .bind(TIMELINE_SLOTS as i32 - 1)
-    .fetch_all(&state.db)
-    .await
-    .map_err(internal("aggregate market quality timeline"))?;
-    let quality_timelines = bucket_slots(quality_slots);
-
     let used_tags: HashSet<&str> = listings
         .iter()
         .flat_map(|l| l.tag_ids.iter().map(String::as_str))
@@ -574,15 +562,16 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
 
     let quality = load_quality(state, window_start_ms).await?;
     let recent = load_recent_health(state).await?;
-    let pelicans = load_latest_pelicans(state).await?;
+    let latest_pelicans = load_latest_pelicans(state).await?;
+    let recent_pelicans = load_recent_pelicans(state).await?;
     let merchants = assemble(
         listings,
         &probes,
         &usage,
-        (&timelines, &quality_timelines),
+        &timelines,
         &quality,
         &recent,
-        &pelicans,
+        (&latest_pelicans, &recent_pelicans),
     );
     let abnormal_channels: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM channels c
@@ -629,10 +618,13 @@ fn assemble(
     listings: Vec<ListingRow>,
     probes: &HashMap<Uuid, ProbeAgg>,
     usage: &HashMap<Uuid, UsageAgg>,
-    (timelines, quality_timelines): (&SlotMap, &SlotMap),
+    timelines: &SlotMap,
     quality: &HashMap<Uuid, Vec<QualityStat>>,
     recent: &HashMap<Uuid, RecentHealth>,
-    pelicans: &HashMap<Uuid, LatestPelican>,
+    (latest_pelicans, recent_pelicans): (
+        &HashMap<Uuid, LatestPelican>,
+        &HashMap<Uuid, Vec<RecentPelican>>,
+    ),
 ) -> Vec<MarketMerchant> {
     let mut order: Vec<Uuid> = Vec::new();
     let mut grouped: HashMap<Uuid, Vec<ListingRow>> = HashMap::new();
@@ -718,7 +710,7 @@ fn assemble(
                 health: health_of(recent_success_pct.or(success_rate_pct)),
                 recent_success_pct,
                 latest_round_passed: channel_recent.latest_passed,
-                latest_pelican: pelicans.get(&channel_id).cloned(),
+                latest_pelican: latest_pelicans.get(&channel_id).cloned(),
                 success_rate_pct,
                 cache_hit_pct: totals.cache_hit_pct(),
                 avg_total_latency_ms: totals.avg_latency_ms(),
@@ -727,7 +719,10 @@ fn assemble(
                 probe_passed: totals.probe.ok_count,
                 probe_total: totals.probe.total,
                 timeline,
-                quality_timeline: to_timeline(quality_timelines.get(&channel_id)),
+                recent_pelicans: recent_pelicans
+                    .get(&channel_id)
+                    .cloned()
+                    .unwrap_or_default(),
                 quality: quality.get(&channel_id).cloned().unwrap_or_default(),
                 listings: views,
             })
@@ -857,6 +852,38 @@ struct LatestPelicanRow {
     channel_id: Uuid,
     #[sqlx(flatten)]
     pelican: LatestPelican,
+}
+
+async fn load_recent_pelicans(
+    state: &AppState,
+) -> Result<HashMap<Uuid, Vec<RecentPelican>>, ApiError> {
+    let rows: Vec<RecentPelicanRow> = sqlx::query_as(
+        "SELECT channel_id, verdict, reasons, base_model_id,
+                (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
+         FROM (SELECT id, channel_id, verdict, reasons, base_model_id, created_at,
+                      row_number() OVER (PARTITION BY channel_id
+                                         ORDER BY created_at DESC, id DESC) AS position
+               FROM listing_quality_probes
+               WHERE kind = 'pelican') recent
+         WHERE position <= $1
+         ORDER BY channel_id, created_at, id",
+    )
+    .bind(RECENT_PELICANS)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("recent market pelicans"))?;
+    let mut result: HashMap<Uuid, Vec<RecentPelican>> = HashMap::new();
+    for row in rows {
+        result.entry(row.channel_id).or_default().push(row.pelican);
+    }
+    Ok(result)
+}
+
+#[derive(sqlx::FromRow)]
+struct RecentPelicanRow {
+    channel_id: Uuid,
+    #[sqlx(flatten)]
+    pelican: RecentPelican,
 }
 
 async fn load_recent_health(state: &AppState) -> Result<HashMap<Uuid, RecentHealth>, ApiError> {

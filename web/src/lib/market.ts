@@ -131,6 +131,15 @@ export type MarketLatestPelican = {
   created_at_ms: number
 }
 
+export const RECENT_PELICAN_LIMIT = 24
+
+export type MarketRecentPelican = {
+  verdict: MarketQualityVerdict
+  reasons: string[]
+  base_model_id: string
+  created_at_ms: number
+}
+
 export type MarketMerchant = {
   id: string
   merchant_id: string
@@ -152,7 +161,7 @@ export type MarketMerchant = {
   latest_round_passed: boolean | null
   latest_pelican: MarketLatestPelican | null
   timeline: MarketTimelineSlot[]
-  quality_timeline: MarketTimelineSlot[]
+  recent_pelicans: MarketRecentPelican[]
   quality: MarketQualityStat[]
   listings: MarketListing[]
 }
@@ -222,7 +231,10 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
       ...merchant,
       tier_badges: merchant.tier_badges ?? [],
       timeline: normalizeTimeline(merchant.timeline),
-      quality_timeline: normalizeTimeline(merchant.quality_timeline),
+      recent_pelicans: (merchant.recent_pelicans ?? []).map((probe) => ({
+        ...probe,
+        reasons: probe.reasons ?? [],
+      })),
       quality: merchant.quality ?? [],
       listings: (merchant.listings ?? []).map((l) => ({ ...l, available: l.available ?? null })),
       latest_pelican: merchant.latest_pelican ?? null,

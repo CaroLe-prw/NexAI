@@ -32,6 +32,9 @@ import {
   merchantCode,
   getMarket,
   MARKET_WINDOWS,
+  RECENT_PELICAN_LIMIT,
+  type MarketQualityVerdict,
+  type MarketRecentPelican,
   svgDataUrl,
   merchantMultiplierRange,
   type MarketMerchant,
@@ -109,6 +112,50 @@ function SlotMark({
         )}
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+const PELICAN_VERDICT_META: Record<MarketQualityVerdict, { label: string; dotClass: string }> = {
+  passed: { label: "通过", dotClass: "bg-success" },
+  failed: { label: "未通过", dotClass: "bg-destructive" },
+  error: { label: "请求失败", dotClass: "bg-muted-foreground/40" },
+}
+
+function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
+  const emptyCount = Math.max(0, RECENT_PELICAN_LIMIT - probes.length)
+  const passed = probes.filter((probe) => probe.verdict === "passed").length
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-2">
+      <div className="grid grid-cols-6 gap-1.5">
+        {Array.from({ length: emptyCount }, (_, i) => (
+          <span key={`empty-${i}`} className="size-2.5 rounded-full bg-muted" />
+        ))}
+        {probes.map((probe, i) => {
+          const meta = PELICAN_VERDICT_META[probe.verdict]
+          return (
+            <Tooltip key={`${probe.created_at_ms}-${i}`}>
+              <TooltipTrigger
+                render={
+                  <span className={cn("size-2.5 cursor-default rounded-full", meta.dotClass)} />
+                }
+              />
+              <TooltipContent className="font-mono">
+                {formatSlotTime(probe.created_at_ms)} · {meta.label}
+                <div className="mt-1 text-muted-foreground">{probe.base_model_id}</div>
+                {probe.reasons.length > 0 && (
+                  <div className="mt-1 max-w-72 break-words text-destructive">
+                    {probe.reasons.join("；")}
+                  </div>
+                )}
+              </TooltipContent>
+            </Tooltip>
+          )
+        })}
+      </div>
+      <div className="font-mono text-[11px] text-muted-foreground">
+        {probes.length > 0 ? `最近 ${probes.length} 次 · ${passed} 通过` : "暂无鹈鹕检测"}
+      </div>
+    </div>
   )
 }
 
@@ -661,8 +708,6 @@ function MerchantGridCard({
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const qualityPassed = merchant.quality_timeline.reduce((s, slot) => s + slot.passed, 0)
-  const qualityTotal = merchant.quality_timeline.reduce((s, slot) => s + slot.total, 0)
   const candy = merchant.quality.find((q) => q.kind === "candy")
   const candyGraded = candy ? candy.passed + candy.failed : 0
 
@@ -748,22 +793,7 @@ function MerchantGridCard({
             </div>
           )}
 
-          <div className="flex shrink-0 flex-col items-center gap-2">
-            <div className="grid grid-cols-6 gap-1.5">
-              {merchant.quality_timeline.map((slot, idx) => (
-                <SlotMark
-                  key={idx}
-                  slot={slot}
-                  index={idx}
-                  anchor={anchor}
-                  className="size-2.5 rounded-full"
-                />
-              ))}
-            </div>
-            <div className="font-mono text-[11px] text-muted-foreground">
-              {qualityTotal > 0 ? `${qualityPassed}/${qualityTotal} 鹈鹕通过` : "暂无鹈鹕检测"}
-            </div>
-          </div>
+          <PelicanDots probes={merchant.recent_pelicans} />
 
           <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
             <div className="flex items-center justify-between gap-2">

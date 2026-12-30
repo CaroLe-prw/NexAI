@@ -109,7 +109,7 @@ function placeholderChannel(id: string): MarketMerchant {
     latest_round_passed: null,
     latest_pelican: null,
     timeline: [],
-    quality_timeline: [],
+    recent_pelicans: [],
     quality: [],
     listings: [],
   }
