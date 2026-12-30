@@ -64,6 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let test_worker = tokio::spawn(listing_test::run(state.clone()));
     let quality_worker = tokio::spawn(quality::run(state.clone()));
+    let fingerprint_worker = tokio::spawn(fingerprint::worker::run(state.clone()));
 
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -80,6 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     test_worker.abort();
     quality_worker.abort();
+    fingerprint_worker.abort();
     db.close().await;
     tracing::info!("monitor stopped");
     Ok(())

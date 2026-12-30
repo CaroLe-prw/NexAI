@@ -52,6 +52,7 @@ import { cn } from "@/lib/utils"
 
 import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
+import { FingerprintRow } from "./fingerprint-status"
 import { InjectionRow } from "./injection-row"
 import { PelicanLightbox } from "./pelican-lightbox"
 import { VendorTabs } from "./vendor-tabs"
@@ -845,6 +846,7 @@ function MerchantGridCard({
               </span>
             </div>
             <InjectionRow listings={pricedListings(merchant, modelFilter)} />
+            <FingerprintRow listings={pricedListings(merchant, modelFilter)} />
           </div>
         </div>
 

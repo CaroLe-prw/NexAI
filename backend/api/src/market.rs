@@ -14,6 +14,8 @@ use crate::{
 const TIMELINE_SLOTS: usize = 24;
 const RECENT_PELICANS: i64 = 24;
 const MIN_INJECTION_USER_SAMPLES: i64 = 3;
+const FINGERPRINT_ROUNDS: i64 = 3;
+const FINGERPRINT_CONFIDENT: f64 = 0.75;
 const CACHE_TTL_SECS: u64 = 30;
 const DEGRADED_BELOW_PCT: f64 = 85.0;
 const FLUCTUATING_BELOW_PCT: f64 = 90.0;
@@ -251,6 +253,29 @@ pub struct QualityProbeList {
     items: Vec<QualityProbeView>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FingerprintVerdict {
+    Match,
+    Near,
+    Doubtful,
+    Mismatch,
+    Failed,
+    Unsupported,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Fingerprint {
+    verdict: FingerprintVerdict,
+    rounds: usize,
+    first_count: usize,
+    latest_rank: Option<i32>,
+    top_model: Option<String>,
+    top_probability: Option<f64>,
+    error: Option<String>,
+    checked_at_ms: i64,
+}
+
 #[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct MarketTimePrice {
     name: String,
@@ -287,6 +312,8 @@ pub struct MarketListing {
     injected_user: Option<i32>,
     #[serde(default)]
     injected_user_samples: i64,
+    #[serde(default)]
+    fingerprint: Option<Fingerprint>,
     #[serde(default)]
     long_context_threshold: Option<i32>,
     #[serde(default)]
@@ -583,6 +610,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     let recent_pelicans = load_recent_pelicans(state).await?;
     let time_prices = load_time_prices(state).await?;
     let injections = load_injections(state, window_secs).await?;
+    let mut fingerprints = load_fingerprints(state).await?;
     let mut merchants = assemble(
         listings,
         &probes,
@@ -601,6 +629,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
             listing.injected_user = injection.user_median;
             listing.injected_user_samples = injection.user_samples;
         }
+        listing.fingerprint = fingerprints.remove(&listing.id);
     }
     let abnormal_channels: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM channels c
@@ -711,6 +740,7 @@ fn assemble(
                     injected_probe: None,
                     injected_user: None,
                     injected_user_samples: 0,
+                    fingerprint: None,
                     long_context_threshold: row.long_context_threshold,
                     long_context_input_bps: row.long_context_input_bps,
                     long_context_output_bps: row.long_context_output_bps,
@@ -927,6 +957,92 @@ async fn load_injections(
     .await
     .map_err(internal("aggregate market injections"))?;
     Ok(rows.into_iter().map(|row| (row.listing_id, row)).collect())
+}
+
+#[derive(Clone, sqlx::FromRow)]
+struct FingerprintRow {
+    listing_id: Uuid,
+    status: String,
+    model_rank: Option<i32>,
+    top_model: Option<String>,
+    top_probability: Option<f64>,
+    error: Option<String>,
+    created_at_ms: i64,
+}
+
+async fn load_fingerprints(state: &AppState) -> Result<HashMap<Uuid, Fingerprint>, ApiError> {
+    let rows: Vec<FingerprintRow> = sqlx::query_as(
+        "SELECT listing_id, status, model_rank, top_model, top_probability, error,
+                (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
+         FROM (SELECT f.*, row_number() OVER (PARTITION BY f.listing_id, f.status
+                                              ORDER BY f.created_at DESC, f.id DESC) AS position
+               FROM listing_fingerprints f
+               JOIN listings l ON l.id = f.listing_id AND l.upstream_model = f.upstream_model
+               WHERE l.status = 'active') recent
+         WHERE position <= $1
+         ORDER BY listing_id, created_at DESC, id DESC",
+    )
+    .bind(FINGERPRINT_ROUNDS)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("load market fingerprints"))?;
+    Ok(rows
+        .chunk_by(|a, b| a.listing_id == b.listing_id)
+        .filter_map(|rows| Some((rows.first()?.listing_id, summarize_fingerprint(rows)?)))
+        .collect())
+}
+
+fn summarize_fingerprint(rows: &[FingerprintRow]) -> Option<Fingerprint> {
+    let scored: Vec<(&FingerprintRow, i32)> = rows
+        .iter()
+        .filter(|row| row.status == "scored")
+        .filter_map(|row| Some((row, row.model_rank?)))
+        .collect();
+    let Some(&(latest, latest_rank)) = scored.first() else {
+        let latest = rows.first()?;
+        return Some(Fingerprint {
+            verdict: if latest.status == "unsupported" {
+                FingerprintVerdict::Unsupported
+            } else {
+                FingerprintVerdict::Failed
+            },
+            rounds: 0,
+            first_count: 0,
+            latest_rank: None,
+            top_model: None,
+            top_probability: None,
+            error: latest.error.clone(),
+            checked_at_ms: latest.created_at_ms,
+        });
+    };
+    let first_count = scored.iter().filter(|(_, rank)| *rank == 1).count();
+    let swapped = scored.len() as i64 >= FINGERPRINT_ROUNDS
+        && scored.iter().all(|(row, rank)| {
+            *rank != 1
+                && row.top_model == latest.top_model
+                && row
+                    .top_probability
+                    .is_some_and(|p| p >= FINGERPRINT_CONFIDENT)
+        });
+    let verdict = if swapped {
+        FingerprintVerdict::Mismatch
+    } else if latest_rank == 1 && first_count * 2 > scored.len() {
+        FingerprintVerdict::Match
+    } else if matches!(latest_rank, 2 | 3) {
+        FingerprintVerdict::Near
+    } else {
+        FingerprintVerdict::Doubtful
+    };
+    Some(Fingerprint {
+        verdict,
+        rounds: scored.len(),
+        first_count,
+        latest_rank: Some(latest_rank),
+        top_model: latest.top_model.clone(),
+        top_probability: latest.top_probability,
+        error: None,
+        checked_at_ms: latest.created_at_ms,
+    })
 }
 
 async fn load_time_prices(
@@ -1195,6 +1311,66 @@ mod tests {
         assert_eq!(health_of(Some(85.0)), MerchantHealth::Fluctuating);
         assert_eq!(health_of(Some(89.9)), MerchantHealth::Fluctuating);
         assert_eq!(health_of(Some(90.0)), MerchantHealth::Healthy);
+    }
+
+    #[test]
+    fn fingerprint_verdicts() {
+        let row = |rank: i32, top: &str, probability: f64| FingerprintRow {
+            listing_id: Uuid::nil(),
+            status: "scored".into(),
+            model_rank: Some(rank),
+            top_model: Some(top.into()),
+            top_probability: Some(probability),
+            error: None,
+            created_at_ms: 1,
+        };
+        let verdict = |rows: &[FingerprintRow]| summarize_fingerprint(rows).unwrap().verdict;
+        let own = row(1, "own", 0.9);
+        let other = row(2, "other", 0.8);
+        let far = row(9, "other", 0.6);
+        let all = |r: &FingerprintRow| [r.clone(), r.clone(), r.clone()];
+        assert_eq!(verdict(&all(&own)), FingerprintVerdict::Match);
+        assert_eq!(
+            verdict(std::slice::from_ref(&own)),
+            FingerprintVerdict::Match
+        );
+        assert_eq!(
+            verdict(&[own.clone(), other.clone(), own.clone()]),
+            FingerprintVerdict::Match
+        );
+        assert_eq!(
+            verdict(&[other.clone(), own.clone(), own.clone()]),
+            FingerprintVerdict::Near
+        );
+        assert_eq!(
+            verdict(&[own.clone(), other.clone(), other.clone()]),
+            FingerprintVerdict::Doubtful
+        );
+        assert_eq!(verdict(&all(&far)), FingerprintVerdict::Doubtful);
+        assert_eq!(verdict(&all(&other)), FingerprintVerdict::Mismatch);
+        assert_eq!(
+            verdict(&[other.clone(), other.clone()]),
+            FingerprintVerdict::Near
+        );
+        assert_eq!(
+            verdict(&[other.clone(), row(2, "third", 0.9), other.clone()]),
+            FingerprintVerdict::Near
+        );
+        let blank = |status: &str| FingerprintRow {
+            status: status.into(),
+            model_rank: None,
+            ..own.clone()
+        };
+        assert_eq!(verdict(&[blank("failed")]), FingerprintVerdict::Failed);
+        assert_eq!(
+            verdict(&[blank("unsupported")]),
+            FingerprintVerdict::Unsupported
+        );
+        assert_eq!(
+            verdict(&[blank("failed"), own.clone()]),
+            FingerprintVerdict::Match
+        );
+        assert!(summarize_fingerprint(&[]).is_none());
     }
 
     #[test]

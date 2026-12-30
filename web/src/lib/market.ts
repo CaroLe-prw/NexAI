@@ -53,6 +53,25 @@ export type MarketTimePrice = {
   in_effect: boolean
 }
 
+export type FingerprintVerdict =
+  | "match"
+  | "near"
+  | "doubtful"
+  | "mismatch"
+  | "failed"
+  | "unsupported"
+
+export type MarketFingerprint = {
+  verdict: FingerprintVerdict
+  rounds: number
+  first_count: number
+  latest_rank: number | null
+  top_model: string | null
+  top_probability: number | null
+  error: string | null
+  checked_at_ms: number
+}
+
 export type MarketListing = {
   id: string
   base_model_id: string
@@ -72,6 +91,7 @@ export type MarketListing = {
   injected_probe: number | null
   injected_user: number | null
   injected_user_samples: number
+  fingerprint: MarketFingerprint | null
   long_context_threshold?: number | null
   long_context_input_bps?: number | null
   long_context_output_bps?: number | null
@@ -257,6 +277,7 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
         injected_probe: l.injected_probe ?? null,
         injected_user: l.injected_user ?? null,
         injected_user_samples: l.injected_user_samples ?? 0,
+        fingerprint: l.fingerprint ?? null,
       })),
       latest_pelican: merchant.latest_pelican ?? null,
     })),

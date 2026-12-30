@@ -38,6 +38,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
+import { FingerprintSection } from "./fingerprint-status"
 import { LongContextBadge } from "./long-context-badge"
 import { TimePriceBadge } from "./time-price-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
@@ -318,6 +319,8 @@ resp = client.chat.completions.create(
             })}
           </div>
         </section>
+
+        <FingerprintSection listings={sortedListings} formatTime={formatProbeTime} />
 
         <QualitySection channelId={merchant.id} />
 

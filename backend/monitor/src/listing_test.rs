@@ -170,15 +170,18 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
         );
         return outcome;
     }
-    match fingerprint::check(
+    let result = fingerprint::check(
         &state.fingerprinter,
         prober,
         &row.base_model_id,
         &row.upstream_model,
         state.config.fingerprint_timeout,
     )
-    .await
-    {
+    .await;
+    if let Err(error) = fingerprint::save(&state.db, row.id, &row.upstream_model, &result).await {
+        tracing::warn!(listing_id = %row.id, %error, "failed to save fingerprint");
+    }
+    match result.and_then(|report| report.ensure_match(&row.base_model_id)) {
         Ok(()) => outcome,
         Err(detail) => Outcome::failed(&detail),
     }

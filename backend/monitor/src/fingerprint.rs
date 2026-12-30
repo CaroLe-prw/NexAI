@@ -1,5 +1,8 @@
+pub mod worker;
+
 use std::{collections::HashSet, fs, path::Path, sync::Arc, time::Duration};
 
+use common::PgPool;
 use lmfpd::{Analysis, Challenge, Decision, Detector, LoadOptions, Output, generate_challenges};
 use serde::Deserialize;
 use tokio::task::JoinSet;
@@ -31,6 +34,32 @@ struct BankModel {
     id: String,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    rank: i32,
+    top_model: String,
+    top_probability: f64,
+}
+
+impl Report {
+    pub fn ensure_match(&self, base_model_id: &str) -> Result<(), String> {
+        if self.rank == 1 {
+            return Ok(());
+        }
+        let name = &self.top_model;
+        let percent = self.top_probability * 100.0;
+        if self.top_probability >= CONFIDENT {
+            Err(format!(
+                "模型指纹不符：所选标准模型为 {base_model_id}，实际检测为 {name}（置信度 {percent:.0}%）"
+            ))
+        } else {
+            Err(format!(
+                "无法确认模型指纹：所选标准模型为 {base_model_id}，检测结果最接近 {name}（置信度仅 {percent:.0}%），可重新检测"
+            ))
+        }
+    }
+}
+
 pub struct Fingerprinter {
     detector: Detector,
     known: HashSet<String>,
@@ -58,12 +87,12 @@ impl Fingerprinter {
         self.known.contains(&canonical(base_model_id))
     }
 
-    fn judge(&self, base_model_id: &str, outputs: &[Output]) -> Result<(), String> {
+    fn judge(&self, base_model_id: &str, outputs: &[Output]) -> Result<Report, String> {
         let analysis = self.detector.analyze(outputs, false).map_err(|error| {
             tracing::error!(%error, "fingerprint scoring failed");
             "模型指纹计算失败，请稍后重新检测".to_owned()
         })?;
-        verdict(base_model_id, &analysis)
+        report(base_model_id, &analysis)
     }
 }
 
@@ -84,7 +113,7 @@ pub async fn check(
     base_model_id: &str,
     upstream_model: &str,
     timeout: Duration,
-) -> Result<(), String> {
+) -> Result<Report, String> {
     let challenges = generate_challenges(CHALLENGE_COUNT).map_err(|error| {
         tracing::error!(%error, "failed to generate fingerprint challenges");
         "模型指纹出题失败，请稍后重新检测".to_owned()
@@ -169,7 +198,7 @@ fn is_transient(result: &ProbeResult) -> bool {
     }
 }
 
-fn verdict(base_model_id: &str, analysis: &Analysis) -> Result<(), String> {
+fn report(base_model_id: &str, analysis: &Analysis) -> Result<Report, String> {
     match analysis.decision {
         Decision::Scored => {}
         Decision::NotModel => {
@@ -185,21 +214,67 @@ fn verdict(base_model_id: &str, analysis: &Analysis) -> Result<(), String> {
             ));
         }
     }
-    if canonical(&analysis.prediction) == canonical(base_model_id) {
-        return Ok(());
+    let mut ranking: Vec<(String, f64)> = Vec::new();
+    for result in &analysis.results {
+        let id = canonical(&result.model);
+        let probability = result.probability.unwrap_or_default();
+        match ranking.iter_mut().find(|(known, _)| *known == id) {
+            Some((_, total)) => *total += probability,
+            None => ranking.push((id, probability)),
+        }
     }
-    let name = &analysis.prediction_name;
-    let probability = analysis.probability.unwrap_or_default();
-    let percent = probability * 100.0;
-    if probability >= CONFIDENT {
-        Err(format!(
-            "模型指纹不符：所选标准模型为 {base_model_id}，实际检测为 {name}（置信度 {percent:.0}%）"
-        ))
-    } else {
-        Err(format!(
-            "无法确认模型指纹：所选标准模型为 {base_model_id}，检测结果最接近 {name}（置信度仅 {percent:.0}%），可重新检测"
-        ))
-    }
+    let claimed = canonical(base_model_id);
+    let position = ranking
+        .iter()
+        .position(|(id, _)| *id == claimed)
+        .unwrap_or(ranking.len());
+    Ok(Report {
+        rank: i32::try_from(position + 1).unwrap_or(i32::MAX),
+        top_model: analysis.prediction_name.clone(),
+        top_probability: ranking.first().map_or(0.0, |(_, p)| p.min(1.0)),
+    })
+}
+
+pub async fn save(
+    db: &PgPool,
+    listing_id: Uuid,
+    upstream_model: &str,
+    result: &Result<Report, String>,
+) -> Result<(), sqlx::Error> {
+    let report = result.as_ref().ok();
+    sqlx::query(
+        "INSERT INTO listing_fingerprints
+            (listing_id, upstream_model, status, model_rank, top_model, top_probability, error)
+         SELECT id, $2, $3, $4, $5, $6, $7 FROM listings WHERE id = $1
+         FOR KEY SHARE",
+    )
+    .bind(listing_id)
+    .bind(upstream_model)
+    .bind(if report.is_some() { "scored" } else { "failed" })
+    .bind(report.map(|r| r.rank))
+    .bind(report.map(|r| r.top_model.as_str()))
+    .bind(report.map(|r| r.top_probability))
+    .bind(result.as_ref().err())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+async fn save_unsupported(
+    db: &PgPool,
+    listing_id: Uuid,
+    upstream_model: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO listing_fingerprints (listing_id, upstream_model, status)
+         SELECT id, $2, 'unsupported' FROM listings WHERE id = $1
+         FOR KEY SHARE",
+    )
+    .bind(listing_id)
+    .bind(upstream_model)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 fn canonical(id: &str) -> String {
@@ -311,20 +386,27 @@ mod tests {
     #[test]
     fn genuine_replies_pass() {
         for model in ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra"] {
-            assert_eq!(FINGERPRINTER.judge(model, &replies(model)), Ok(()));
+            let report = FINGERPRINTER.judge(model, &replies(model)).unwrap();
+            assert_eq!(report.rank, 1);
+            assert!((0.5..=1.0).contains(&report.top_probability));
+            assert_eq!(report.ensure_match(model), Ok(()));
         }
     }
 
     #[test]
     fn swapped_model_is_rejected_with_reason() {
-        let error = FINGERPRINTER
+        let report = FINGERPRINTER
             .judge("gpt-6.2-astra", &replies("gpt-6-astra"))
-            .unwrap_err();
+            .unwrap();
+        assert!(report.rank > 1);
+        let error = report.ensure_match("gpt-6.2-astra").unwrap_err();
         assert!(error.starts_with("模型指纹不符"), "{error}");
         assert!(error.contains("gpt-6-astra"), "{error}");
         assert!(
             FINGERPRINTER
                 .judge("gpt-6-astra", &replies("gpt-6.2-astra"))
+                .unwrap()
+                .ensure_match("gpt-6-astra")
                 .is_err()
         );
     }
