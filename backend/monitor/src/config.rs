@@ -14,6 +14,7 @@ pub struct MonitorConfig {
     pub test_poll: Duration,
     pub test_timeout: Duration,
     pub test_concurrency: usize,
+    pub fingerprint_timeout: Duration,
     pub quality_interval: Duration,
     pub quality_timeout: Duration,
     pub quality_concurrency: usize,
@@ -31,6 +32,7 @@ impl MonitorConfig {
         let test_poll_secs: u64 = optional("MONITOR_TEST_POLL_SECS", 3)?;
         let test_timeout_secs: u64 = optional("MONITOR_TEST_TIMEOUT_SECS", 30)?;
         let test_concurrency: usize = optional("MONITOR_TEST_CONCURRENCY", 8)?;
+        let fingerprint_timeout_secs: u64 = optional("MONITOR_FINGERPRINT_TIMEOUT_SECS", 90)?;
         let quality_interval_secs: u64 = optional("MONITOR_QUALITY_INTERVAL_SECS", 60)?;
         let quality_timeout_secs: u64 = optional("MONITOR_QUALITY_TIMEOUT_SECS", 600)?;
         let quality_concurrency: usize = optional("MONITOR_QUALITY_CONCURRENCY", 4)?;
@@ -71,6 +73,11 @@ impl MonitorConfig {
                 "MONITOR_TEST_TIMEOUT_SECS 必须在 1 ~ 120 之间".into(),
             ));
         }
+        if !(30..=600).contains(&fingerprint_timeout_secs) {
+            return Err(InfraError::Config(
+                "MONITOR_FINGERPRINT_TIMEOUT_SECS 必须在 30 ~ 600 之间".into(),
+            ));
+        }
         if test_concurrency == 0 {
             return Err(InfraError::Config(
                 "MONITOR_TEST_CONCURRENCY 必须大于 0".into(),
@@ -108,6 +115,7 @@ impl MonitorConfig {
             test_poll: Duration::from_secs(test_poll_secs),
             test_timeout: Duration::from_secs(test_timeout_secs),
             test_concurrency,
+            fingerprint_timeout: Duration::from_secs(fingerprint_timeout_secs),
             quality_interval: Duration::from_secs(quality_interval_secs),
             quality_timeout: Duration::from_secs(quality_timeout_secs),
             quality_concurrency,

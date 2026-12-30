@@ -1,4 +1,5 @@
 mod config;
+mod fingerprint;
 mod listing_test;
 mod metrics;
 mod probe;
@@ -17,7 +18,7 @@ use common::{
 use tokio::time::MissedTickBehavior;
 use tracing_subscriber::EnvFilter;
 
-use crate::{config::MonitorConfig, state::MonitorState};
+use crate::{config::MonitorConfig, fingerprint::Fingerprinter, state::MonitorState};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -37,6 +38,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let redis = cache::connect(&RedisConfig::from_env()?).await?;
     let cipher = SecretCipher::from_env()?;
     let config = MonitorConfig::from_env()?;
+    let fingerprinter = Arc::new(Fingerprinter::load().map_err(|error| error.to_string())?);
+    tracing::info!(
+        built_at = fingerprinter.built_at(),
+        "model fingerprints loaded"
+    );
 
     tracing::info!(
         interval_secs = config.interval.as_secs(),
@@ -53,6 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         redis,
         cipher,
         config,
+        fingerprinter,
     });
 
     let test_worker = tokio::spawn(listing_test::run(state.clone()));

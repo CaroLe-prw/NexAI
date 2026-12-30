@@ -6,6 +6,7 @@ use tokio::{sync::Semaphore, task::JoinSet};
 use uuid::Uuid;
 
 use crate::{
+    fingerprint,
     probe::{ChannelProber, ChatSpec, ProbeResult},
     state::MonitorState,
 };
@@ -18,6 +19,7 @@ const MAX_ERROR_CHARS: usize = 300;
 struct ClaimedRow {
     id: Uuid,
     channel_id: Uuid,
+    base_model_id: String,
     upstream_model: String,
     claim_us: i64,
     protocol: String,
@@ -71,7 +73,10 @@ pub async fn run(state: Arc<MonitorState>) {
 }
 
 async fn run_once(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
-    let claim_expire_secs = state.config.test_timeout.as_secs() + CLAIM_EXPIRE_GRACE_SECS;
+    let listing_secs =
+        state.config.test_timeout.as_secs() + state.config.fingerprint_timeout.as_secs();
+    let rounds = (CLAIM_BATCH as u64).div_ceil(state.config.test_concurrency as u64);
+    let claim_expire_secs = listing_secs * rounds + CLAIM_EXPIRE_GRACE_SECS;
     let rows: Vec<ClaimedRow> = sqlx::query_as(
         "WITH picked AS (
              SELECT id FROM listings
@@ -86,7 +91,7 @@ async fn run_once(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
          SET test_claimed_at = now()
          FROM picked, channels c
          WHERE l.id = picked.id AND c.id = l.channel_id
-         RETURNING l.id, l.channel_id, l.upstream_model,
+         RETURNING l.id, l.channel_id, l.base_model_id, l.upstream_model,
                    (EXTRACT(EPOCH FROM l.test_claimed_at) * 1000000)::bigint AS claim_us,
                    c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce",
     )
@@ -147,13 +152,36 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
         }
     };
     let prober = match ChannelProber::connect(protocol, &row.base_url, api_key).await {
-        Ok(prober) => prober,
+        Ok(prober) => Arc::new(prober),
         Err(failure) => return Outcome::from_probe(&failure),
     };
     let result = prober
         .probe(&row.upstream_model, ChatSpec::listing_test(&state.config))
         .await;
-    Outcome::from_probe(&result)
+    let outcome = Outcome::from_probe(&result);
+    if !outcome.passed {
+        return outcome;
+    }
+    if !state.fingerprinter.supports(&row.base_model_id) {
+        tracing::info!(
+            listing_id = %row.id,
+            model = %row.base_model_id,
+            "model has no reference fingerprint, skip fingerprint check"
+        );
+        return outcome;
+    }
+    match fingerprint::check(
+        &state.fingerprinter,
+        prober,
+        &row.base_model_id,
+        &row.upstream_model,
+        state.config.fingerprint_timeout,
+    )
+    .await
+    {
+        Ok(()) => outcome,
+        Err(detail) => Outcome::failed(&detail),
+    }
 }
 
 async fn save_outcome(
