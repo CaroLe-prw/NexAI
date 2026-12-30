@@ -300,12 +300,9 @@ export function currentTimePrice(listing: MarketListing): MarketTimePrice | null
   return listing.time_prices.find((rule) => rule.in_effect) ?? null
 }
 
-export const ALL_VENDORS = "all"
-
 export type VendorCategory = {
   key: string
-  vendor: string | null
-  label: string
+  vendor: string
   available: number
   total: number
 }
@@ -315,7 +312,6 @@ function vendorKey(vendor: string): string {
 }
 
 export function vendorCategories(merchants: MarketMerchant[]): VendorCategory[] {
-  const isAvailable = (listings: MarketListing[]) => listings.some((l) => l.available === true)
   const categories = new Map<string, VendorCategory>()
   for (const merchant of merchants) {
     const groups = new Map<string, MarketListing[]>()
@@ -325,28 +321,18 @@ export function vendorCategories(merchants: MarketMerchant[]): VendorCategory[] 
     }
     for (const [key, listings] of groups) {
       const vendor = listings[0].vendor.trim()
-      const category = categories.get(key) ?? { key, vendor, label: vendor, available: 0, total: 0 }
+      const category = categories.get(key) ?? { key, vendor, available: 0, total: 0 }
       category.total += 1
-      if (isAvailable(listings)) category.available += 1
+      if (listings.some((l) => l.available === true)) category.available += 1
       categories.set(key, category)
     }
   }
-  return [
-    {
-      key: ALL_VENDORS,
-      vendor: null,
-      label: "全部",
-      available: merchants.filter((m) => isAvailable(m.listings)).length,
-      total: merchants.length,
-    },
-    ...[...categories.values()].sort(
-      (a, b) => b.total - a.total || a.label.localeCompare(b.label),
-    ),
-  ]
+  return [...categories.values()].sort(
+    (a, b) => b.total - a.total || a.vendor.localeCompare(b.vendor),
+  )
 }
 
 export function merchantsOfVendor(merchants: MarketMerchant[], key: string): MarketMerchant[] {
-  if (key === ALL_VENDORS) return merchants
   return merchants.flatMap((merchant) => {
     const listings = merchant.listings.filter((l) => vendorKey(l.vendor) === key)
     return listings.length > 0

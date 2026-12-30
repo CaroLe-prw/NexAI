@@ -29,7 +29,6 @@ import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
 import {
-  ALL_VENDORS,
   merchantCode,
   merchantsOfVendor,
   vendorCategories,
@@ -211,7 +210,7 @@ export function MarketPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
   const [timeWindow, setTimeWindow] = useState<MarketWindow>("2h")
   const [sortMode, setSortMode] = useState<SortMode>("recommended")
-  const [vendorFilter, setVendorFilter] = useState(ALL_VENDORS)
+  const [vendorFilter, setVendorFilter] = useState("")
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
   const [activeMerchant, setActiveMerchant] = useState<MarketMerchant | null>(null)
@@ -239,7 +238,7 @@ export function MarketPage() {
 
   const allMerchants = useMemo(() => market?.merchants ?? [], [market])
   const categories = useMemo(() => vendorCategories(allMerchants), [allMerchants])
-  const activeVendor = categories.some((c) => c.key === vendorFilter) ? vendorFilter : ALL_VENDORS
+  const activeVendor = (categories.find((c) => c.key === vendorFilter) ?? categories[0])?.key ?? ""
   const merchants = useMemo(
     () => merchantsOfVendor(allMerchants, activeVendor),
     [allMerchants, activeVendor],
@@ -359,7 +358,6 @@ export function MarketPage() {
   }
 
   function resetAllFilters() {
-    setVendorFilter(ALL_VENDORS)
     setModelFilter("all")
     setSearch("")
   }
@@ -673,7 +671,7 @@ export function MarketPage() {
             <SearchIcon className="mx-auto size-7 text-muted-foreground/60" />
             <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的认证商户</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              尝试清空搜索词，或切换厂商分类与筛选模型。
+              当前只在所选厂商内查找，可尝试清空搜索词，或切换厂商分类与筛选模型。
             </p>
             <Button className="mt-4" variant="outline" onClick={resetAllFilters}>
               清空全部筛选

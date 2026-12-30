@@ -1,4 +1,4 @@
-import { CheckCircle2Icon, LayersIcon } from "lucide-react"
+import { CheckCircle2Icon } from "lucide-react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import type { VendorCategory } from "@/lib/market"
@@ -30,7 +30,7 @@ export function VendorTabs({
           >
             <span className="min-w-0 space-y-1.5">
               <span className="block truncate text-sm font-semibold text-foreground">
-                {category.label}
+                {category.vendor}
               </span>
               <span className="flex items-center gap-1 text-[12px] whitespace-nowrap text-muted-foreground">
                 <CheckCircle2Icon
@@ -43,11 +43,7 @@ export function VendorTabs({
               </span>
             </span>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full border bg-background">
-              {category.vendor === null ? (
-                <LayersIcon className="size-5 text-muted-foreground" />
-              ) : (
-                <ProviderIcon provider={category.vendor} className="size-6" />
-              )}
+              <ProviderIcon provider={category.vendor} className="size-6" />
             </span>
           </button>
         )
