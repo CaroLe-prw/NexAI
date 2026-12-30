@@ -24,7 +24,7 @@ use crate::{
     catalog,
     error::{GatewayError, set_request_id},
     hold::{self, HoldRequest},
-    ip,
+    injection, ip,
     routing::{Candidate, Route, Selection, select},
     session,
     settle::{self, UsageRecord, now_ms},
@@ -536,6 +536,11 @@ pub async fn record(
             }
         }
     };
+    let injected_tokens = outcome
+        .status
+        .is_success()
+        .then(|| injection::estimate(call.protocol, &call.body, &usage))
+        .flatten();
     let record = UsageRecord {
         request_id: call.request_id.clone(),
         user_id: call.key.user_id,
@@ -557,6 +562,7 @@ pub async fn record(
         }),
         ttft_ms: outcome.ttft_ms,
         latency_ms: Some(outcome.latency_ms),
+        injected_tokens,
         client_ip: call.client_ip.to_string(),
         received_at_ms: call.received_at_ms,
         queued_at_ms: 0,

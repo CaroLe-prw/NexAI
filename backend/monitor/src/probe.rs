@@ -19,6 +19,7 @@ const GEMINI_INVALID_KEY: &str = "API_KEY_INVALID";
 const LISTING_TEST_PROMPT: &str = "hi";
 const LISTING_TEST_MAX_TOKENS: u32 = 16;
 const LIVENESS_REASONING_EFFORT: &str = "low";
+const PROBE_FIXED_TOKENS: i32 = 30;
 const MAX_PARAM_RETRIES: u32 = 3;
 const PROBE_PROMPT: &str =
     "Count from 1 to 40, separated by single spaces. Output only the numbers.";
@@ -57,6 +58,7 @@ pub struct ProbeResult {
     pub error_message: Option<String>,
     pub ttft_ms: Option<i32>,
     pub latency_ms: Option<i32>,
+    pub prompt_tokens: Option<i32>,
     pub completion_tokens: Option<i32>,
     pub tokens_estimated: bool,
     pub output: Option<String>,
@@ -80,11 +82,17 @@ impl ProbeResult {
             error_message: Some(message),
             ttft_ms: None,
             latency_ms: None,
+            prompt_tokens: None,
             completion_tokens: None,
             tokens_estimated: false,
             output: None,
             truncated: false,
         }
+    }
+
+    pub fn injected_tokens(&self) -> Option<i32> {
+        self.prompt_tokens
+            .map(|tokens| tokens.saturating_sub(PROBE_FIXED_TOKENS).max(0))
     }
 
     fn with_latency(mut self, started: Instant) -> Self {
@@ -325,6 +333,7 @@ impl ChannelProber {
             error_message: None,
             ttft_ms,
             latency_ms: Some(latency_ms),
+            prompt_tokens: tracker.usage_input_tokens,
             completion_tokens,
             tokens_estimated,
             output: (capture_limit > 0).then_some(tracker.text),

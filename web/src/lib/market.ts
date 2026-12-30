@@ -42,6 +42,17 @@ export type MarketTag = {
   category: TagCategory
 }
 
+export type MarketTimePrice = {
+  name: string
+  timezone: string
+  weekdays: number[]
+  start_times: string[]
+  end_times: string[]
+  input_multiplier_bps: number
+  output_multiplier_bps: number
+  in_effect: boolean
+}
+
 export type MarketListing = {
   id: string
   base_model_id: string
@@ -57,7 +68,10 @@ export type MarketListing = {
   protocol: ChannelProtocol
   multiplier_bps: number
   rpm_limit: number | null
-  has_time_discount: boolean
+  time_prices: MarketTimePrice[]
+  injected_probe: number | null
+  injected_user: number | null
+  injected_user_samples: number
   long_context_threshold?: number | null
   long_context_input_bps?: number | null
   long_context_output_bps?: number | null
@@ -236,7 +250,14 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
         reasons: probe.reasons ?? [],
       })),
       quality: merchant.quality ?? [],
-      listings: (merchant.listings ?? []).map((l) => ({ ...l, available: l.available ?? null })),
+      listings: (merchant.listings ?? []).map((l) => ({
+        ...l,
+        available: l.available ?? null,
+        time_prices: l.time_prices ?? [],
+        injected_probe: l.injected_probe ?? null,
+        injected_user: l.injected_user ?? null,
+        injected_user_samples: l.injected_user_samples ?? 0,
+      })),
       latest_pelican: merchant.latest_pelican ?? null,
     })),
   }
@@ -259,8 +280,24 @@ export function svgDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
 
-export function effectivePriceMicros(baseMicros: number, multiplierBps: number): number {
-  return Math.round((baseMicros * multiplierBps) / 10_000)
+export function effectivePriceMicros(
+  baseMicros: number,
+  multiplierBps: number,
+  timeBps = 10_000,
+): number {
+  return Math.round((baseMicros * multiplierBps * timeBps) / 100_000_000)
+}
+
+export const MIN_INJECTED_TOKENS = 50
+
+export function listingInjection(listing: MarketListing): number | null {
+  const { injected_probe: probe, injected_user: user } = listing
+  if (probe === null) return user
+  return user === null ? probe : Math.max(probe, user)
+}
+
+export function currentTimePrice(listing: MarketListing): MarketTimePrice | null {
+  return listing.time_prices.find((rule) => rule.in_effect) ?? null
 }
 
 export function merchantMultiplierRange(merchant: MarketMerchant): {

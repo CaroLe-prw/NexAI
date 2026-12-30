@@ -286,8 +286,9 @@ async fn save_probes(
         sqlx::query(
             "INSERT INTO listing_probes
                 (listing_id, channel_id, base_model_id, upstream_model, ok, error_kind, status_code,
-                 error_message, ttft_ms, latency_ms, completion_tokens, tokens_estimated)
-             SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12
+                 error_message, ttft_ms, latency_ms, completion_tokens, tokens_estimated,
+                 injected_tokens)
+             SELECT l.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13
              FROM listings l WHERE l.id = $1
              FOR KEY SHARE",
         )
@@ -303,6 +304,7 @@ async fn save_probes(
         .bind(result.latency_ms)
         .bind(result.completion_tokens)
         .bind(result.tokens_estimated)
+        .bind(result.injected_tokens())
         .execute(&mut *tx)
         .await?;
     }
@@ -409,6 +411,7 @@ mod tests {
             error_message: None,
             ttft_ms: Some(300),
             latency_ms: Some(900),
+            prompt_tokens: None,
             completion_tokens: Some(40),
             tokens_estimated: false,
             output: None,

@@ -5,6 +5,7 @@ use serde_json::Value;
 pub struct StreamTracker {
     protocol: Protocol,
     pub output_chunks: i32,
+    pub usage_input_tokens: Option<i32>,
     pub usage_output_tokens: Option<i32>,
     pub finished: bool,
     pub truncated: bool,
@@ -18,6 +19,7 @@ impl StreamTracker {
         Self {
             protocol,
             output_chunks: 0,
+            usage_input_tokens: None,
             usage_output_tokens: None,
             finished: false,
             truncated: false,
@@ -43,6 +45,14 @@ impl StreamTracker {
                 end -= 1;
             }
             self.text.push_str(&piece[..end]);
+        }
+    }
+
+    fn record_input(&mut self, tokens: i64) {
+        if let Ok(tokens) = i32::try_from(tokens)
+            && tokens > 0
+        {
+            self.usage_input_tokens = self.usage_input_tokens.max(Some(tokens));
         }
     }
 
@@ -77,6 +87,9 @@ impl StreamTracker {
         if let Some(tokens) = json.pointer("/usage/completion_tokens").and_then(as_i32) {
             self.usage_output_tokens = Some(tokens);
         }
+        if let Some(tokens) = json.pointer("/usage/prompt_tokens").and_then(Value::as_i64) {
+            self.record_input(tokens);
+        }
         let Some(choice) = json.pointer("/choices/0") else {
             return false;
         };
@@ -96,6 +109,21 @@ impl StreamTracker {
     }
 
     fn apply_anthropic(&mut self, json: &Value) -> bool {
+        for usage in ["/message/usage", "/usage"]
+            .iter()
+            .filter_map(|path| json.pointer(path))
+        {
+            self.record_input(
+                [
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                ]
+                .iter()
+                .filter_map(|key| usage.get(*key).and_then(Value::as_i64))
+                .sum(),
+            );
+        }
         match json.get("type").and_then(Value::as_str) {
             Some("content_block_delta") => {
                 let Some(delta) = json.get("delta") else {
@@ -143,6 +171,12 @@ impl StreamTracker {
             .and_then(as_i32)
         {
             self.usage_output_tokens = Some(tokens);
+        }
+        if let Some(tokens) = json
+            .pointer("/usageMetadata/promptTokenCount")
+            .and_then(Value::as_i64)
+        {
+            self.record_input(tokens);
         }
         let Some(candidate) = json.pointer("/candidates/0") else {
             return false;
@@ -219,13 +253,14 @@ mod tests {
                 "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
                 "data: {\"choices\":[{\"delta\":{\"content\":\"1 2\"}}]}\n\n",
                 "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
-                "data: {\"choices\":[],\"usage\":{\"completion_tokens\":42}}\n\n",
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":25,\"completion_tokens\":42}}\n\n",
                 "data: [DONE]\n\n",
             ],
         );
         assert_eq!(outputs, vec![false, true, false, false, false]);
         assert!(tracker.finished);
         assert_eq!(tracker.usage_output_tokens, Some(42));
+        assert_eq!(tracker.usage_input_tokens, Some(25));
         assert_eq!(tracker.output_chunks, 1);
         assert!(tracker.error.is_none());
     }
@@ -253,7 +288,7 @@ mod tests {
         let (tracker, outputs) = track(
             Protocol::Anthropic,
             &[
-                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",
+                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":900,\"output_tokens\":1}}}\n\n",
                 "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"1\"}}\n\n",
                 "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":30}}\n\n",
                 "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
@@ -262,6 +297,7 @@ mod tests {
         assert_eq!(outputs, vec![false, true, false, false]);
         assert!(tracker.finished);
         assert_eq!(tracker.usage_output_tokens, Some(30));
+        assert_eq!(tracker.usage_input_tokens, Some(910));
     }
 
     #[test]
@@ -282,12 +318,13 @@ mod tests {
             Protocol::Gemini,
             &[
                 "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"1 2\"}]}}],\"usageMetadata\":{\"candidatesTokenCount\":3}}\r\n\r\n",
-                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" 3\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"candidatesTokenCount\":25}}\r\n\r\n",
+                "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" 3\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":21,\"candidatesTokenCount\":25}}\r\n\r\n",
             ],
         );
         assert_eq!(outputs, vec![true, true]);
         assert!(tracker.finished);
         assert_eq!(tracker.usage_output_tokens, Some(25));
+        assert_eq!(tracker.usage_input_tokens, Some(21));
         assert_eq!(tracker.output_chunks, 2);
     }
 

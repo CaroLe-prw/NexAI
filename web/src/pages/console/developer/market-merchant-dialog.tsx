@@ -1,6 +1,5 @@
 import {
   CheckIcon,
-  ClockIcon,
   Loader2Icon,
   CopyIcon,
   GaugeIcon,
@@ -24,6 +23,7 @@ import {
 import { errorMessage } from "@/lib/api"
 import {
   merchantCode,
+  currentTimePrice,
   effectivePriceMicros,
   listQualityProbes,
   MODEL_SOURCE_LABEL,
@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { LongContextBadge } from "./long-context-badge"
+import { TimePriceBadge } from "./time-price-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
 
 const HEALTH_META: Record<
@@ -206,13 +207,16 @@ resp = client.chat.completions.create(
           <div className="space-y-2">
             {sortedListings.map((listing) => {
               const prefixed = slug ? `${slug}/${listing.base_model_id}` : listing.base_model_id
+              const timePrice = currentTimePrice(listing)
               const effectiveIn = effectivePriceMicros(
                 listing.input_price_micros,
                 listing.multiplier_bps,
+                timePrice?.input_multiplier_bps,
               )
               const effectiveOut = effectivePriceMicros(
                 listing.output_price_micros,
                 listing.multiplier_bps,
+                timePrice?.output_multiplier_bps,
               )
               const isSelected = selectedModelId === listing.base_model_id
 
@@ -255,12 +259,7 @@ resp = client.chat.completions.create(
                       <Badge variant="secondary" className="font-mono text-[11px]">
                         {PROTOCOL_META[listing.protocol].label}
                       </Badge>
-                      {listing.has_time_discount && (
-                        <Badge variant="warning" className="text-[11px]">
-                          <ClockIcon />
-                          含闲时优惠
-                        </Badge>
-                      )}
+                      <TimePriceBadge listing={listing} />
                       <LongContextBadge listings={[listing]} />
                     </div>
 

@@ -228,6 +228,7 @@ mod tests {
             error_message: None,
             ttft_ms: Some(100),
             latency_ms: Some(200),
+            prompt_tokens: None,
             completion_tokens: Some(2),
             tokens_estimated: false,
             output: None,

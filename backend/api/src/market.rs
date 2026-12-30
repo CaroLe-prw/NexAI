@@ -13,6 +13,7 @@ use crate::{
 
 const TIMELINE_SLOTS: usize = 24;
 const RECENT_PELICANS: i64 = 24;
+const MIN_INJECTION_USER_SAMPLES: i64 = 3;
 const CACHE_TTL_SECS: u64 = 30;
 const DEGRADED_BELOW_PCT: f64 = 85.0;
 const FLUCTUATING_BELOW_PCT: f64 = 90.0;
@@ -250,6 +251,18 @@ pub struct QualityProbeList {
     items: Vec<QualityProbeView>,
 }
 
+#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct MarketTimePrice {
+    name: String,
+    timezone: String,
+    weekdays: Vec<i16>,
+    start_times: Vec<String>,
+    end_times: Vec<String>,
+    input_multiplier_bps: i32,
+    output_multiplier_bps: i32,
+    in_effect: bool,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct MarketListing {
     id: Uuid,
@@ -266,7 +279,14 @@ pub struct MarketListing {
     protocol: String,
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
-    has_time_discount: bool,
+    #[serde(default)]
+    time_prices: Vec<MarketTimePrice>,
+    #[serde(default)]
+    injected_probe: Option<i32>,
+    #[serde(default)]
+    injected_user: Option<i32>,
+    #[serde(default)]
+    injected_user_samples: i64,
     #[serde(default)]
     long_context_threshold: Option<i32>,
     #[serde(default)]
@@ -300,7 +320,6 @@ struct ListingRow {
     protocol: String,
     multiplier_bps: i32,
     rpm_limit: Option<i32>,
-    has_time_discount: bool,
     long_context_threshold: Option<i32>,
     long_context_input_bps: Option<i32>,
     long_context_output_bps: Option<i32>,
@@ -433,8 +452,6 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                           FROM base_model_tags bt WHERE bt.base_model_id = b.id), '{}') AS tag_ids,
                 t.vendor AS tier_vendor, t.name AS tier_name, c.protocol, l.multiplier_bps,
                 COALESCE(l.rpm_limit, c.rpm_limit) AS rpm_limit,
-                EXISTS (SELECT 1 FROM base_model_time_prices tp
-                        WHERE tp.base_model_id = b.id AND tp.is_active) AS has_time_discount,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
                      THEN b.long_context_threshold END AS long_context_threshold,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
@@ -564,7 +581,9 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     let recent = load_recent_health(state).await?;
     let latest_pelicans = load_latest_pelicans(state).await?;
     let recent_pelicans = load_recent_pelicans(state).await?;
-    let merchants = assemble(
+    let time_prices = load_time_prices(state).await?;
+    let injections = load_injections(state, window_secs).await?;
+    let mut merchants = assemble(
         listings,
         &probes,
         &usage,
@@ -573,6 +592,16 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         &recent,
         (&latest_pelicans, &recent_pelicans),
     );
+    for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
+        if let Some(rules) = time_prices.get(&listing.base_model_id) {
+            listing.time_prices.clone_from(rules);
+        }
+        if let Some(injection) = injections.get(&listing.id) {
+            listing.injected_probe = injection.probe_median;
+            listing.injected_user = injection.user_median;
+            listing.injected_user_samples = injection.user_samples;
+        }
+    }
     let abnormal_channels: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM channels c
          JOIN merchants m ON m.id = c.merchant_id
@@ -678,7 +707,10 @@ fn assemble(
                     protocol: row.protocol,
                     multiplier_bps: row.multiplier_bps,
                     rpm_limit: row.rpm_limit,
-                    has_time_discount: row.has_time_discount,
+                    time_prices: Vec::new(),
+                    injected_probe: None,
+                    injected_user: None,
+                    injected_user_samples: 0,
                     long_context_threshold: row.long_context_threshold,
                     long_context_input_bps: row.long_context_input_bps,
                     long_context_output_bps: row.long_context_output_bps,
@@ -852,6 +884,90 @@ struct LatestPelicanRow {
     channel_id: Uuid,
     #[sqlx(flatten)]
     pelican: LatestPelican,
+}
+
+#[derive(sqlx::FromRow)]
+struct InjectionRow {
+    listing_id: Uuid,
+    probe_median: Option<i32>,
+    user_median: Option<i32>,
+    user_samples: i64,
+}
+
+async fn load_injections(
+    state: &AppState,
+    window_secs: f64,
+) -> Result<HashMap<Uuid, InjectionRow>, ApiError> {
+    let rows: Vec<InjectionRow> = sqlx::query_as(
+        "SELECT l.id AS listing_id, p.median AS probe_median,
+                CASE WHEN u.samples >= $2 THEN u.median END AS user_median,
+                COALESCE(u.samples, 0) AS user_samples
+         FROM listings l
+         LEFT JOIN (
+             SELECT listing_id, upstream_model,
+                    percentile_disc(0.5) WITHIN GROUP (ORDER BY injected_tokens) AS median
+             FROM listing_probes
+             WHERE created_at >= now() - make_interval(secs => $1)
+               AND ok AND injected_tokens IS NOT NULL
+             GROUP BY listing_id, upstream_model
+         ) p ON p.listing_id = l.id AND p.upstream_model = l.upstream_model
+         LEFT JOIN (
+             SELECT listing_id, count(*) AS samples,
+                    percentile_disc(0.5) WITHIN GROUP (ORDER BY injected_tokens) AS median
+             FROM usage_logs
+             WHERE created_at >= now() - make_interval(secs => $1)
+               AND injected_tokens IS NOT NULL
+             GROUP BY listing_id
+         ) u ON u.listing_id = l.id
+         WHERE l.status = 'active' AND (p.listing_id IS NOT NULL OR u.listing_id IS NOT NULL)",
+    )
+    .bind(window_secs)
+    .bind(MIN_INJECTION_USER_SAMPLES)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("aggregate market injections"))?;
+    Ok(rows.into_iter().map(|row| (row.listing_id, row)).collect())
+}
+
+async fn load_time_prices(
+    state: &AppState,
+) -> Result<HashMap<String, Vec<MarketTimePrice>>, ApiError> {
+    let rows: Vec<MarketTimePriceRow> = sqlx::query_as(
+        "SELECT t.base_model_id, t.name, t.timezone, t.weekdays,
+                ARRAY(SELECT to_char(s, 'HH24:MI') FROM unnest(t.start_times) WITH ORDINALITY u(s, n)
+                      ORDER BY n) AS start_times,
+                ARRAY(SELECT to_char(e, 'HH24:MI') FROM unnest(t.end_times) WITH ORDINALITY u(e, n)
+                      ORDER BY n) AS end_times,
+                t.input_multiplier_bps, t.output_multiplier_bps,
+                local.weekday = ANY(t.weekdays) AND EXISTS (
+                    SELECT 1 FROM unnest(t.start_times, t.end_times) AS w(start_at, end_at)
+                    WHERE CASE WHEN w.start_at < w.end_at
+                               THEN local.at >= w.start_at AND local.at < w.end_at
+                               ELSE local.at >= w.start_at OR local.at < w.end_at END
+                ) AS in_effect
+         FROM base_model_time_prices t
+         CROSS JOIN LATERAL (
+             SELECT moment::time AS at, EXTRACT(ISODOW FROM moment)::smallint AS weekday
+             FROM (SELECT now() AT TIME ZONE t.timezone AS moment) clock
+         ) local
+         WHERE t.is_active
+         ORDER BY t.base_model_id, t.start_time, t.id",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("load market time prices"))?;
+    let mut result: HashMap<String, Vec<MarketTimePrice>> = HashMap::new();
+    for row in rows {
+        result.entry(row.base_model_id).or_default().push(row.rule);
+    }
+    Ok(result)
+}
+
+#[derive(sqlx::FromRow)]
+struct MarketTimePriceRow {
+    base_model_id: String,
+    #[sqlx(flatten)]
+    rule: MarketTimePrice,
 }
 
 async fn load_recent_pelicans(

@@ -50,6 +50,7 @@ import { cn } from "@/lib/utils"
 
 import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
+import { InjectionRow } from "./injection-row"
 import { PelicanLightbox } from "./pelican-lightbox"
 
 type ViewMode = "grid" | "table"
@@ -815,6 +816,7 @@ function MerchantGridCard({
                 {candyGraded > 0 ? `${candy?.passed ?? 0}/${candyGraded}` : "—"}
               </span>
             </div>
+            <InjectionRow listings={pricedListings(merchant, modelFilter)} />
           </div>
         </div>
 

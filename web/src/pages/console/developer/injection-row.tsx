@@ -1,0 +1,47 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { listingInjection, MIN_INJECTED_TOKENS, type MarketListing } from "@/lib/market"
+import { cn } from "@/lib/utils"
+
+function amount(tokens: number | null) {
+  if (tokens === null) return "暂无数据"
+  return tokens < MIN_INJECTED_TOKENS ? "无" : `约 ${tokens.toLocaleString("en-US")}`
+}
+
+function toneClass(tokens: number | null) {
+  if (tokens === null) return "text-muted-foreground"
+  if (tokens < MIN_INJECTED_TOKENS) return "text-success"
+  if (tokens < 1_000) return "text-foreground"
+  return tokens <= 3_000 ? "text-warning" : "text-destructive"
+}
+
+export function InjectionRow({ listings }: { listings: MarketListing[] }) {
+  const values = listings.map(listingInjection).filter((value) => value !== null)
+  const highest = values.length > 0 ? Math.max(...values) : null
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-muted-foreground">注入</span>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span
+              tabIndex={0}
+              className={cn("cursor-default font-mono font-semibold", toneClass(highest))}
+            />
+          }
+        >
+          {highest === null ? "—" : amount(highest)}
+        </TooltipTrigger>
+        <TooltipContent className="max-w-sm space-y-1 text-xs">
+          <div>上游在每次请求中额外加入的提示词 tokens（估算，会计入用量）</div>
+          {listings.map((listing) => (
+            <div key={listing.id}>
+              <span className="font-mono">{listing.base_model_id}</span>：探测{" "}
+              {amount(listing.injected_probe)} · 用户请求 {amount(listing.injected_user)}
+              {listing.injected_user_samples > 0 && `（${listing.injected_user_samples} 次）`}
+            </div>
+          ))}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
