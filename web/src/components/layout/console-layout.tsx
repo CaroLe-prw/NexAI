@@ -155,7 +155,7 @@ export function ConsoleLayout() {
       badge: pendingWithdrawalCount || undefined,
       badgeTone: "warning",
     },
-    { to: "/console/admin/payment-config", label: "充提配置", icon: SlidersHorizontalIcon },
+    { to: "/console/admin/payment-config", label: "系统设置", icon: SlidersHorizontalIcon },
     { to: "/console/admin/logs", label: "全局调用日志", icon: FileSearchIcon },
   ]
 

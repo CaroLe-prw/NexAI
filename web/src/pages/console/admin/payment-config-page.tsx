@@ -373,6 +373,8 @@ export function AdminPaymentConfigPage() {
   const listLoading =
     tab === "payment" ? pmLoading : tab === "withdrawal" ? wmLoading : tab === "gateway" ? gwLoading : false
 
+  const isPaymentTab = tab === "payment" || tab === "withdrawal" || tab === "gateway"
+
   function reloadCurrentTab() {
     if (tab === "payment") reloadPayments()
     else if (tab === "withdrawal") reloadWithdrawals()
@@ -385,117 +387,55 @@ export function AdminPaymentConfigPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">充提渠道与费率配置</h1>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">系统设置</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            动态配置用户充值方式与商户提现方式，维护结算币种汇率、比例 + 固定双重手续费、单笔限额与动态收款表单字段
+            管理充值与提现、支付网关、第三方登录和邮件服务
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={listLoading} onClick={reloadCurrentTab}>
-            <RefreshCwIcon className={listLoading ? "animate-spin" : undefined} />
-            刷新
-          </Button>
-          {tab === "payment" ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingPm(null)
-                setPmDialogOpen(true)
-              }}
-            >
-              <PlusIcon />
-              新增充值方式
+        {isPaymentTab && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={listLoading} onClick={reloadCurrentTab}>
+              <RefreshCwIcon className={listLoading ? "animate-spin" : undefined} />
+              刷新
             </Button>
-          ) : tab === "withdrawal" ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingWm(null)
-                setWmDialogOpen(true)
-              }}
-            >
-              <PlusIcon />
-              新增提现方式
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingGw(null)
-                setGwDialogOpen(true)
-              }}
-            >
-              <PlusIcon />
-              新增支付网关
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* KPI 统计 */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>用户充值方式</span>
-            <CreditCardIcon className="size-4 text-primary" />
+            {tab === "payment" ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingPm(null)
+                  setPmDialogOpen(true)
+                }}
+              >
+                <PlusIcon />
+                新增充值方式
+              </Button>
+            ) : tab === "withdrawal" ? (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingWm(null)
+                  setWmDialogOpen(true)
+                }}
+              >
+                <PlusIcon />
+                新增提现方式
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingGw(null)
+                  setGwDialogOpen(true)
+                }}
+              >
+                <PlusIcon />
+                新增支付网关
+              </Button>
+            )}
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">{stats.activePm}</span>
-            <span className="text-xs text-muted-foreground">/ {stats.totalPm} 个已上线</span>
-          </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">
-            手续费由充值用户额外支付
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>商户提现方式</span>
-            <WalletIcon className="size-4 text-success" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">{stats.activeWm}</span>
-            <span className="text-xs text-muted-foreground">/ {stats.totalWm} 个已上线</span>
-          </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">
-            手续费从申请提现金额中扣除
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>支持结算币种</span>
-            <CoinsIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {stats.currencies.map((c) => (
-              <Badge key={c} variant="outline" className="font-mono text-xs">
-                {c}
-              </Badge>
-            ))}
-          </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">
-            汇率以 micros 整数精度存储
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>动态收款字段</span>
-            <ListChecksIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">
-              {stats.totalDynamicFields}
-            </span>
-            <span className="text-xs text-muted-foreground">个表单字段定义</span>
-          </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">
-            修改汇率仅对新订单生效，历史快照隔离
-          </div>
-        </div>
+        )}
       </div>
 
       {/* 子标签页 */}
@@ -596,6 +536,72 @@ export function AdminPaymentConfigPage() {
           </button>
         </div>
       </div>
+
+      {/* KPI 统计 */}
+      {isPaymentTab && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>用户充值方式</span>
+              <CreditCardIcon className="size-4 text-primary" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-bold text-foreground">{stats.activePm}</span>
+              <span className="text-xs text-muted-foreground">/ {stats.totalPm} 个已上线</span>
+            </div>
+            <div className="mt-2 text-[12px] text-muted-foreground">
+              手续费由充值用户额外支付
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>商户提现方式</span>
+              <WalletIcon className="size-4 text-success" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-bold text-foreground">{stats.activeWm}</span>
+              <span className="text-xs text-muted-foreground">/ {stats.totalWm} 个已上线</span>
+            </div>
+            <div className="mt-2 text-[12px] text-muted-foreground">
+              手续费从申请提现金额中扣除
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>支持结算币种</span>
+              <CoinsIcon className="size-4 text-primary" />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              {stats.currencies.map((c) => (
+                <Badge key={c} variant="outline" className="font-mono text-xs">
+                  {c}
+                </Badge>
+              ))}
+            </div>
+            <div className="mt-2 text-[12px] text-muted-foreground">
+              汇率以 micros 整数精度存储
+            </div>
+          </div>
+
+          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>动态收款字段</span>
+              <ListChecksIcon className="size-4 text-primary" />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-mono text-2xl font-bold text-foreground">
+                {stats.totalDynamicFields}
+              </span>
+              <span className="text-xs text-muted-foreground">个表单字段定义</span>
+            </div>
+            <div className="mt-2 text-[12px] text-muted-foreground">
+              修改汇率仅对新订单生效，历史快照隔离
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === "oauth" ? (
         <OAuthProvidersPanel />
