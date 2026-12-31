@@ -1076,14 +1076,14 @@ function MerchantTableView({
               <th className="px-3 py-3">倍率</th>
               <th className="px-3 py-3">状态与探测</th>
               <th className="px-3 py-3 text-right">探测成功率</th>
-              <th className="px-3 py-3 text-right">糖果题</th>
-              <th className="px-3 py-3">绘图</th>
               <th className="px-3 py-3 text-right">缓存命中</th>
               <th className="px-3 py-3 text-right">总耗时</th>
               <th className="px-3 py-3 text-right">平均首字</th>
               <th className="px-3 py-3 text-right">TPS</th>
               <th className="px-3 py-3">在售模型</th>
               <th className="px-3 py-3">分时趋势</th>
+              <th className="px-3 py-3 text-right">糖果题</th>
+              <th className="px-3 py-3">绘图</th>
               <th className="px-4 py-3 text-right">操作</th>
             </tr>
           </thead>
@@ -1150,14 +1150,6 @@ function MerchantTableView({
                     {formatPct(merchant.success_rate_pct, 2)}
                   </td>
 
-                  <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
-                    {candyScore(merchant)}
-                  </td>
-
-                  <td className="px-3 py-3.5">
-                    <PelicanCell merchant={merchant} />
-                  </td>
-
                   <td className="px-3 py-3.5 text-right font-mono font-semibold text-success">
                     {formatPct(merchant.cache_hit_pct)}
                   </td>
@@ -1197,6 +1189,14 @@ function MerchantTableView({
                         <AvailabilityText merchant={merchant} />
                       </div>
                     </div>
+                  </td>
+
+                  <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
+                    {candyScore(merchant)}
+                  </td>
+
+                  <td className="px-3 py-3.5">
+                    <PelicanCell merchant={merchant} />
                   </td>
 
                   <td className="px-4 py-3.5 text-right">
