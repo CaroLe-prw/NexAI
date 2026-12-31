@@ -37,7 +37,7 @@ const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
   },
   register: {
     title: "创建 GoLLM 账号",
-    sub: "用第三方账号一键注册，或使用邮箱注册",
+    sub: "使用邮箱注册，或用第三方账号一键注册",
     submit: "创建账号",
   },
   forgot: {
@@ -258,40 +258,6 @@ export function AuthDialog() {
           </div>
         )}
 
-        {!isForgot && oauthProviders.length > 0 && (
-          <>
-            <div
-              className={
-                oauthProviders.length > 2
-                  ? "grid grid-cols-3 gap-2.5"
-                  : oauthProviders.length > 1
-                    ? "grid grid-cols-2 gap-2.5"
-                    : "flex flex-col gap-2.5"
-              }
-            >
-              {oauthProviders.map((p) => (
-                <Button
-                  key={p.provider}
-                  type="button"
-                  variant="outline"
-                  className="h-10 rounded-xl text-xs"
-                  disabled={submitting}
-                  onClick={() => startOAuth(p.provider)}
-                >
-                  <ProviderIcon provider={p.provider} />
-                  {p.name}
-                </Button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <div className="h-px flex-1 bg-border" />
-              <span>{isLogin ? "或使用邮箱登录" : "或使用邮箱注册"}</span>
-              <div className="h-px flex-1 bg-border" />
-            </div>
-          </>
-        )}
-
         <form noValidate onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3.5">
             <div className="space-y-1.5">
@@ -413,6 +379,40 @@ export function AuthDialog() {
               : copy.submit}
           </Button>
         </form>
+
+        {!isForgot && oauthProviders.length > 0 && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              <span>{isLogin ? "或使用其他方式登录" : "或使用第三方账号注册"}</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <div
+              className={
+                oauthProviders.length > 2
+                  ? "grid grid-cols-3 gap-2.5"
+                  : oauthProviders.length > 1
+                    ? "grid grid-cols-2 gap-2.5"
+                    : "flex flex-col gap-2.5"
+              }
+            >
+              {oauthProviders.map((p) => (
+                <Button
+                  key={p.provider}
+                  type="button"
+                  variant="outline"
+                  className="h-10 rounded-xl text-xs"
+                  disabled={submitting}
+                  onClick={() => startOAuth(p.provider)}
+                >
+                  <ProviderIcon provider={p.provider} />
+                  {p.name}
+                </Button>
+              ))}
+            </div>
+          </>
+        )}
 
         <p className="text-center text-xs text-muted-foreground">
           继续即表示同意{" "}
