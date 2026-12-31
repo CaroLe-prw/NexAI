@@ -23,6 +23,7 @@ export type MerchantUsageQuery = {
   model?: string
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 
@@ -71,6 +72,7 @@ export async function listMerchantUsageLogs(
       withQuery("/api/merchant/usage/logs", {
         ...filterParams(query),
         cursor: query.cursor,
+        page: query.page,
         limit: query.limit,
       }),
       { signal },

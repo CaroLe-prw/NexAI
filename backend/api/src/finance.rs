@@ -164,6 +164,7 @@ pub struct ListParams {
     status: Option<String>,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -172,6 +173,7 @@ pub(crate) struct ParsedList {
     pattern: Option<String>,
     cursor: Option<(i64, Uuid)>,
     limit: i64,
+    offset: i64,
 }
 
 fn parse_list(params: ListParams, statuses: &[&'static str]) -> Result<ParsedList, ApiError> {
@@ -182,11 +184,13 @@ fn parse_list(params: ListParams, statuses: &[&'static str]) -> Result<ParsedLis
         .map(|raw| parse_time_cursor(&raw).ok_or(ApiError::BadRequest))
         .transpose()?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
     Ok(ParsedList {
         status,
         pattern,
         cursor,
         limit,
+        offset,
     })
 }
 
@@ -431,6 +435,7 @@ mod tests {
                 status: Some("all".into()),
                 q: Some(" ab_c ".into()),
                 cursor: Some(format!("123_{}", Uuid::nil())),
+                page: Some(2),
                 limit: None,
             },
             &WITHDRAWAL_STATUSES,
@@ -440,12 +445,14 @@ mod tests {
         assert_eq!(parsed.pattern.as_deref(), Some("%ab\\_c%"));
         assert_eq!(parsed.cursor, Some((123, Uuid::nil())));
         assert_eq!(parsed.limit, DEFAULT_PAGE_SIZE);
+        assert_eq!(parsed.offset, DEFAULT_PAGE_SIZE);
         assert!(
             parse_list(
                 ListParams {
                     status: Some("bogus".into()),
                     q: None,
                     cursor: None,
+                    page: None,
                     limit: None,
                 },
                 &WITHDRAWAL_STATUSES,

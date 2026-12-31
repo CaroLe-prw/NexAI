@@ -30,6 +30,7 @@ export type LedgerQuery = {
   days?: number
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 
@@ -37,6 +38,7 @@ export type RechargeOrderQuery = {
   status?: RechargeOrderStatus
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 

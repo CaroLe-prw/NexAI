@@ -12,6 +12,7 @@ mod gmpay;
 mod mail;
 mod market;
 mod merchants;
+mod paging;
 mod payment_gateways;
 mod payment_methods;
 mod quality_rules;

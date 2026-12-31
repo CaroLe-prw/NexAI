@@ -3,7 +3,6 @@ import {
   AlertTriangleIcon,
   ArrowRightIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   ClockIcon,
   CoinsIcon,
   CreditCardIcon,
@@ -23,6 +22,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { ApiError, errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros, usdInputToMicros } from "@/lib/format"
 import {
@@ -30,6 +30,12 @@ import {
   type PayCurrency,
   type PaymentMethodOption,
 } from "@/lib/payment-methods"
+import {
+  isAbortError,
+  useDebounced,
+  usePagedList,
+  type PageRequest,
+} from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import {
   closeRechargeOrder,
@@ -55,7 +61,6 @@ import {
   ledgerKindMeta,
   PAY_AMOUNT_PRESETS,
   RECHARGE_STATUS_META,
-  type ConsumerLedgerEntry,
   type ConsumerLedgerKind,
   type RechargeOrderRecord,
   type RechargeOrderStatus,
@@ -81,34 +86,11 @@ function isAlreadyPaid(error: unknown) {
   return error instanceof ApiError && error.code === ORDER_ALREADY_PAID_CODE
 }
 
-function isAbort(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError"
-}
-
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs)
-    return () => window.clearTimeout(timer)
-  }, [value, delayMs])
-  return debounced
-}
-
 export function WalletPage() {
   const { toast } = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [wallet, setWallet] = useState<ConsumerWallet | null>(null)
-  const [orders, setOrders] = useState<RechargeOrderRecord[]>([])
-  const [ordersTotal, setOrdersTotal] = useState(0)
-  const [ordersCursor, setOrdersCursor] = useState<string | null>(null)
-  const [ordersLoadedKey, setOrdersLoadedKey] = useState<string | null>(null)
-  const [ordersMoreLoading, setOrdersMoreLoading] = useState(false)
-  const [ledger, setLedger] = useState<ConsumerLedgerEntry[]>([])
-  const [ledgerTotal, setLedgerTotal] = useState(0)
-  const [ledgerCursor, setLedgerCursor] = useState<string | null>(null)
-  const [ledgerLoadedKey, setLedgerLoadedKey] = useState<string | null>(null)
-  const [ledgerMoreLoading, setLedgerMoreLoading] = useState(false)
   const [dataLoading, setDataLoading] = useState(true)
   const [dataError, setDataError] = useState<string | null>(null)
   const [dataReloadToken, setDataReloadToken] = useState(0)
@@ -159,10 +141,20 @@ export function WalletPage() {
     }),
     [orderStatus, debouncedOrderSearch],
   )
-  const ledgerKey = `${JSON.stringify(ledgerQuery)}#${dataReloadToken}`
-  const ordersKey = `${JSON.stringify(orderQuery)}#${dataReloadToken}`
-  const ledgerLoading = ledgerLoadedKey !== ledgerKey
-  const ordersLoading = ordersLoadedKey !== ordersKey
+  const loadLedger = useCallback(
+    (request: PageRequest, signal?: AbortSignal) =>
+      listLedger({ ...ledgerQuery, ...request }, signal),
+    [ledgerQuery],
+  )
+  const loadOrders = useCallback(
+    (request: PageRequest, signal?: AbortSignal) =>
+      listRechargeOrders({ ...orderQuery, ...request }, signal),
+    [orderQuery],
+  )
+  const ledger = usePagedList(loadLedger, true, "账本流水加载失败")
+  const orders = usePagedList(loadOrders, true, "充值订单加载失败")
+  const { reload: reloadLedger } = ledger
+  const { reload: reloadOrders, replaceItem: updateOrder } = orders
 
   const refreshWallet = useCallback((signal?: AbortSignal) => {
     return getWallet(signal)
@@ -171,7 +163,7 @@ export function WalletPage() {
         setDataError(null)
       })
       .catch((error: unknown) => {
-        if (isAbort(error)) return
+        if (isAbortError(error)) return
         setDataError(errorMessage(error, "钱包数据加载失败"))
       })
   }, [])
@@ -184,82 +176,12 @@ export function WalletPage() {
     return () => controller.abort()
   }, [dataReloadToken, refreshWallet])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    listLedger(ledgerQuery, controller.signal)
-      .then((page) => {
-        setLedger(page.items)
-        setLedgerTotal(page.total)
-        setLedgerCursor(page.next_cursor)
-      })
-      .catch((error: unknown) => {
-        if (isAbort(error)) return
-        toast.error(errorMessage(error), "账本流水加载失败")
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLedgerLoadedKey(ledgerKey)
-      })
-    return () => controller.abort()
-  }, [ledgerQuery, ledgerKey, toast])
-
-  useEffect(() => {
-    const controller = new AbortController()
-    listRechargeOrders(orderQuery, controller.signal)
-      .then((page) => {
-        setOrders(page.items)
-        setOrdersTotal(page.total)
-        setOrdersCursor(page.next_cursor)
-      })
-      .catch((error: unknown) => {
-        if (isAbort(error)) return
-        toast.error(errorMessage(error), "充值订单加载失败")
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setOrdersLoadedKey(ordersKey)
-      })
-    return () => controller.abort()
-  }, [orderQuery, ordersKey, toast])
-
-  async function loadMoreLedger() {
-    if (!ledgerCursor || ledgerMoreLoading) return
-    setLedgerMoreLoading(true)
-    try {
-      const page = await listLedger({ ...ledgerQuery, cursor: ledgerCursor })
-      setLedger((prev) => [
-        ...prev,
-        ...page.items.filter((item) => !prev.some((p) => p.id === item.id)),
-      ])
-      setLedgerTotal(page.total)
-      setLedgerCursor(page.next_cursor)
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多流水失败")
-    } finally {
-      setLedgerMoreLoading(false)
-    }
-  }
-
-  async function loadMoreOrders() {
-    if (!ordersCursor || ordersMoreLoading) return
-    setOrdersMoreLoading(true)
-    try {
-      const page = await listRechargeOrders({ ...orderQuery, cursor: ordersCursor })
-      setOrders((prev) => [
-        ...prev,
-        ...page.items.filter((item) => !prev.some((p) => p.id === item.id)),
-      ])
-      setOrdersTotal(page.total)
-      setOrdersCursor(page.next_cursor)
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多订单失败")
-    } finally {
-      setOrdersMoreLoading(false)
-    }
-  }
-
   const reloadData = useCallback(() => {
     setDataLoading(true)
     setDataReloadToken((n) => n + 1)
-  }, [])
+    reloadLedger()
+    reloadOrders()
+  }, [reloadLedger, reloadOrders])
 
   useEffect(() => {
     if (!returnOrderId) return
@@ -280,7 +202,7 @@ export function WalletPage() {
       attempts += 1
       getRechargeOrder(returnOrderId, controller.signal)
         .then((order) => {
-          setOrders((prev) => prev.map((o) => (o.id === order.id ? order : o)))
+          updateOrder(order)
           if (order.status === "paid") {
             toast.success(
               `已入账 ${formatUsdFromMicros(order.amount_micros)} USD`,
@@ -299,7 +221,7 @@ export function WalletPage() {
           }
         })
         .catch((error: unknown) => {
-          if (isAbort(error)) return
+          if (isAbortError(error)) return
           toast.error(errorMessage(error), "订单查询失败")
           clearReturnParam()
         })
@@ -309,7 +231,7 @@ export function WalletPage() {
       controller.abort()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [returnOrderId, reloadData, setSearchParams, toast])
+  }, [returnOrderId, reloadData, setSearchParams, toast, updateOrder])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -417,18 +339,9 @@ export function WalletPage() {
   }
 
   const checkoutOrder = useMemo(
-    () => (checkoutOrderId ? (orders.find((o) => o.id === checkoutOrderId) ?? null) : null),
-    [checkoutOrderId, orders],
+    () => (checkoutOrderId ? (orders.items.find((o) => o.id === checkoutOrderId) ?? null) : null),
+    [checkoutOrderId, orders.items],
   )
-
-  function replaceOrder(order: RechargeOrderRecord) {
-    setOrders((prev) => {
-      const exists = prev.some((o) => o.id === order.id)
-      if (exists) return prev.map((o) => (o.id === order.id ? order : o))
-      setOrdersTotal((n) => n + 1)
-      return [order, ...prev]
-    })
-  }
 
   async function handleCreateOrder(e: FormEvent) {
     e.preventDefault()
@@ -444,7 +357,7 @@ export function WalletPage() {
     setCreating(true)
     try {
       const checkout = await createRechargeOrder(selectedMethod.code, parsedPayMicros)
-      replaceOrder(checkout.order)
+      orders.upsertItem(checkout.order)
       window.location.assign(checkout.pay_url)
     } catch (error) {
       toast.error(errorMessage(error), "下单失败")
@@ -476,7 +389,7 @@ export function WalletPage() {
     setClosingOrder(null)
     if (checkoutOrderId === target.id) setCheckoutOrderId(null)
     try {
-      replaceOrder(await closeRechargeOrder(target.id))
+      orders.upsertItem(await closeRechargeOrder(target.id))
       void refreshWallet()
       toast.success(`已关闭待支付订单 ${target.id}`)
     } catch (error) {
@@ -891,7 +804,7 @@ export function WalletPage() {
                   activeTab === "ledger" ? "bg-primary-foreground/20" : "bg-muted",
                 )}
               >
-                {ledgerTotal}
+                {ledger.total}
               </span>
             </button>
 
@@ -925,7 +838,7 @@ export function WalletPage() {
                     activeTab === "orders" ? "bg-primary-foreground/20" : "bg-muted",
                   )}
                 >
-                  {ordersTotal}
+                  {orders.total}
                 </span>
               )}
             </button>
@@ -999,10 +912,17 @@ export function WalletPage() {
               </div>
             </div>
 
-            {ledger.length === 0 ? (
+            {ledger.items.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
-                {ledgerLoading ? (
+                {ledger.loading ? (
                   <Loader2Icon className="mx-auto size-6 animate-spin text-muted-foreground" />
+                ) : ledger.error ? (
+                  <>
+                    <div className="text-sm font-semibold text-destructive">{ledger.error}</div>
+                    <Button size="xs" variant="outline" className="mt-3" onClick={ledger.reload}>
+                      重试
+                    </Button>
+                  </>
                 ) : (
                   <>
                 <ReceiptTextIcon className="mx-auto size-7 text-muted-foreground/60" />
@@ -1014,7 +934,12 @@ export function WalletPage() {
                 )}
               </div>
             ) : (
-              <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+              <div
+                className={cn(
+                  "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+                  ledger.loading && "opacity-60",
+                )}
+              >
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -1027,7 +952,7 @@ export function WalletPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {ledger.map((entry) => {
+                      {ledger.items.map((entry) => {
                         const meta = ledgerKindMeta(entry.kind)
                         return (
                           <tr key={entry.id} className="transition-colors hover:bg-muted/25">
@@ -1076,26 +1001,7 @@ export function WalletPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-                  <span>
-                    已显示 {ledger.length} / {ledgerTotal} 条流水
-                  </span>
-                  {ledgerCursor && (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={ledgerMoreLoading}
-                      onClick={() => void loadMoreLedger()}
-                    >
-                      {ledgerMoreLoading ? (
-                        <Loader2Icon className="animate-spin" />
-                      ) : (
-                        <ChevronDownIcon />
-                      )}
-                      加载更多
-                    </Button>
-                  )}
-                </div>
+                <Pagination list={ledger} />
               </div>
             )}
           </div>
@@ -1141,10 +1047,17 @@ export function WalletPage() {
               </div>
             </div>
 
-            {orders.length === 0 ? (
+            {orders.items.length === 0 ? (
               <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
-                {ordersLoading ? (
+                {orders.loading ? (
                   <Loader2Icon className="mx-auto size-6 animate-spin text-muted-foreground" />
+                ) : orders.error ? (
+                  <>
+                    <div className="text-sm font-semibold text-destructive">{orders.error}</div>
+                    <Button size="xs" variant="outline" className="mt-3" onClick={orders.reload}>
+                      重试
+                    </Button>
+                  </>
                 ) : (
                   <>
                 <CreditCardIcon className="mx-auto size-7 text-muted-foreground/60" />
@@ -1156,7 +1069,12 @@ export function WalletPage() {
                 )}
               </div>
             ) : (
-              <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+              <div
+                className={cn(
+                  "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+                  orders.loading && "opacity-60",
+                )}
+              >
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -1171,7 +1089,7 @@ export function WalletPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {orders.map((order) => {
+                      {orders.items.map((order) => {
                         const meta = RECHARGE_STATUS_META[order.status]
                         return (
                           <tr key={order.id} className="transition-colors hover:bg-muted/25">
@@ -1246,26 +1164,7 @@ export function WalletPage() {
                     </tbody>
                   </table>
                 </div>
-                <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-                  <span>
-                    已显示 {orders.length} / {ordersTotal} 笔订单
-                  </span>
-                  {ordersCursor && (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={ordersMoreLoading}
-                      onClick={() => void loadMoreOrders()}
-                    >
-                      {ordersMoreLoading ? (
-                        <Loader2Icon className="animate-spin" />
-                      ) : (
-                        <ChevronDownIcon />
-                      )}
-                      加载更多
-                    </Button>
-                  )}
-                </div>
+                <Pagination list={orders} unit="笔" />
               </div>
             )}
           </div>

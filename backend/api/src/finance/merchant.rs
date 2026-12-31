@@ -203,7 +203,7 @@ pub async fn list_withdrawals(
            AND ($4::bigint IS NULL
                 OR (w.created_at, w.id) < ('epoch'::timestamptz + $4 * interval '1 microsecond', $5))
          ORDER BY w.created_at DESC, w.id DESC
-         LIMIT $6"
+         LIMIT $6 OFFSET $7"
     ))
     .bind(merchant.id)
     .bind(parsed.status)
@@ -211,6 +211,7 @@ pub async fn list_withdrawals(
     .bind(parsed.cursor.map(|(us, _)| us))
     .bind(parsed.cursor.map(|(_, id)| id))
     .bind(parsed.limit + 1)
+    .bind(parsed.offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list merchant withdrawals"))?;

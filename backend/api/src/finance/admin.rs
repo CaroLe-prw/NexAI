@@ -205,13 +205,14 @@ pub async fn list_withdrawals(
         "AND ($3::bigint IS NULL
               OR (w.created_at, w.id) < ('epoch'::timestamptz + $3 * interval '1 microsecond', $4))
          ORDER BY w.created_at DESC, w.id DESC
-         LIMIT $5"
+         LIMIT $5 OFFSET $6"
     ))
     .bind(parsed.status)
     .bind(parsed.pattern.as_deref())
     .bind(parsed.cursor.map(|(us, _)| us))
     .bind(parsed.cursor.map(|(_, id)| id))
     .bind(parsed.limit + 1)
+    .bind(parsed.offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list admin withdrawals"))?;
@@ -407,13 +408,14 @@ pub async fn list_recharges(
         "AND ($3::bigint IS NULL
               OR (o.created_at, o.id) < ('epoch'::timestamptz + $3 * interval '1 microsecond', $4))
          ORDER BY o.created_at DESC, o.id DESC
-         LIMIT $5"
+         LIMIT $5 OFFSET $6"
     ))
     .bind(parsed.status)
     .bind(parsed.pattern.as_deref())
     .bind(parsed.cursor.map(|(us, _)| us))
     .bind(parsed.cursor.map(|(_, id)| id))
     .bind(parsed.limit + 1)
+    .bind(parsed.offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list admin recharge orders"))?;

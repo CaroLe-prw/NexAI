@@ -1,7 +1,6 @@
 import {
   BanknoteIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   ClockIcon,
   Loader2Icon,
   LockIcon,
@@ -18,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Pagination } from "@/components/ui/pagination"
 import { errorMessage } from "@/lib/api"
 import {
   createWithdrawal,
@@ -38,7 +38,7 @@ import {
   formatUsdFromMicros,
   usdInputToMicros,
 } from "@/lib/format"
-import { isAbortError, usePagedList } from "@/lib/use-paged-list"
+import { isAbortError, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -70,8 +70,8 @@ export function MerchantSettlementsPage() {
   const [applyOpen, setApplyOpen] = useState(false)
 
   const loadWithdrawals = useCallback(
-    (cursor: string | null, signal?: AbortSignal) =>
-      listMerchantWithdrawals({ status: statusFilter, cursor }, signal),
+    (request: PageRequest, signal?: AbortSignal) =>
+      listMerchantWithdrawals({ status: statusFilter, ...request }, signal),
     [statusFilter],
   )
   const withdrawals = usePagedList(loadWithdrawals, true, "提现记录加载失败")
@@ -104,14 +104,6 @@ export function MerchantSettlementsPage() {
   function refreshAll() {
     setWalletToken((n) => n + 1)
     withdrawals.reload()
-  }
-
-  async function handleLoadMore() {
-    try {
-      await withdrawals.loadMore()
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多提现记录失败")
-    }
   }
 
   const canApply = Boolean(wallet?.writable) && methods.length > 0
@@ -341,26 +333,7 @@ export function MerchantSettlementsPage() {
                 )
               })}
             </div>
-            <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-              <span>
-                已显示 {withdrawals.items.length} / {withdrawals.total} 笔
-              </span>
-              {withdrawals.hasMore && (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={withdrawals.moreLoading}
-                  onClick={() => void handleLoadMore()}
-                >
-                  {withdrawals.moreLoading ? (
-                    <Loader2Icon className="animate-spin" />
-                  ) : (
-                    <ChevronDownIcon />
-                  )}
-                  加载更多
-                </Button>
-              )}
-            </div>
+            <Pagination list={withdrawals} unit="笔" />
           </div>
         )}
       </div>

@@ -147,6 +147,7 @@ pub struct LedgerParams {
     days: Option<i32>,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -155,6 +156,7 @@ pub struct OrderParams {
     status: Option<String>,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -256,6 +258,7 @@ pub async fn ledger(
         Some(raw) => Some(raw.parse::<i64>().map_err(|_| ApiError::BadRequest)?),
     };
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", ledger_filters!()))
         .bind(current.user_id)
@@ -272,7 +275,7 @@ pub async fn ledger(
         ledger_filters!(),
         "AND ($6::bigint IS NULL OR e.id < $6)
          ORDER BY e.id DESC
-         LIMIT $7"
+         LIMIT $7 OFFSET $8"
     ))
     .bind(current.user_id)
     .bind(kind)
@@ -281,6 +284,7 @@ pub async fn ledger(
     .bind(id_match)
     .bind(cursor)
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list wallet ledger"))?;
@@ -312,6 +316,7 @@ pub async fn list_orders(
         .map(|raw| parse_order_cursor(&raw).ok_or(ApiError::BadRequest))
         .transpose()?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
     close_expired(&state, current.user_id).await?;
 
     let total: i64 = sqlx::query_scalar(concat!(
@@ -330,7 +335,7 @@ pub async fn list_orders(
         "AND ($4::bigint IS NULL
               OR (o.created_at, o.id) < ('epoch'::timestamptz + $4 * interval '1 microsecond', $5))
          ORDER BY o.created_at DESC, o.id DESC
-         LIMIT $6"
+         LIMIT $6 OFFSET $7"
     )))
     .bind(current.user_id)
     .bind(status)
@@ -338,6 +343,7 @@ pub async fn list_orders(
     .bind(cursor.map(|(us, _)| us))
     .bind(cursor.map(|(_, id)| id))
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list recharge orders"))?;

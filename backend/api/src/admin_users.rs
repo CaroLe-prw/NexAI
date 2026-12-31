@@ -213,6 +213,7 @@ pub struct UserParams {
     negative_only: bool,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -223,6 +224,7 @@ pub struct LedgerParams {
     group: Option<String>,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -260,6 +262,7 @@ pub async fn list_users(
         .map(|raw| parse_time_cursor(&raw).ok_or(ApiError::BadRequest))
         .transpose()?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", user_filters!()))
         .bind(role)
@@ -275,7 +278,7 @@ pub async fn list_users(
         "AND ($6::bigint IS NULL
               OR (u.created_at, u.id) < ('epoch'::timestamptz + $6 * interval '1 microsecond', $7))
          ORDER BY u.created_at DESC, u.id DESC
-         LIMIT $8"
+         LIMIT $8 OFFSET $9"
     ))
     .bind(role)
     .bind(status)
@@ -285,6 +288,7 @@ pub async fn list_users(
     .bind(cursor.map(|(us, _)| us))
     .bind(cursor.map(|(_, id)| id))
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list admin users"))?;
@@ -364,6 +368,7 @@ pub async fn list_ledger(
         .map(|raw| raw.parse::<i64>().map_err(|_| ApiError::BadRequest))
         .transpose()?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", ledger_filters!()))
         .bind(params.user_id)
@@ -378,7 +383,7 @@ pub async fn list_ledger(
         ledger_filters!(),
         "AND ($6::bigint IS NULL OR e.id < $6)
          ORDER BY e.id DESC
-         LIMIT $7"
+         LIMIT $7 OFFSET $8"
     ))
     .bind(params.user_id)
     .bind(wallet_kind)
@@ -387,6 +392,7 @@ pub async fn list_ledger(
     .bind(id_match)
     .bind(cursor)
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list admin ledger"))?;

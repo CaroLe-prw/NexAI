@@ -68,6 +68,7 @@ export type AdminUserQuery = {
   negative_only?: boolean
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 
@@ -77,6 +78,7 @@ export type AdminLedgerQuery = {
   group?: LedgerGroup
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 

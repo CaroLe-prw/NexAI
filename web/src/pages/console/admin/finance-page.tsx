@@ -3,7 +3,6 @@ import {
   BanknoteIcon,
   CheckCircle2Icon,
   CheckIcon,
-  ChevronDownIcon,
   ClockIcon,
   CopyIcon,
   CreditCardIcon,
@@ -24,6 +23,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Pagination } from "@/components/ui/pagination"
 import { errorMessage } from "@/lib/api"
 import {
   approveWithdrawal,
@@ -44,7 +44,7 @@ import {
   type WithdrawalStatus,
 } from "@/lib/finance"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
-import { isAbortError, useDebounced, usePagedList } from "@/lib/use-paged-list"
+import { isAbortError, useDebounced, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -97,13 +97,13 @@ export function AdminFinancePage() {
   const rcQuery = useDebounced(rcSearch, 300)
 
   const loadWithdrawals = useCallback(
-    (cursor: string | null, signal?: AbortSignal) =>
-      listAdminWithdrawals({ status: wdStatus, q: wdQuery, cursor }, signal),
+    (request: PageRequest, signal?: AbortSignal) =>
+      listAdminWithdrawals({ status: wdStatus, q: wdQuery, ...request }, signal),
     [wdStatus, wdQuery],
   )
   const loadRecharges = useCallback(
-    (cursor: string | null, signal?: AbortSignal) =>
-      listAdminRechargeOrders({ status: rcStatus, q: rcQuery, cursor }, signal),
+    (request: PageRequest, signal?: AbortSignal) =>
+      listAdminRechargeOrders({ status: rcStatus, q: rcQuery, ...request }, signal),
     [rcStatus, rcQuery],
   )
   const withdrawals = usePagedList(loadWithdrawals, true, "提现申请加载失败")
@@ -246,14 +246,6 @@ export function AdminFinancePage() {
       recharges.reload()
     } finally {
       setBusyId(null)
-    }
-  }
-
-  async function handleLoadMore(list: { loadMore: () => Promise<void> }, label: string) {
-    try {
-      await list.loadMore()
-    } catch (error) {
-      toast.error(errorMessage(error), `加载更多${label}失败`)
     }
   }
 
@@ -647,26 +639,7 @@ export function AdminFinancePage() {
                 )
               })}
 
-              <div className="flex items-center justify-between gap-2 px-1 text-[12px] text-muted-foreground">
-                <span>
-                  已显示 {withdrawals.items.length} / {withdrawals.total} 笔
-                </span>
-                {withdrawals.hasMore && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={withdrawals.moreLoading}
-                    onClick={() => void handleLoadMore(withdrawals, "提现申请")}
-                  >
-                    {withdrawals.moreLoading ? (
-                      <Loader2Icon className="animate-spin" />
-                    ) : (
-                      <ChevronDownIcon />
-                    )}
-                    加载更多
-                  </Button>
-                )}
-              </div>
+              <Pagination list={withdrawals} unit="笔" className="border-t-0 px-1" />
             </div>
           )}
         </div>
@@ -846,26 +819,7 @@ export function AdminFinancePage() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-                <span>
-                  已显示 {recharges.items.length} / {recharges.total} 笔订单
-                </span>
-                {recharges.hasMore && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={recharges.moreLoading}
-                    onClick={() => void handleLoadMore(recharges, "充值订单")}
-                  >
-                    {recharges.moreLoading ? (
-                      <Loader2Icon className="animate-spin" />
-                    ) : (
-                      <ChevronDownIcon />
-                    )}
-                    加载更多
-                  </Button>
-                )}
-              </div>
+              <Pagination list={recharges} unit="笔" />
             </div>
           )}
         </div>

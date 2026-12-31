@@ -28,6 +28,7 @@ export type AdminUsageQuery = {
   protocol?: string
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 
@@ -68,6 +69,7 @@ export async function listAdminUsageLogs(
     withQuery("/api/admin/usage/logs", {
       ...filterParams(query),
       cursor: query.cursor,
+      page: query.page,
       limit: query.limit,
     }),
     { signal },

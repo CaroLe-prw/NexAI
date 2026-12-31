@@ -3,7 +3,6 @@ import {
   ArrowDownCircleIcon,
   ArrowUpCircleIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   CoinsIcon,
   Loader2Icon,
   LogOutIcon,
@@ -13,13 +12,14 @@ import {
   StoreIcon,
   WalletIcon,
 } from "lucide-react"
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useState, type FormEvent } from "react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Pagination } from "@/components/ui/pagination"
 import {
   Select,
   SelectContent,
@@ -29,14 +29,13 @@ import {
 } from "@/components/ui/select"
 import {
   listAdminLedger,
-  type AdminLedgerEntry,
   type AdminUser,
   type LedgerGroup,
   type WalletAdjustmentInput,
   type WalletKind,
 } from "@/lib/admin-users"
-import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros, usdInputToMicros } from "@/lib/format"
+import { usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -49,7 +48,6 @@ import {
 } from "./users-shared"
 
 const ADJUST_PRESETS_USD = ["5", "10", "50", "100", "500"] as const
-const DETAIL_PAGE_SIZE = 20
 const MAX_REF_ID_CHARS = 64
 
 export function UserWalletDetailDialog({
@@ -67,69 +65,28 @@ export function UserWalletDetailDialog({
   onOpenAdjust: (user: AdminUser, walletKind: WalletKind) => void
   onKickSessions: (user: AdminUser) => void
 }) {
-  const { toast } = useToast()
   const [walletFilter, setWalletFilter] = useState<"all" | WalletKind>("all")
   const [groupFilter, setGroupFilter] = useState<"all" | LedgerGroup>("all")
-  const [userEntries, setUserEntries] = useState<AdminLedgerEntry[]>([])
-  const [entriesTotal, setEntriesTotal] = useState(0)
-  const [entriesCursor, setEntriesCursor] = useState<string | null>(null)
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  const [moreLoading, setMoreLoading] = useState(false)
-
   const userId = user?.id ?? null
-  const ledgerQuery = {
-    user_id: userId ?? undefined,
-    wallet_kind: walletFilter === "all" ? undefined : walletFilter,
-    group: groupFilter === "all" ? undefined : groupFilter,
-    limit: DETAIL_PAGE_SIZE,
-  }
-  const queryKey = `${userId}|${walletFilter}|${groupFilter}|${reloadToken}`
-  const entriesLoading = loadedKey !== queryKey
+  const loadEntries = useCallback(
+    (request: PageRequest, signal?: AbortSignal) =>
+      listAdminLedger(
+        {
+          user_id: userId ?? undefined,
+          wallet_kind: walletFilter === "all" ? undefined : walletFilter,
+          group: groupFilter === "all" ? undefined : groupFilter,
+          ...request,
+        },
+        signal,
+      ),
+    [userId, walletFilter, groupFilter],
+  )
+  const entries = usePagedList(loadEntries, open && userId !== null, "资金流水加载失败")
+  const { reload } = entries
 
   useEffect(() => {
-    if (!open || !userId) return
-    const controller = new AbortController()
-    listAdminLedger(
-      {
-        user_id: userId,
-        wallet_kind: walletFilter === "all" ? undefined : walletFilter,
-        group: groupFilter === "all" ? undefined : groupFilter,
-        limit: DETAIL_PAGE_SIZE,
-      },
-      controller.signal,
-    )
-      .then((page) => {
-        setUserEntries(page.items)
-        setEntriesTotal(page.total)
-        setEntriesCursor(page.next_cursor)
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return
-        toast.error(errorMessage(error), "资金流水加载失败")
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadedKey(queryKey)
-      })
-    return () => controller.abort()
-  }, [open, userId, walletFilter, groupFilter, queryKey, toast])
-
-  async function loadMore() {
-    if (!entriesCursor || moreLoading) return
-    setMoreLoading(true)
-    try {
-      const page = await listAdminLedger({ ...ledgerQuery, cursor: entriesCursor })
-      setUserEntries((prev) => [
-        ...prev,
-        ...page.items.filter((item) => !prev.some((p) => p.id === item.id)),
-      ])
-      setEntriesTotal(page.total)
-      setEntriesCursor(page.next_cursor)
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多流水失败")
-    } finally {
-      setMoreLoading(false)
-    }
-  }
+    if (reloadToken > 0) reload()
+  }, [reloadToken, reload])
 
   if (!user) return null
 
@@ -330,7 +287,7 @@ export function UserWalletDetailDialog({
                 <ReceiptTextIcon className="size-3.5 text-primary" />
                 <span>资金流水账本（ledger_entries）</span>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  {entriesTotal} 条
+                  {entries.total} 条
                 </Badge>
               </div>
 
@@ -386,12 +343,12 @@ export function UserWalletDetailDialog({
               </div>
             </div>
 
-            {userEntries.length === 0 ? (
+            {entries.items.length === 0 ? (
               <div className="flex min-h-56 flex-1 items-center justify-center rounded-xl border border-dashed bg-muted/20 text-center text-xs text-muted-foreground">
-                {entriesLoading ? (
+                {entries.loading ? (
                   <Loader2Icon className="size-5 animate-spin" />
                 ) : (
-                  "当前筛选条件下暂无资金流水记录"
+                  (entries.error ?? "当前筛选条件下暂无资金流水记录")
                 )}
               </div>
             ) : (
@@ -407,7 +364,7 @@ export function UserWalletDetailDialog({
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {userEntries.map((entry) => {
+                    {entries.items.map((entry) => {
                       const meta = ledgerKindMeta(entry.kind)
                       return (
                         <tr key={entry.id} className="hover:bg-muted/20">
@@ -465,19 +422,7 @@ export function UserWalletDetailDialog({
                     })}
                   </tbody>
                 </table>
-                {entriesCursor && (
-                  <div className="flex justify-center border-t py-2">
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={moreLoading}
-                      onClick={() => void loadMore()}
-                    >
-                      {moreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
-                      加载更多（已显示 {userEntries.length} / {entriesTotal}）
-                    </Button>
-                  </div>
-                )}
+                <Pagination list={entries} />
               </div>
             )}
           </div>

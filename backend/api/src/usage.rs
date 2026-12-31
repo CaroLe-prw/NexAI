@@ -125,6 +125,7 @@ pub struct UsageParams {
     protocol: Option<String>,
     q: Option<String>,
     cursor: Option<String>,
+    page: Option<i64>,
     limit: Option<i64>,
 }
 
@@ -225,6 +226,7 @@ pub async fn list_logs(
     let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
     let cursor = parse_cursor(params.cursor.clone())?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
     let filter = parse_filter(params)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", usage_from!()))
@@ -245,7 +247,7 @@ pub async fn list_logs(
         usage_from!(),
         "AND ($8::bigint IS NULL OR u.id < $8)
          ORDER BY u.id DESC
-         LIMIT $9"
+         LIMIT $9 OFFSET $10"
     ))
     .bind(current.user_id)
     .bind(filter.hours)
@@ -256,6 +258,7 @@ pub async fn list_logs(
     .bind(filter.pattern.as_deref())
     .bind(cursor)
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list usage logs"))?;
@@ -386,6 +389,7 @@ mod tests {
             protocol: None,
             q: None,
             cursor: None,
+            page: None,
             limit: None,
         }
     }

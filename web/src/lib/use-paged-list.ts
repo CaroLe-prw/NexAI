@@ -2,10 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { errorMessage, type Page } from "./api"
 
+export type PageRequest = { page: number; limit: number }
+
+export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
+
 type PagedState<T> = {
   items: T[]
   total: number
-  cursor: string | null
   error: string | null
 }
 
@@ -23,40 +26,37 @@ export function useDebounced<T>(value: T, delayMs: number): T {
 }
 
 export function usePagedList<T extends { id: string | number }>(
-  load: (cursor: string | null, signal?: AbortSignal) => Promise<Page<T>>,
+  load: (request: PageRequest, signal?: AbortSignal) => Promise<Page<T>>,
   enabled = true,
   fallbackError = "列表加载失败",
 ) {
-  const [state, setState] = useState<PagedState<T>>({
-    items: [],
-    total: 0,
-    cursor: null,
-    error: null,
-  })
+  const [state, setState] = useState<PagedState<T>>({ items: [], total: 0, error: null })
+  const [position, setPosition] = useState({ load, page: 1 })
+  const [pageSize, setPageSizeState] = useState<number>(PAGE_SIZE_OPTIONS[0])
   const [reloadToken, setReloadToken] = useState(0)
   const [loadedToken, setLoadedToken] = useState<object | null>(null)
-  const [moreLoading, setMoreLoading] = useState(false)
-  const token = useMemo(() => ({ load, reloadToken }), [load, reloadToken])
+  const page = position.load === load ? position.page : 1
+  const token = useMemo(
+    () => ({ load, page, pageSize, reloadToken }),
+    [load, page, pageSize, reloadToken],
+  )
 
   useEffect(() => {
     if (!enabled) return
     const controller = new AbortController()
     token
-      .load(null, controller.signal)
-      .then((page) =>
-        setState({
-          items: page.items,
-          total: page.total,
-          cursor: page.next_cursor,
-          error: null,
-        }),
-      )
+      .load({ page: token.page, limit: token.pageSize }, controller.signal)
+      .then((result) => {
+        const lastPage = Math.max(1, Math.ceil(result.total / token.pageSize))
+        if (result.items.length === 0 && token.page > lastPage) {
+          setPosition({ load: token.load, page: lastPage })
+          return
+        }
+        setState({ items: result.items, total: result.total, error: null })
+      })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        setState((prev) => ({
-          ...prev,
-          error: errorMessage(error, fallbackError),
-        }))
+        setState((prev) => ({ ...prev, error: errorMessage(error, fallbackError) }))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadedToken(token)
@@ -64,21 +64,15 @@ export function usePagedList<T extends { id: string | number }>(
     return () => controller.abort()
   }, [enabled, token, fallbackError])
 
-  const loadMore = useCallback(async () => {
-    if (!state.cursor || moreLoading) return
-    setMoreLoading(true)
-    try {
-      const page = await load(state.cursor)
-      setState((prev) => ({
-        ...prev,
-        items: [...prev.items, ...page.items.filter((i) => !prev.items.some((p) => p.id === i.id))],
-        total: page.total,
-        cursor: page.next_cursor,
-      }))
-    } finally {
-      setMoreLoading(false)
-    }
-  }, [load, moreLoading, state.cursor])
+  const setPage = useCallback((next: number) => setPosition({ load, page: next }), [load])
+
+  const setPageSize = useCallback(
+    (next: number) => {
+      setPageSizeState(next)
+      setPosition({ load, page: 1 })
+    },
+    [load],
+  )
 
   const reload = useCallback(() => setReloadToken((n) => n + 1), [])
 
@@ -89,15 +83,28 @@ export function usePagedList<T extends { id: string | number }>(
     }))
   }, [])
 
+  const upsertItem = useCallback((item: T) => {
+    setState((prev) =>
+      prev.items.some((existing) => existing.id === item.id)
+        ? {
+            ...prev,
+            items: prev.items.map((existing) => (existing.id === item.id ? item : existing)),
+          }
+        : { ...prev, items: [item, ...prev.items], total: prev.total + 1 },
+    )
+  }, [])
+
   return {
     items: state.items,
     total: state.total,
-    hasMore: state.cursor !== null,
     error: state.error,
     loading: enabled && loadedToken !== token,
-    moreLoading,
-    loadMore,
+    page,
+    pageSize,
+    setPage,
+    setPageSize,
     reload,
     replaceItem,
+    upsertItem,
   }
 }

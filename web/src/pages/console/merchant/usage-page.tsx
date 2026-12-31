@@ -2,7 +2,6 @@ import {
   ActivityIcon,
   AlertTriangleIcon,
   CheckIcon,
-  ChevronDownIcon,
   ClockIcon,
   CoinsIcon,
   CopyIcon,
@@ -20,6 +19,7 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import {
   Select,
   SelectContent,
@@ -52,7 +52,7 @@ import {
   totalInputTokens,
   type UsageRange,
 } from "@/lib/usage"
-import { isAbortError, useDebounced, usePagedList } from "@/lib/use-paged-list"
+import { isAbortError, useDebounced, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -97,8 +97,8 @@ export function MerchantUsagePage() {
   )
 
   const loadLogs = useCallback(
-    (cursor: string | null, signal?: AbortSignal) =>
-      listMerchantUsageLogs({ ...query, cursor }, signal),
+    (request: PageRequest, signal?: AbortSignal) =>
+      listMerchantUsageLogs({ ...query, ...request }, signal),
     [query],
   )
   const logs = usePagedList(loadLogs, true, "调用记录加载失败")
@@ -252,14 +252,6 @@ export function MerchantUsagePage() {
     setChannelFilter("all")
     setModelFilter("all")
     setStatusGroup("all")
-  }
-
-  async function handleLoadMore() {
-    try {
-      await logs.loadMore()
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多失败")
-    }
   }
 
   function handleRefresh() {
@@ -726,22 +718,7 @@ export function MerchantUsagePage() {
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-            <span>
-              已显示 {logs.items.length} / {logs.total} 条
-            </span>
-            {logs.hasMore && (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={logs.moreLoading || logs.loading}
-                onClick={() => void handleLoadMore()}
-              >
-                {logs.moreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
-                加载更多
-              </Button>
-            )}
-          </div>
+          <Pagination list={logs} />
         </div>
       )}
 

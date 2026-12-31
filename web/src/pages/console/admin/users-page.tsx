@@ -2,7 +2,6 @@ import {
   AlertTriangleIcon,
   BanIcon,
   CheckCircle2Icon,
-  ChevronDownIcon,
   CoinsIcon,
   Loader2Icon,
   ReceiptTextIcon,
@@ -21,6 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import {
   createWalletAdjustment,
   getAdminUser,
@@ -29,7 +29,6 @@ import {
   listAdminUsers,
   revokeAdminUserSessions,
   updateAdminUserStatus,
-  type AdminLedgerEntry,
   type AdminUser,
   type AdminUserStats,
   type LedgerGroup,
@@ -40,6 +39,12 @@ import {
 } from "@/lib/admin-users"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
+import {
+  isAbortError,
+  useDebounced,
+  usePagedList,
+  type PageRequest,
+} from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
@@ -56,19 +61,6 @@ function userInitial(user: AdminUser): string {
   return (source[0] || "U").toUpperCase()
 }
 
-function isAbort(error: unknown) {
-  return error instanceof DOMException && error.name === "AbortError"
-}
-
-function useDebounced<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs)
-    return () => window.clearTimeout(timer)
-  }, [value, delayMs])
-  return debounced
-}
-
 export function AdminUsersPage() {
   const { toast } = useToast()
   const { user: currentUser } = useAuth()
@@ -82,7 +74,6 @@ export function AdminUsersPage() {
   }
 
   const [reloadToken, setReloadToken] = useState(0)
-  const reload = useCallback(() => setReloadToken((n) => n + 1), [])
 
   const [userSearch, setUserSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all")
@@ -97,20 +88,6 @@ export function AdminUsersPage() {
   const debouncedLedgerSearch = useDebounced(ledgerSearch.trim(), SEARCH_DEBOUNCE_MS)
 
   const [stats, setStats] = useState<AdminUserStats | null>(null)
-  const [users, setUsers] = useState<AdminUser[]>([])
-  const [usersTotal, setUsersTotal] = useState(0)
-  const [usersCursor, setUsersCursor] = useState<string | null>(null)
-  const [usersLoadedKey, setUsersLoadedKey] = useState<string | null>(null)
-  const [usersMoreLoading, setUsersMoreLoading] = useState(false)
-  const [usersError, setUsersError] = useState<string | null>(null)
-
-  const [ledger, setLedger] = useState<AdminLedgerEntry[]>([])
-  const [ledgerTotal, setLedgerTotal] = useState(0)
-  const [ledgerCursor, setLedgerCursor] = useState<string | null>(null)
-  const [ledgerLoadedKey, setLedgerLoadedKey] = useState<string | null>(null)
-  const [ledgerMoreLoading, setLedgerMoreLoading] = useState(false)
-  const [ledgerReloadToken, setLedgerReloadToken] = useState(0)
-
   const [detailUser, setDetailUser] = useState<AdminUser | null>(null)
   const [detailReloadToken, setDetailReloadToken] = useState(0)
   const [adjustTarget, setAdjustTarget] = useState<{
@@ -139,94 +116,40 @@ export function AdminUsersPage() {
     }),
     [ledgerWalletFilter, ledgerGroupFilter, debouncedLedgerSearch],
   )
-  const usersKey = `${JSON.stringify(userQuery)}#${reloadToken}`
-  const ledgerKey = `${JSON.stringify(ledgerQuery)}#${reloadToken}#${ledgerReloadToken}`
-  const usersLoading = usersLoadedKey !== usersKey
-  const ledgerLoading = ledgerLoadedKey !== ledgerKey
+  const loadUsers = useCallback(
+    (request: PageRequest, signal?: AbortSignal) =>
+      listAdminUsers({ ...userQuery, ...request }, signal),
+    [userQuery],
+  )
+  const loadLedger = useCallback(
+    (request: PageRequest, signal?: AbortSignal) =>
+      listAdminLedger({ ...ledgerQuery, ...request }, signal),
+    [ledgerQuery],
+  )
+  const users = usePagedList(loadUsers, true, "用户列表加载失败")
+  const ledger = usePagedList(loadLedger, tab === "ledger", "资金流水加载失败")
+
+  function reload() {
+    setReloadToken((n) => n + 1)
+    users.reload()
+    ledger.reload()
+  }
 
   useEffect(() => {
     const controller = new AbortController()
     getAdminUserStats(controller.signal)
       .then(setStats)
       .catch((error: unknown) => {
-        if (isAbort(error)) return
+        if (isAbortError(error)) return
         toast.error(errorMessage(error), "统计数据加载失败")
       })
     return () => controller.abort()
   }, [reloadToken, toast])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    listAdminUsers(userQuery, controller.signal)
-      .then((page) => {
-        setUsers(page.items)
-        setUsersTotal(page.total)
-        setUsersCursor(page.next_cursor)
-        setUsersError(null)
-      })
-      .catch((error: unknown) => {
-        if (isAbort(error)) return
-        setUsersError(errorMessage(error, "用户列表加载失败"))
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setUsersLoadedKey(usersKey)
-      })
-    return () => controller.abort()
-  }, [userQuery, usersKey])
-
-  useEffect(() => {
-    if (tab !== "ledger") return
-    const controller = new AbortController()
-    listAdminLedger(ledgerQuery, controller.signal)
-      .then((page) => {
-        setLedger(page.items)
-        setLedgerTotal(page.total)
-        setLedgerCursor(page.next_cursor)
-      })
-      .catch((error: unknown) => {
-        if (isAbort(error)) return
-        toast.error(errorMessage(error), "资金流水加载失败")
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLedgerLoadedKey(ledgerKey)
-      })
-    return () => controller.abort()
-  }, [tab, ledgerQuery, ledgerKey, toast])
-
-  async function loadMoreUsers() {
-    if (!usersCursor || usersMoreLoading) return
-    setUsersMoreLoading(true)
-    try {
-      const page = await listAdminUsers({ ...userQuery, cursor: usersCursor })
-      setUsers((prev) => [...prev, ...page.items.filter((u) => !prev.some((p) => p.id === u.id))])
-      setUsersTotal(page.total)
-      setUsersCursor(page.next_cursor)
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多用户失败")
-    } finally {
-      setUsersMoreLoading(false)
-    }
-  }
-
-  async function loadMoreLedger() {
-    if (!ledgerCursor || ledgerMoreLoading) return
-    setLedgerMoreLoading(true)
-    try {
-      const page = await listAdminLedger({ ...ledgerQuery, cursor: ledgerCursor })
-      setLedger((prev) => [...prev, ...page.items.filter((e) => !prev.some((p) => p.id === e.id))])
-      setLedgerTotal(page.total)
-      setLedgerCursor(page.next_cursor)
-    } catch (error) {
-      toast.error(errorMessage(error), "加载更多流水失败")
-    } finally {
-      setLedgerMoreLoading(false)
-    }
-  }
-
   async function refreshUser(id: string) {
     try {
       const fresh = await getAdminUser(id)
-      setUsers((prev) => prev.map((u) => (u.id === id ? fresh : u)))
+      users.replaceItem(fresh)
       setDetailUser((prev) => (prev?.id === id ? fresh : prev))
       setAdjustTarget((prev) => (prev?.user.id === id ? { ...prev, user: fresh } : prev))
     } catch (error) {
@@ -291,7 +214,7 @@ export function AdminUsersPage() {
         `${target.email} 的${walletLabel}已${formatSignedUsdFromMicros(payload.amount_micros)}，当前余额 ${formatUsdFromMicros(result.balance_micros)}（流水 #${result.entry.id}）`,
         "人工调账已入账",
       )
-      setLedgerReloadToken((n) => n + 1)
+      ledger.reload()
       setDetailReloadToken((n) => n + 1)
       await Promise.all([refreshUser(target.id), refreshStats()])
     } catch (error) {
@@ -302,7 +225,7 @@ export function AdminUsersPage() {
   }
 
   function openUserById(id: string) {
-    const known = users.find((u) => u.id === id)
+    const known = users.items.find((u) => u.id === id)
     if (known) {
       setDetailUser(known)
       return
@@ -333,8 +256,8 @@ export function AdminUsersPage() {
           </p>
         </div>
 
-        <Button size="sm" variant="outline" disabled={usersLoading} onClick={reload}>
-          <RefreshCwIcon className={usersLoading ? "animate-spin" : undefined} />
+        <Button size="sm" variant="outline" disabled={users.loading} onClick={reload}>
+          <RefreshCwIcon className={users.loading ? "animate-spin" : undefined} />
           刷新
         </Button>
       </div>
@@ -445,7 +368,7 @@ export function AdminUsersPage() {
                 tab === "users" ? "bg-primary-foreground/20" : "bg-muted",
               )}
             >
-              {usersTotal}
+              {users.total}
             </span>
           </button>
 
@@ -467,7 +390,7 @@ export function AdminUsersPage() {
                 tab === "ledger" ? "bg-primary-foreground/20" : "bg-muted",
               )}
             >
-              {ledgerTotal}
+              {ledger.total}
             </span>
           </button>
         </div>
@@ -569,9 +492,9 @@ export function AdminUsersPage() {
             </div>
           </div>
 
-          {usersError && (
+          {users.error && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
-              <span>{usersError}</span>
+              <span>{users.error}</span>
               <Button size="xs" variant="outline" onClick={reload}>
                 重试
               </Button>
@@ -579,11 +502,11 @@ export function AdminUsersPage() {
           )}
 
           {/* 用户与钱包列表 */}
-          {users.length === 0 && usersLoading ? (
+          {users.items.length === 0 && users.loading ? (
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <Loader2Icon className="mx-auto size-6 animate-spin text-muted-foreground" />
             </div>
-          ) : users.length === 0 ? (
+          ) : users.items.length === 0 ? (
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <UsersIcon className="mx-auto size-7 text-muted-foreground/60" />
               <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的账号</div>
@@ -600,7 +523,12 @@ export function AdminUsersPage() {
               </Button>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+            <div
+              className={cn(
+                "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+                users.loading && "opacity-60",
+              )}
+            >
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1040px] text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -616,7 +544,7 @@ export function AdminUsersPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {users.map((u) => {
+                    {users.items.map((u) => {
                       const isDisabled = u.status === "disabled"
                       const isSelf = u.id === currentUser?.id
                       const hasDisplayName = Boolean(u.display_name && u.display_name !== u.email)
@@ -832,22 +760,7 @@ export function AdminUsersPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-                <span>
-                  已显示 {users.length} / {usersTotal} 个账号
-                </span>
-                {usersCursor && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={usersMoreLoading}
-                    onClick={() => void loadMoreUsers()}
-                  >
-                    {usersMoreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
-                    加载更多
-                  </Button>
-                )}
-              </div>
+              <Pagination list={users} unit="个" />
             </div>
           )}
         </div>
@@ -911,20 +824,27 @@ export function AdminUsersPage() {
           </div>
 
           {/* 全局账本表格 */}
-          {ledger.length === 0 && ledgerLoading ? (
+          {ledger.items.length === 0 && ledger.loading ? (
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <Loader2Icon className="mx-auto size-6 animate-spin text-muted-foreground" />
             </div>
-          ) : ledger.length === 0 ? (
+          ) : ledger.items.length === 0 ? (
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <ReceiptTextIcon className="mx-auto size-7 text-muted-foreground/60" />
-              <div className="mt-3 text-sm font-semibold">没有匹配的资金流水记录</div>
+              <div className="mt-3 text-sm font-semibold">
+                {ledger.error ?? "没有匹配的资金流水记录"}
+              </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 可调整钱包类型、流水类型或清空关键词重新检索。
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+            <div
+              className={cn(
+                "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+                ledger.loading && "opacity-60",
+              )}
+            >
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -938,7 +858,7 @@ export function AdminUsersPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {ledger.map((entry) => {
+                    {ledger.items.map((entry) => {
                       const meta = ledgerKindMeta(entry.kind)
                       return (
                         <tr key={entry.id} className="transition-colors hover:bg-muted/25">
@@ -1006,22 +926,7 @@ export function AdminUsersPage() {
                   </tbody>
                 </table>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t px-4 py-2.5 text-[12px] text-muted-foreground">
-                <span>
-                  已显示 {ledger.length} / {ledgerTotal} 条流水
-                </span>
-                {ledgerCursor && (
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={ledgerMoreLoading}
-                    onClick={() => void loadMoreLedger()}
-                  >
-                    {ledgerMoreLoading ? <Loader2Icon className="animate-spin" /> : <ChevronDownIcon />}
-                    加载更多
-                  </Button>
-                )}
-              </div>
+              <Pagination list={ledger} />
             </div>
           )}
         </div>

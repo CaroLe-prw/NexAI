@@ -85,6 +85,7 @@ pub async fn list_logs(
     let channel_id = parse_channel(channel)?;
     let cursor = parse_cursor(params.cursor.clone())?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
     let filter = parse_filter(params)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", merchant_usage_from!()))
@@ -106,7 +107,7 @@ pub async fn list_logs(
         merchant_usage_from!(),
         "AND ($9::bigint IS NULL OR u.id < $9)
          ORDER BY u.id DESC
-         LIMIT $10"
+         LIMIT $10 OFFSET $11"
     ))
     .bind(merchant.id)
     .bind(filter.hours)
@@ -118,6 +119,7 @@ pub async fn list_logs(
     .bind(channel_id)
     .bind(cursor)
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list merchant usage logs"))?;

@@ -64,6 +64,7 @@ export type UsageQuery = {
   protocol?: string
   q?: string
   cursor?: string | null
+  page?: number
   limit?: number
 }
 
@@ -90,6 +91,7 @@ function toParams(query: UsageQuery) {
     protocol: pick(query.protocol),
     q: query.q?.trim(),
     cursor: query.cursor,
+    page: query.page,
     limit: query.limit,
   }
 }

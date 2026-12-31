@@ -70,6 +70,7 @@ pub async fn list_logs(
     let scope = parse_scope(scope)?;
     let cursor = parse_cursor(params.cursor.clone())?;
     let limit = page_size(params.limit)?;
+    let offset = crate::paging::offset(params.page, limit)?;
     let filter = parse_filter(params)?;
 
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", admin_usage_from!()))
@@ -92,7 +93,7 @@ pub async fn list_logs(
         admin_usage_from!(),
         "AND ($9::bigint IS NULL OR u.id < $9)
          ORDER BY u.id DESC
-         LIMIT $10"
+         LIMIT $10 OFFSET $11"
     ))
     .bind(scope.user_email.as_deref())
     .bind(filter.hours)
@@ -104,6 +105,7 @@ pub async fn list_logs(
     .bind(scope.merchant_id)
     .bind(cursor)
     .bind(limit + 1)
+    .bind(offset)
     .fetch_all(&state.db)
     .await
     .map_err(internal("list admin usage logs"))?;
