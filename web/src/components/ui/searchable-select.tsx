@@ -2,6 +2,7 @@ import { Combobox } from "@base-ui/react/combobox"
 import { CheckIcon, ChevronDownIcon, SearchIcon, XIcon } from "lucide-react"
 import { Fragment, useMemo, useState, type ReactNode } from "react"
 
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 export type SearchableSelectOption = {
@@ -30,9 +31,9 @@ export function SearchableSelect({
   value,
   onValueChange,
   options,
-  placeholder = "请选择",
-  searchPlaceholder = "输入关键词搜索…",
-  emptyText = "无匹配选项",
+  placeholder = t("请选择"),
+  searchPlaceholder = t("输入关键词搜索…"),
+  emptyText = t("无匹配选项"),
   ariaLabel,
   disabled = false,
   allowCustom = false,
@@ -75,7 +76,7 @@ export function SearchableSelect({
         render: renderCustomOption ? (
           renderCustomOption(trimmedQuery)
         ) : (
-          <span className="truncate text-primary">使用「{trimmedQuery}」</span>
+          <span className="truncate text-primary">{t("使用「{{trimmedQuery}}」", { trimmedQuery })}</span>
         ),
       },
     ]
@@ -151,7 +152,7 @@ export function SearchableSelect({
               {query && (
                 <button
                   type="button"
-                  aria-label="清空搜索"
+                  aria-label={t("清空搜索")}
                   onClick={() => setQuery("")}
                   className="ml-1 rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >

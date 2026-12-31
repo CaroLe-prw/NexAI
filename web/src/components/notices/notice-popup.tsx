@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { formatTimestampMinutes } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import { NOTICE_LEVEL_META, type Notice } from "@/lib/notices"
 
 import { NoticeContent } from "./notice-content"
@@ -38,7 +39,7 @@ export function NoticePopup({
             </div>
             <NoticeContent text={shown.content} className="min-h-0 overflow-y-auto text-sm" />
             <div className="flex justify-end">
-              <Button onClick={onClose}>知道了</Button>
+              <Button onClick={onClose}>{t("知道了")}</Button>
             </div>
           </>
         )}

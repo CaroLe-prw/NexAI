@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::{password, session};
 use crate::mail::template::escape_html;
 use crate::{
+    language::Language,
     mail,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
@@ -49,6 +50,17 @@ pub async fn features(
 #[derive(Deserialize)]
 pub struct EmailOnly {
     email: String,
+    #[serde(default)]
+    language: Option<String>,
+}
+
+impl EmailOnly {
+    fn language(&self) -> Language {
+        self.language
+            .as_deref()
+            .and_then(Language::parse)
+            .unwrap_or_default()
+    }
 }
 
 pub async fn send_register_code(
@@ -96,8 +108,9 @@ pub async fn send_register_code(
         ("code", code.as_str()),
         ("minutes", minutes.as_str()),
     ];
-    let subject = mail::template::render(&config.templates.code_subject, &vars);
-    let html = mail::template::render(&config.templates.code_body, &vars);
+    let templates = config.templates(input.language());
+    let subject = mail::template::render(&templates.code_subject, &vars);
+    let html = mail::template::render(&templates.code_body, &vars);
     let text = mail::template::html_to_text(&html);
     if let Err(error) = mail::send::send_html(&config, &email, &subject, &text, &html).await {
         let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
@@ -160,15 +173,20 @@ pub async fn forgot(
     )
     .await?;
 
-    let user: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = $1 AND status = 'active'")
-            .bind(&email)
-            .fetch_optional(&state.db)
-            .await
-            .map_err(internal("lookup reset user"))?;
-    let Some(user_id) = user else {
+    let user: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id, language FROM users WHERE lower(email) = $1 AND status = 'active'",
+    )
+    .bind(&email)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("lookup reset user"))?;
+    let Some((user_id, saved_language)) = user else {
         return Ok(ApiResponse::ok(Empty {}));
     };
+    let language = saved_language
+        .as_deref()
+        .and_then(Language::parse)
+        .unwrap_or_else(|| input.language());
 
     let token = random_token();
     let key = reset_key(&token);
@@ -191,8 +209,9 @@ pub async fn forgot(
         ("reset_link", link.as_str()),
         ("minutes", minutes.as_str()),
     ];
-    let subject = mail::template::render(&config.templates.reset_subject, &vars);
-    let html = mail::template::render(&config.templates.reset_body, &vars);
+    let templates = config.templates(language);
+    let subject = mail::template::render(&templates.reset_subject, &vars);
+    let html = mail::template::render(&templates.reset_body, &vars);
     let text = mail::template::html_to_text(&html);
     if let Err(error) = mail::send::send_html(&config, &email, &subject, &text, &html).await {
         tracing::error!(error = ?error, "send password reset email failed");

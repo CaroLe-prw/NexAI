@@ -5,6 +5,7 @@ import {
   type TimePriceMode,
 } from "@/lib/channels"
 import { formatUnitPrice } from "@/lib/format"
+import { t } from "@/lib/i18n"
 
 export function ListingPrice({
   inputPriceMicros,
@@ -42,12 +43,10 @@ export function ListingPrice({
               <div className="font-sans text-[11px] text-muted-foreground">{tier.label}</div>
             )}
             <div className="text-muted-foreground">
-              用户 {formatUnitPrice(input.userPriceMicros)} /{" "}
-              {formatUnitPrice(output.userPriceMicros)}
+              {t("用户 {{unitPrice}} / {{unitPrice2}}", { unitPrice: formatUnitPrice(input.userPriceMicros), unitPrice2: formatUnitPrice(output.userPriceMicros) })}
             </div>
             <div className="font-medium text-success">
-              实得 {formatUnitPrice(input.netEarningMicros)} /{" "}
-              {formatUnitPrice(output.netEarningMicros)}
+              {t("实得 {{unitPrice}} / {{unitPrice2}}", { unitPrice: formatUnitPrice(input.netEarningMicros), unitPrice2: formatUnitPrice(output.netEarningMicros) })}
             </div>
           </div>
         )

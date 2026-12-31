@@ -3,14 +3,16 @@ import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 
+import { t } from "@/lib/i18n"
+
 /** 仅用于需要用户二次确认的高风险操作（封禁、强制下架、删除等） */
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   description,
-  confirmLabel = "确认",
-  cancelLabel = "取消",
+  confirmLabel = t("确认"),
+  cancelLabel = t("取消"),
   tone = "default",
   onConfirm,
   children,

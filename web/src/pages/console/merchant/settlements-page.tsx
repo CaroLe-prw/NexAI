@@ -38,6 +38,7 @@ import {
   formatUsdFromMicros,
   usdInputToMicros,
 } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import { isAbortError, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -50,16 +51,16 @@ function feeLabel(method: WithdrawalMethodOption) {
   const parts: string[] = []
   if (method.fee_bps > 0) parts.push(formatPercentFromBps(method.fee_bps))
   if (method.fee_fixed_micros > 0) parts.push(formatUsdFromMicros(method.fee_fixed_micros))
-  return parts.length ? parts.join(" + ") : "免手续费"
+  return parts.length ? parts.join(" + ") : t("免手续费")
 }
 
 function limitLabel(method: WithdrawalMethodOption) {
   const min = method.min_amount_micros
   const max = method.max_amount_micros
   if (min && max) return `${formatUsdFromMicros(min)} - ${formatUsdFromMicros(max)}`
-  if (min) return `最低 ${formatUsdFromMicros(min)}`
-  if (max) return `最高 ${formatUsdFromMicros(max)}`
-  return "不限额"
+  if (min) return t("最低 {{amount}}", { amount: formatUsdFromMicros(min) })
+  if (max) return t("最高 {{amount}}", { amount: formatUsdFromMicros(max) })
+  return t("不限额")
 }
 
 export function MerchantSettlementsPage() {
@@ -76,7 +77,7 @@ export function MerchantSettlementsPage() {
       listMerchantWithdrawals({ status: statusFilter, ...request }, signal),
     [statusFilter],
   )
-  const withdrawals = usePagedList(loadWithdrawals, true, "提现记录加载失败")
+  const withdrawals = usePagedList(loadWithdrawals, true, t("提现记录加载失败"))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -87,7 +88,7 @@ export function MerchantSettlementsPage() {
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        setWalletError(errorMessage(error, "钱包加载失败"))
+        setWalletError(errorMessage(error, t("钱包加载失败")))
       })
     return () => controller.abort()
   }, [walletToken])
@@ -98,7 +99,7 @@ export function MerchantSettlementsPage() {
       .then(setMethods)
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        toast.error(errorMessage(error), "提现方式加载失败")
+        toast.error(errorMessage(error), t("提现方式加载失败"))
       })
     return () => controller.abort()
   }, [toast])
@@ -114,19 +115,19 @@ export function MerchantSettlementsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">收益与提现</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("收益与提现")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            查看商户收益钱包余额与冻结金额，选择平台提供的提现方式发起提现，审核通过并打款后到账
+            {t("查看商户收益钱包余额与冻结金额，选择平台提供的提现方式发起提现，审核通过并打款后到账")}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={refreshAll}>
             <RefreshCwIcon />
-            刷新
+            {t("刷新")}
           </Button>
           <Button size="sm" disabled={!canApply} onClick={() => setApplyOpen(true)}>
             <PlusIcon />
-            申请提现
+            {t("申请提现")}
           </Button>
         </div>
       </div>
@@ -135,7 +136,7 @@ export function MerchantSettlementsPage() {
         <div className="flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
           <span>{walletError}</span>
           <Button size="xs" variant="outline" onClick={() => setWalletToken((n) => n + 1)}>
-            重试
+            {t("重试")}
           </Button>
         </div>
       )}
@@ -143,64 +144,64 @@ export function MerchantSettlementsPage() {
       {wallet && !wallet.writable && (
         <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
           <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          <span>商户当前处于封禁状态，暂不能发起新的提现申请；已提交的申请仍会继续处理。</span>
+          <span>{t("商户当前处于封禁状态，暂不能发起新的提现申请；已提交的申请仍会继续处理。")}</span>
         </div>
       )}
 
       {wallet?.writable && methods.length === 0 && (
         <div className="rounded-xl border bg-card px-4 py-2.5 text-xs text-muted-foreground">
-          平台暂未开放任何提现方式，请稍后再试或联系管理员。
+          {t("平台暂未开放任何提现方式，请稍后再试或联系管理员。")}
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>可提现余额</span>
+            <span>{t("可提现余额")}</span>
             <WalletIcon className="size-4 text-primary" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatUsdFromMicros(wallet?.balance_micros ?? 0)}
           </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">可直接发起提现的金额</div>
+          <div className="mt-2 text-[12px] text-muted-foreground">{t("可直接发起提现的金额")}</div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>提现冻结中</span>
+            <span>{t("提现冻结中")}</span>
             <LockIcon className="size-4 text-warning" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-warning">
             {formatUsdFromMicros(wallet?.frozen_micros ?? 0)}
           </div>
           <div className="mt-2 text-[12px] text-muted-foreground">
-            {wallet?.in_progress_count ?? 0} 笔提现处理中
+            {t("{{value}} 笔提现处理中", { value: wallet?.in_progress_count ?? 0 })}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>累计收益入账</span>
+            <span>{t("累计收益入账")}</span>
             <TrendingUpIcon className="size-4 text-success" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-success">
             {formatUsdFromMicros(wallet?.earning_total_micros ?? 0)}
           </div>
           <div className="mt-2 text-[12px] text-muted-foreground">
-            渠道调用分账累计，另有检测补贴 {formatUsdFromMicros(wallet?.subsidy_total_micros ?? 0)}
+            {t("渠道调用分账累计，另有检测补贴 {{amount}}", { amount: formatUsdFromMicros(wallet?.subsidy_total_micros ?? 0) })}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>累计已提现</span>
+            <span>{t("累计已提现")}</span>
             <CheckCircle2Icon className="size-4 text-success" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatUsdFromMicros(wallet?.withdrawn_total_micros ?? 0)}
           </div>
           <div className="mt-2 text-[12px] text-muted-foreground">
-            已打款完成的提现总额（含手续费）
+            {t("已打款完成的提现总额（含手续费）")}
           </div>
         </div>
       </div>
@@ -208,17 +209,17 @@ export function MerchantSettlementsPage() {
       <div className="rounded-2xl border bg-card shadow-2xs">
         <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">提现记录</h2>
+            <h2 className="text-sm font-semibold">{t("提现记录")}</h2>
             <Badge variant="outline">{withdrawals.total}</Badge>
           </div>
           <div className="inline-flex flex-wrap rounded-xl border bg-muted/40 p-0.5 text-xs">
             {(
               [
-                ["all", "全部"],
-                ["pending", "待审核"],
-                ["approved", "待打款"],
-                ["paid", "已打款"],
-                ["rejected", "已驳回"],
+                ["all", t("全部")],
+                ["pending", t("待审核")],
+                ["approved", t("待打款")],
+                ["paid", t("已打款")],
+                ["rejected", t("已驳回")],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -241,21 +242,21 @@ export function MerchantSettlementsPage() {
         {withdrawals.loading && withdrawals.items.length === 0 ? (
           <div className="flex items-center justify-center gap-2 p-10 text-xs text-muted-foreground">
             <Loader2Icon className="size-4 animate-spin" />
-            正在加载提现记录...
+            {t("正在加载提现记录...")}
           </div>
         ) : withdrawals.error && withdrawals.items.length === 0 ? (
           <div className="p-10 text-center">
             <div className="text-sm font-semibold text-destructive">{withdrawals.error}</div>
             <Button size="xs" variant="outline" className="mt-3" onClick={withdrawals.reload}>
-              重试
+              {t("重试")}
             </Button>
           </div>
         ) : withdrawals.items.length === 0 ? (
           <div className="p-10 text-center">
             <BanknoteIcon className="mx-auto size-7 text-muted-foreground/60" />
-            <div className="mt-3 text-sm font-semibold">暂无提现记录</div>
+            <div className="mt-3 text-sm font-semibold">{t("暂无提现记录")}</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              收益到账后可点击右上角「申请提现」发起提现。
+              {t("收益到账后可点击右上角「申请提现」发起提现。")}
             </p>
           </div>
         ) : (
@@ -275,20 +276,20 @@ export function MerchantSettlementsPage() {
                           </Badge>
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-                          <span>申请于 {formatTimestampMinutes(w.created_at_ms)}</span>
+                          <span>{t("申请于 {{time}}", { time: formatTimestampMinutes(w.created_at_ms) })}</span>
                           {w.reviewed_at_ms && w.status !== "rejected" && (
-                            <span>审核通过 {formatTimestampMinutes(w.reviewed_at_ms)}</span>
+                            <span>{t("审核通过 {{time}}", { time: formatTimestampMinutes(w.reviewed_at_ms) })}</span>
                           )}
                           {w.paid_at_ms && (
                             <span className="text-success">
-                              打款完成 {formatTimestampMinutes(w.paid_at_ms)}
+                              {t("打款完成 {{time}}", { time: formatTimestampMinutes(w.paid_at_ms) })}
                             </span>
                           )}
                         </div>
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
                           {w.account_info.map((entry) => (
                             <span key={entry.key} className="min-w-0 break-all">
-                              {entry.label}：
+                              {t("{{label}}：", { label: entry.label })}
                               <span className="font-mono text-foreground">{entry.value}</span>
                             </span>
                           ))}
@@ -299,7 +300,7 @@ export function MerchantSettlementsPage() {
                           {formatUsdFromMicros(w.amount_micros)}
                         </div>
                         <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                          手续费 {formatUsdFromMicros(w.fee_micros)} · 到账{" "}
+                          {t("手续费 {{amount}} · 到账", { amount: formatUsdFromMicros(w.fee_micros) })}{" "}
                           <span className="font-semibold text-primary">
                             {formatMoneyByCurrency(w.payout_amount_micros, w.payout_currency)}
                           </span>
@@ -313,7 +314,7 @@ export function MerchantSettlementsPage() {
                       <div className="flex items-center gap-2 rounded-lg border bg-success/8 px-3 py-1.5 text-[12px] text-success">
                         <CheckCircle2Icon className="size-3.5 shrink-0" />
                         <span className="min-w-0 break-all">
-                          打款流水号：
+                          {t("打款流水号：")}
                           <span className="font-mono">{w.payout_ref}</span>
                         </span>
                       </div>
@@ -322,22 +323,21 @@ export function MerchantSettlementsPage() {
                       <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-1.5 text-[12px] text-destructive">
                         <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
                         <span>
-                          驳回原因：{w.reject_reason}
-                          （冻结金额已退回可提现余额）
+                          {t("驳回原因：{{reject_reason}}（冻结金额已退回可提现余额）", { reject_reason: w.reject_reason })}
                         </span>
                       </div>
                     )}
                     {w.status === "pending" && (
                       <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
                         <ClockIcon className="size-3.5" />
-                        等待平台审核，申请金额已冻结
+                        {t("等待平台审核，申请金额已冻结")}
                       </div>
                     )}
                   </div>
                 )
               })}
             </div>
-            <Pagination list={withdrawals} unit="笔" />
+            <Pagination list={withdrawals} unit={t("笔")} />
           </div>
         )}
       </div>
@@ -385,14 +385,14 @@ function WithdrawalApplyDialog({
 
   const amountError = (() => {
     if (!amountInput.trim() || !method) return null
-    if (amountMicros === null || amountMicros <= 0) return "请输入有效的提现金额"
-    if (amountMicros % CENT_MICROS !== 0) return "金额最多保留两位小数"
-    if (amountMicros > balanceMicros) return "超出可提现余额"
+    if (amountMicros === null || amountMicros <= 0) return t("请输入有效的提现金额")
+    if (amountMicros % CENT_MICROS !== 0) return t("金额最多保留两位小数")
+    if (amountMicros > balanceMicros) return t("超出可提现余额")
     if (method.min_amount_micros && amountMicros < method.min_amount_micros)
-      return `单笔最低 ${formatUsdFromMicros(method.min_amount_micros)}`
+      return t("单笔最低 {{amount}}", { amount: formatUsdFromMicros(method.min_amount_micros) })
     if (method.max_amount_micros && amountMicros > method.max_amount_micros)
-      return `单笔最高 ${formatUsdFromMicros(method.max_amount_micros)}`
-    if (!quoted) return "金额不足以覆盖手续费"
+      return t("单笔最高 {{amount}}", { amount: formatUsdFromMicros(method.max_amount_micros) })
+    if (!quoted) return t("金额不足以覆盖手续费")
     return null
   })()
 
@@ -412,11 +412,11 @@ function WithdrawalApplyDialog({
     e.preventDefault()
     if (!method || submitting) return
     if (!amountMicros || amountError) {
-      toast.error(amountError ?? "请输入提现金额", "金额不合法")
+      toast.error(amountError ?? t("请输入提现金额"), t("金额不合法"))
       return
     }
     if (missingField) {
-      toast.error(`请填写「${missingField.label}」`, "收款信息不完整")
+      toast.error(t("请填写「{{label}}」", { label: missingField.label }), t("收款信息不完整"))
       return
     }
     setSubmitting(true)
@@ -429,12 +429,12 @@ function WithdrawalApplyDialog({
         ),
       })
       toast.success(
-        `已冻结 ${formatUsdFromMicros(created.amount_micros)}，预计到账 ${formatMoneyByCurrency(created.payout_amount_micros, created.payout_currency)}`,
-        "提现申请已提交",
+        t("已冻结 {{amount}}，预计到账 {{moneyByCurrency}}", { amount: formatUsdFromMicros(created.amount_micros), moneyByCurrency: formatMoneyByCurrency(created.payout_amount_micros, created.payout_currency) }),
+        t("提现申请已提交"),
       )
       onCreated()
     } catch (error) {
-      toast.error(errorMessage(error), "提交提现申请失败")
+      toast.error(errorMessage(error), t("提交提现申请失败"))
     } finally {
       setSubmitting(false)
     }
@@ -450,18 +450,18 @@ function WithdrawalApplyDialog({
       <DialogContent className="max-w-lg">
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1 pr-6">
-            <DialogTitle>申请提现</DialogTitle>
+            <DialogTitle>{t("申请提现")}</DialogTitle>
             <DialogDescription>
-              可提现余额{" "}
+              {t("可提现余额")}{" "}
               <span className="font-mono font-semibold text-foreground">
                 {formatUsdFromMicros(balanceMicros)}
               </span>
-              ，提交后申请金额会被冻结，审核驳回将自动解冻。
+              {t("，提交后申请金额会被冻结，审核驳回将自动解冻。")}
             </DialogDescription>
           </div>
 
           <div className="space-y-2">
-            <Label>提现方式</Label>
+            <Label>{t("提现方式")}</Label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {methods.map((m) => (
                 <button
@@ -480,9 +480,9 @@ function WithdrawalApplyDialog({
                 >
                   <div className="font-semibold text-foreground">{m.name}</div>
                   <div className="mt-0.5 text-[11px] text-muted-foreground">
-                    到账 {m.payout_currency} · 手续费 {feeLabel(m)}
+                    {t("到账 {{payout_currency}} · 手续费 {{feeLabel}}", { payout_currency: m.payout_currency, feeLabel: feeLabel(m) })}
                   </div>
-                  <div className="text-[11px] text-muted-foreground">单笔 {limitLabel(m)}</div>
+                  <div className="text-[11px] text-muted-foreground">{t("单笔 {{limitLabel}}", { limitLabel: limitLabel(m) })}</div>
                 </button>
               ))}
             </div>
@@ -493,13 +493,13 @@ function WithdrawalApplyDialog({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="wd-amount">提现金额（USD）</Label>
+              <Label htmlFor="wd-amount">{t("提现金额（USD）")}</Label>
               <button
                 type="button"
                 onClick={fillAll}
                 className="cursor-pointer text-[12px] font-medium text-primary hover:underline"
               >
-                全部提现
+                {t("全部提现")}
               </button>
             </div>
             <Input
@@ -515,7 +515,7 @@ function WithdrawalApplyDialog({
 
           {method && method.account_fields.length > 0 && (
             <div className="space-y-2.5">
-              <Label>收款账户</Label>
+              <Label>{t("收款账户")}</Label>
               {method.account_fields.map((field) => (
                 <div key={field.key} className="space-y-1">
                   <Label htmlFor={`wd-acct-${field.key}`} className="text-[12px] font-normal">
@@ -543,21 +543,21 @@ function WithdrawalApplyDialog({
           {method && quoted && !amountError && (
             <div className="space-y-1 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">冻结金额</span>
+                <span className="text-muted-foreground">{t("冻结金额")}</span>
                 <span className="font-mono">{formatUsdFromMicros(amountMicros ?? 0)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">手续费</span>
+                <span className="text-muted-foreground">{t("手续费")}</span>
                 <span className="font-mono">-{formatUsdFromMicros(quoted.fee_micros)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">汇率</span>
+                <span className="text-muted-foreground">{t("汇率")}</span>
                 <span className="font-mono">
                   {formatRateSnapshot(method.exchange_rate_micros, method.payout_currency)}
                 </span>
               </div>
               <div className="flex justify-between border-t pt-1">
-                <span className="font-semibold">预计到账</span>
+                <span className="font-semibold">{t("预计到账")}</span>
                 <span className="font-mono font-bold text-primary">
                   {formatMoneyByCurrency(quoted.payout_amount_micros, method.payout_currency)}
                 </span>
@@ -573,7 +573,7 @@ function WithdrawalApplyDialog({
               disabled={submitting}
               onClick={onClose}
             >
-              取消
+              {t("取消")}
             </Button>
             <Button
               type="submit"
@@ -581,7 +581,7 @@ function WithdrawalApplyDialog({
               disabled={submitting || !method || !amountMicros || Boolean(amountError)}
             >
               {submitting && <Loader2Icon className="animate-spin" />}
-              提交申请
+              {t("提交申请")}
             </Button>
           </div>
         </form>

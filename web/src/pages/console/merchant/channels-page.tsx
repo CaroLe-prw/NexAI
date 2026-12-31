@@ -48,6 +48,8 @@ import {
   formatMultiplierFromBps,
   formatPercentFromBps,
 } from "@/lib/format"
+import { t } from "@/lib/i18n"
+import { localizeBanReason, localizeCheckError } from "@/lib/server-text"
 import { useReloadAtChange } from "@/lib/use-multiplier-change"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
@@ -62,9 +64,9 @@ const CHANNEL_STATUS_META: Record<
   ChannelStatus,
   { label: string; variant: "success" | "secondary" | "destructive" }
 > = {
-  active: { label: "健康在线", variant: "success" },
-  disabled: { label: "已停用", variant: "secondary" },
-  unhealthy: { label: "自动熔断", variant: "destructive" },
+  active: { label: t("健康在线"), variant: "success" },
+  disabled: { label: t("已停用"), variant: "secondary" },
+  unhealthy: { label: t("自动熔断"), variant: "destructive" },
 }
 
 const TEST_POLL_INTERVAL_MS = 3000
@@ -131,11 +133,11 @@ export function MerchantChannelsPage() {
           for (const model of next.flatMap((c) => c.models)) {
             if (!pendingBefore.has(model.id) || isTestPending(model)) continue
             if (model.test_status === "passed") {
-              toast.success(`模型 ${model.base_model_id} 检测通过，已上架在售`, "检测通过")
+              toast.success(t("模型 {{base_model_id}} 检测通过，已上架在售", { base_model_id: model.base_model_id }), t("检测通过"))
             } else if (model.test_status === "failed") {
               toast.error(
-                model.test_error ?? "上游未正常响应",
-                `模型 ${model.base_model_id} 检测未通过`,
+                localizeCheckError(model.test_error ?? t("上游未正常响应")),
+                t("模型 {{base_model_id}} 检测未通过", { base_model_id: model.base_model_id }),
               )
             }
           }
@@ -160,7 +162,7 @@ export function MerchantChannelsPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setLoadError(errorMessage(error, "加载渠道失败，请稍后重试"))
+        setLoadError(errorMessage(error, t("加载渠道失败，请稍后重试")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -254,7 +256,7 @@ export function MerchantChannelsPage() {
       <div className="flex min-h-72 items-center justify-center">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2Icon className="size-4 animate-spin" />
-          正在加载商户资质...
+          {t("正在加载商户资质...")}
         </div>
       </div>
     )
@@ -267,16 +269,16 @@ export function MerchantChannelsPage() {
           <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/12 text-primary">
             <StoreIcon className="size-5" />
           </div>
-          <h1 className="mt-4 text-lg font-bold tracking-tight">需先通过商户入驻认证</h1>
+          <h1 className="mt-4 text-lg font-bold tracking-tight">{t("需先通过商户入驻认证")}</h1>
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            完成商户入驻申请并由平台审核通过后，即可在此接入上游渠道、读取模型并设置价格倍率。
+            {t("完成商户入驻申请并由平台审核通过后，即可在此接入上游渠道、读取模型并设置价格倍率。")}
           </p>
           <div className="mt-5">
             <Link
               to="/console/merchant/apply"
               className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
             >
-              前往商户入驻
+              {t("前往商户入驻")}
               <ArrowRightIcon className="size-3.5" />
             </Link>
           </div>
@@ -287,7 +289,7 @@ export function MerchantChannelsPage() {
 
   function openCreateDialog() {
     if (isSuspended) {
-      toast.error("商户资格已被封禁，暂无法新增渠道", "操作受限")
+      toast.error(t("商户资格已被封禁，暂无法新增渠道"), t("操作受限"))
       return
     }
     setEditingChannel(null)
@@ -297,7 +299,7 @@ export function MerchantChannelsPage() {
 
   function openEditDialog(channel: MerchantChannel, discover = false) {
     if (isSuspended) {
-      toast.error("商户资格已被封禁，暂无法编辑渠道与报价", "操作受限")
+      toast.error(t("商户资格已被封禁，暂无法编辑渠道与报价"), t("操作受限"))
       return
     }
     setEditingChannel(channel)
@@ -314,31 +316,31 @@ export function MerchantChannelsPage() {
     const after = saved.models[0]?.multiplier_bps
     if (saved.pending_multiplier_bps != null && !editingChannel?.pending_multiplier_bps) {
       toast(
-        `涨价到 ${formatMultiplierFromBps(saved.pending_multiplier_bps)} 已在模型广场预告，约 10 分钟后生效`,
+        t("涨价到 {{multiplier}} 已在模型广场预告，约 10 分钟后生效", { multiplier: formatMultiplierFromBps(saved.pending_multiplier_bps) }),
       )
     } else if (before !== undefined && after !== undefined && after < before) {
-      toast.success(`倍率已降为 ${formatMultiplierFromBps(after)}，立即生效`)
+      toast.success(t("倍率已降为 {{multiplier}}，立即生效", { multiplier: formatMultiplierFromBps(after) }))
     }
-    const prefix = isEdit ? `渠道「${saved.name}」已更新` : `渠道「${saved.name}」已创建`
+    const prefix = isEdit ? t("渠道「{{name}}」已更新", { name: saved.name }) : t("渠道「{{name}}」已创建", { name: saved.name })
     toast.success(
       pendingCount > 0
-        ? `${prefix}，${pendingCount} 个模型检测中，通过后自动上架`
+        ? t("{{prefix}}，{{count}} 个模型检测中，通过后自动上架", { prefix, count: pendingCount })
         : prefix,
-      isEdit ? "保存成功" : "渠道已接入",
+      isEdit ? t("保存成功") : t("渠道已接入"),
     )
   }
 
   async function handleRetestModel(model: ChannelListing) {
     if (isSuspended) {
-      toast.error("商户资格已被封禁，无法重新上架模型", "操作受限")
+      toast.error(t("商户资格已被封禁，无法重新上架模型"), t("操作受限"))
       return
     }
     setBusyKey(`listing:${model.id}`)
     try {
       replaceListing(await testListing(model.id))
-      toast(`模型 ${model.base_model_id} 已重新提交检测，通过后自动上架`)
+      toast(t("模型 {{base_model_id}} 已重新提交检测，通过后自动上架", { base_model_id: model.base_model_id }))
     } catch (error) {
-      toast.error(errorMessage(error, "检测失败，请稍后重试"), "检测失败")
+      toast.error(errorMessage(error, t("检测失败，请稍后重试")), t("检测失败"))
     } finally {
       setBusyKey(null)
     }
@@ -353,14 +355,14 @@ export function MerchantChannelsPage() {
         toast.error(
           next.last_error,
           isBreakerTripped(next)
-            ? `渠道「${channel.name}」测速失败，已自动熔断停用`
-            : `渠道「${channel.name}」测速失败`,
+            ? t("渠道「{{name}}」测速失败，已自动熔断停用", { name: channel.name })
+            : t("渠道「{{name}}」测速失败", { name: channel.name }),
         )
       } else {
-        toast.success(`渠道「${channel.name}」连通正常，延迟 ${next.last_latency_ms ?? "—"} ms`, "测速完成")
+        toast.success(t("渠道「{{name}}」连通正常，延迟 {{value}} ms", { name: channel.name, value: next.last_latency_ms ?? "—" }), t("测速完成"))
       }
     } catch (error) {
-      toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败")
+      toast.error(errorMessage(error, t("测速失败，请稍后重试")), t("测速失败"))
     } finally {
       setProbingId(null)
     }
@@ -372,7 +374,7 @@ export function MerchantChannelsPage() {
 
   async function handleToggleChannelStatus(channel: MerchantChannel) {
     if (isSuspended) {
-      toast.error("商户资格已被封禁，暂无法启用渠道", "操作受限")
+      toast.error(t("商户资格已被封禁，暂无法启用渠道"), t("操作受限"))
       return
     }
     const nextStatus = channel.status === "disabled" ? "active" : "disabled"
@@ -381,12 +383,12 @@ export function MerchantChannelsPage() {
       replaceChannel(await setChannelStatus(channel.id, nextStatus))
       toast.success(
         nextStatus === "active"
-          ? `渠道「${channel.name}」已启用并重新上架；若上游仍异常，下一轮探测会再次自动熔断停用`
-          : `渠道「${channel.name}」已停用，旗下模型暂停参与路由`,
-        "状态已更新",
+          ? t("渠道「{{name}}」已启用并重新上架；若上游仍异常，下一轮探测会再次自动熔断停用", { name: channel.name })
+          : t("渠道「{{name}}」已停用，旗下模型暂停参与路由", { name: channel.name }),
+        t("状态已更新"),
       )
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setBusyKey(null)
     }
@@ -394,7 +396,7 @@ export function MerchantChannelsPage() {
 
   async function handleToggleModelStatus(model: ChannelListing, active: boolean) {
     if (isSuspended) {
-      toast.error("商户资格已被封禁，无法重新上架模型", "操作受限")
+      toast.error(t("商户资格已被封禁，无法重新上架模型"), t("操作受限"))
       return
     }
     setBusyKey(`listing:${model.id}`)
@@ -402,12 +404,12 @@ export function MerchantChannelsPage() {
       const next = await updateListing(model.id, { status: active ? "active" : "paused" })
       replaceListing(next)
       if (isTestPending(next)) {
-        toast(`模型 ${model.base_model_id} 检测中，通过后自动上架`)
+        toast(t("模型 {{base_model_id}} 检测中，通过后自动上架", { base_model_id: model.base_model_id }))
       } else {
-        toast.success(active ? "模型报价已上架在售" : "模型报价已暂停路由", "状态已更新")
+        toast.success(active ? t("模型报价已上架在售") : t("模型报价已暂停路由"), t("状态已更新"))
       }
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setBusyKey(null)
     }
@@ -420,7 +422,7 @@ export function MerchantChannelsPage() {
       if (target.kind === "channel") {
         await deleteChannel(target.channel.id)
         setChannels((prev) => prev.filter((c) => c.id !== target.channel.id))
-        toast.success(`已删除上游渠道「${target.channel.name}」`, "删除成功")
+        toast.success(t("已删除上游渠道「{{name}}」", { name: target.channel.name }), t("删除成功"))
       } else {
         await deleteListing(target.modelId)
         setChannels((prev) =>
@@ -430,10 +432,10 @@ export function MerchantChannelsPage() {
               : { ...ch, models: ch.models.filter((m) => m.id !== target.modelId) },
           ),
         )
-        toast.success(`已从「${target.channelName}」移除模型 ${target.baseModelId}`, "移除成功")
+        toast.success(t("已从「{{channelName}}」移除模型 {{baseModelId}}", { channelName: target.channelName, baseModelId: target.baseModelId }), t("移除成功"))
       }
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     } finally {
       setDeleteTarget(null)
     }
@@ -445,21 +447,21 @@ export function MerchantChannelsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight">渠道与报价</h1>
+            <h1 className="text-xl font-bold tracking-tight">{t("渠道与报价")}</h1>
             {myMerchant.slug && (
               <Badge variant="outline" className="font-mono">
-                前缀 {myMerchant.slug}
+                {t("前缀 {{slug}}", { slug: myMerchant.slug })}
               </Badge>
             )}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            接入上游渠道后自动读取可用模型，直接在渠道下勾选模型并设置 0.001x ~ 5.00x 价格倍率即可参与网关路由。
+            {t("接入上游渠道后自动读取可用模型，直接在渠道下勾选模型并设置 0.001x ~ 5.00x 价格倍率即可参与网关路由。")}
           </p>
         </div>
 
         <Button onClick={openCreateDialog} disabled={isSuspended}>
           <PlusIcon />
-          接入渠道与报价
+          {t("接入渠道与报价")}
         </Button>
       </div>
 
@@ -468,9 +470,9 @@ export function MerchantChannelsPage() {
         <div className="flex items-start gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/8 p-4 text-xs">
           <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
           <div>
-            <div className="font-semibold text-destructive">商户资格已被平台封禁</div>
+            <div className="font-semibold text-destructive">{t("商户资格已被平台封禁")}</div>
             <p className="mt-0.5 text-muted-foreground">
-              {myMerchant.reject_reason ?? "当前商户所有在售模型已强制下架，渠道与报价暂处于只读状态。"}
+              {myMerchant.reject_reason ?? t("当前商户所有在售模型已强制下架，渠道与报价暂处于只读状态。")}
             </p>
           </div>
         </div>
@@ -479,7 +481,7 @@ export function MerchantChannelsPage() {
           <span>{loadError}</span>
           <Button size="xs" variant="outline" onClick={handleReload}>
             <RefreshCwIcon />
-            重新加载
+            {t("重新加载")}
           </Button>
         </div>
       ) : null}
@@ -488,53 +490,53 @@ export function MerchantChannelsPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>已接入渠道</span>
+            <span>{t("已接入渠道")}</span>
             <NetworkIcon className="size-3.5" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.totalChannels}
           </div>
           <div className="mt-0.5 text-[12px] text-muted-foreground">
-            其中 {stats.activeChannels} 条健康在线
+            {t("其中 {{activeChannels}} 条健康在线", { activeChannels: stats.activeChannels })}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>在售模型报价</span>
+            <span>{t("在售模型报价")}</span>
             <ActivityIcon className="size-3.5" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.activeModels}
           </div>
           <div className="mt-0.5 text-[12px] text-muted-foreground">
-            共配置 {stats.totalModels} 个模型映射
+            {t("共配置 {{totalModels}} 个模型映射", { totalModels: stats.totalModels })}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>平台抽成 / 商户实得</span>
+            <span>{t("平台抽成 / 商户实得")}</span>
             <StoreIcon className="size-3.5" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {formatPercentFromBps(10_000 - platformFeeBps)}
           </div>
           <div className="mt-0.5 text-[12px] text-muted-foreground">
-            平台抽成 {formatPercentFromBps(platformFeeBps)}（{platformFeeBps} bps）
+            {t("平台抽成 {{percent}}（{{platformFeeBps}} bps）", { percent: formatPercentFromBps(platformFeeBps), platformFeeBps })}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>平均探测延迟</span>
+            <span>{t("平均探测延迟")}</span>
             <GaugeIcon className="size-3.5" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
             {stats.avgLatency !== null ? `${stats.avgLatency} ms` : "—"}
           </div>
           <div className="mt-0.5 text-[12px] text-muted-foreground">
-            支持一键连通性测速
+            {t("支持一键连通性测速")}
           </div>
         </div>
       </div>
@@ -546,7 +548,7 @@ export function MerchantChannelsPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索渠道名、接口地址或模型 ID..."
+            placeholder={t("搜索渠道名、接口地址或模型 ID...")}
             className="h-9 pl-8 text-xs"
           />
         </div>
@@ -556,7 +558,7 @@ export function MerchantChannelsPage() {
             <>
               <div className="flex flex-wrap items-center gap-1">
                 {[
-                  ["all", "全部厂商"],
+                  ["all", t("全部厂商")],
                   ...tierVendors.map((vendor) => [vendor, vendor]),
                 ].map(([key, label]) => (
                   <button
@@ -582,10 +584,10 @@ export function MerchantChannelsPage() {
           <div className="flex flex-wrap items-center gap-1">
             {(
               [
-                ["all", "全部状态"],
-                ["active", "在线"],
-                ["disabled", "已停用"],
-                ["unhealthy", "异常"],
+                ["all", t("全部状态")],
+                ["active", t("在线")],
+                ["disabled", t("已停用")],
+                ["unhealthy", t("异常")],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -611,24 +613,24 @@ export function MerchantChannelsPage() {
         <div className="flex min-h-40 items-center justify-center rounded-2xl border bg-card">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2Icon className="size-4 animate-spin" />
-            正在加载渠道与报价...
+            {t("正在加载渠道与报价...")}
           </div>
         </div>
       ) : filteredChannels.length === 0 ? (
         <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
           <NetworkIcon className="mx-auto size-7 text-muted-foreground/60" />
           <div className="mt-3 text-sm font-semibold">
-            {channels.length === 0 ? "还没有接入任何上游渠道" : "没有匹配当前筛选条件的渠道"}
+            {channels.length === 0 ? t("还没有接入任何上游渠道") : t("没有匹配当前筛选条件的渠道")}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {channels.length === 0
-              ? "点击右上方「接入渠道与报价」，填好接口地址与 API Key 即可读取模型并设置倍率。"
-              : "尝试清空搜索关键词或切换协议/状态筛选。"}
+              ? t("点击右上方「接入渠道与报价」，填好接口地址与 API Key 即可读取模型并设置倍率。")
+              : t("尝试清空搜索关键词或切换协议/状态筛选。")}
           </p>
           {channels.length === 0 && !isSuspended && (
             <Button className="mt-4" onClick={openCreateDialog}>
               <PlusIcon />
-              接入第一条渠道
+              {t("接入第一条渠道")}
             </Button>
           )}
         </div>
@@ -637,7 +639,7 @@ export function MerchantChannelsPage() {
           {channelPages.items.map((channel) => {
             const tripped = isBreakerTripped(channel)
             const statusMeta = tripped
-              ? { label: "熔断停用", variant: "destructive" as const }
+              ? { label: t("熔断停用"), variant: "destructive" as const }
               : CHANNEL_STATUS_META[channel.status]
             const protocolMeta = PROTOCOL_META[channel.protocol]
             const activeCount = channel.models.filter(
@@ -667,7 +669,7 @@ export function MerchantChannelsPage() {
                       )}
                       {!channel.tier_id && (
                         <Badge variant="warning" className="shrink-0 text-[12px]">
-                          未分类，请编辑选择渠道类型
+                          {t("未分类，请编辑选择渠道类型")}
                         </Badge>
                       )}
                       {(!channel.tier_vendor ||
@@ -689,7 +691,7 @@ export function MerchantChannelsPage() {
                           />
                         )}
                       <span className="shrink-0 text-[12px] text-muted-foreground">
-                        {activeCount}/{channel.models.length} 个模型在售
+                        {t("{{activeCount}}/{{count}} 个模型在售", { activeCount, count: channel.models.length })}
                       </span>
                       {channel.description && (
                         <>
@@ -711,10 +713,10 @@ export function MerchantChannelsPage() {
                       <span className="truncate">{channel.base_url}</span>
                       <span>Key: {channel.api_key_hint}</span>
                       <span>
-                        {channel.rpm_limit ? `上限 ${channel.rpm_limit.toLocaleString("en-US")} RPM` : "不限 RPM"}
+                        {channel.rpm_limit ? t("上限 {{total}} RPM", { total: channel.rpm_limit.toLocaleString("en-US") }) : t("不限 RPM")}
                       </span>
                       <span>
-                        延迟 {channel.last_latency_ms !== null ? `${channel.last_latency_ms} ms` : "—"} ·{" "}
+                        {t("延迟")}{" "}{channel.last_latency_ms !== null ? `${channel.last_latency_ms} ms` : "—"} ·{" "}
                         {formatCheckedAt(channel.last_checked_at_ms)}
                       </span>
                     </div>
@@ -723,11 +725,11 @@ export function MerchantChannelsPage() {
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12px] text-destructive">
                         <AlertTriangleIcon className="size-3.5 shrink-0" />
                         <span>
-                          {formatCheckedAt(channel.breaker_tripped_at_ms)} 探测成功率过低，已自动熔断停用并从商户广场下架
+                          {t("{{checkedAt}} 探测成功率过低，已自动熔断停用并从商户广场下架", { checkedAt: formatCheckedAt(channel.breaker_tripped_at_ms) })}
                         </span>
-                        {channel.breaker_reason && <span>· {channel.breaker_reason}</span>}
+                        {channel.breaker_reason && <span>· {localizeCheckError(channel.breaker_reason)}</span>}
                         <span className="text-muted-foreground">
-                          · 请检查上游后点击「启用」恢复
+                          {t("· 请检查上游后点击「启用」恢复")}
                         </span>
                       </div>
                     )}
@@ -747,7 +749,7 @@ export function MerchantChannelsPage() {
                       onClick={() => handleSyncModels(channel)}
                     >
                       <RefreshCwIcon />
-                      读取模型
+                      {t("读取模型")}
                     </Button>
 
                     <Button
@@ -761,7 +763,7 @@ export function MerchantChannelsPage() {
                       ) : (
                         <GaugeIcon />
                       )}
-                      测速
+                      {t("测速")}
                     </Button>
 
                     <Button
@@ -771,7 +773,7 @@ export function MerchantChannelsPage() {
                       onClick={() => void handleToggleChannelStatus(channel)}
                     >
                       <PowerIcon />
-                      {channel.status === "disabled" ? "启用" : "停用"}
+                      {channel.status === "disabled" ? t("启用") : t("停用")}
                     </Button>
 
                     <Button
@@ -781,7 +783,7 @@ export function MerchantChannelsPage() {
                       onClick={() => openEditDialog(channel)}
                     >
                       <PencilIcon />
-                      编辑
+                      {t("编辑")}
                     </Button>
 
                     <Button
@@ -791,7 +793,7 @@ export function MerchantChannelsPage() {
                       onClick={() => setDeleteTarget({ kind: "channel", channel })}
                     >
                       <Trash2Icon />
-                      删除
+                      {t("删除")}
                     </Button>
                   </div>
                 </div>
@@ -799,7 +801,7 @@ export function MerchantChannelsPage() {
                 {/* 渠道下挂的模型与倍率列表 */}
                 {channel.models.length === 0 ? (
                   <div className="flex flex-col items-center justify-center gap-2 px-5 py-6 text-center text-xs text-muted-foreground">
-                    <span>该渠道尚未配置任何模型报价</span>
+                    <span>{t("该渠道尚未配置任何模型报价")}</span>
                     <Button
                       size="xs"
                       variant="outline"
@@ -807,7 +809,7 @@ export function MerchantChannelsPage() {
                       onClick={() => openEditDialog(channel)}
                     >
                       <PlusIcon />
-                      去选择模型并设置倍率
+                      {t("去选择模型并设置倍率")}
                     </Button>
                   </div>
                 ) : (
@@ -815,12 +817,12 @@ export function MerchantChannelsPage() {
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b bg-muted/30 text-muted-foreground">
-                          <th className="px-5 py-2.5 font-medium">标准模型 / 上游映射</th>
-                          <th className="px-4 py-2.5 font-medium">用户倍率 / 商户实得</th>
-                          <th className="px-4 py-2.5 font-medium">折算用户价 / 预计实得 (1M)</th>
-                          <th className="px-4 py-2.5 font-medium">限流</th>
-                          <th className="px-4 py-2.5 font-medium">上架状态</th>
-                          <th className="px-5 py-2.5 text-right font-medium">操作</th>
+                          <th className="px-5 py-2.5 font-medium">{t("标准模型 / 上游映射")}</th>
+                          <th className="px-4 py-2.5 font-medium">{t("用户倍率 / 商户实得")}</th>
+                          <th className="px-4 py-2.5 font-medium">{t("折算用户价 / 预计实得 (1M)")}</th>
+                          <th className="px-4 py-2.5 font-medium">{t("限流")}</th>
+                          <th className="px-4 py-2.5 font-medium">{t("上架状态")}</th>
+                          <th className="px-5 py-2.5 text-right font-medium">{t("操作")}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y">
@@ -847,7 +849,7 @@ export function MerchantChannelsPage() {
                                       {model.base_model_id}
                                       {!model.base_model_active && (
                                         <Badge variant="secondary" className="text-[11px]">
-                                          平台已停用
+                                          {t("平台已停用")}
                                         </Badge>
                                       )}
                                     </div>
@@ -863,7 +865,7 @@ export function MerchantChannelsPage() {
                                   {formatMultiplierFromBps(model.multiplier_bps)}
                                 </div>
                                 <div className="mt-1 font-mono text-[11px] text-success">
-                                  实得 {formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps))}
+                                  {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps)) })}
                                 </div>
                               </td>
 
@@ -882,7 +884,7 @@ export function MerchantChannelsPage() {
                                 <div className="text-muted-foreground">
                                   {model.rpm_limit
                                     ? `${model.rpm_limit.toLocaleString("en-US")} RPM`
-                                    : "跟随渠道"}
+                                    : t("跟随渠道")}
                                 </div>
                               </td>
 
@@ -897,50 +899,50 @@ export function MerchantChannelsPage() {
                                     onCheckedChange={(checked) =>
                                       void handleToggleModelStatus(model, checked)
                                     }
-                                    aria-label={`切换 ${model.base_model_id} 上架状态`}
+                                    aria-label={t("切换 {{base_model_id}} 上架状态", { base_model_id: model.base_model_id })}
                                   />
                                   {effectiveStatus === "active" && (
-                                    <Badge variant="success">在售</Badge>
+                                    <Badge variant="success">{t("在售")}</Badge>
                                   )}
                                   {effectiveStatus === "active" && isTestPending(model) && (
                                     <Badge variant="warning">
                                       <Loader2Icon className="size-3 animate-spin" />
-                                      复检中
+                                      {t("复检中")}
                                     </Badge>
                                   )}
                                   {effectiveStatus === "paused" && isTestFailed(model) && (
-                                    <Badge variant="destructive">检测未通过</Badge>
+                                    <Badge variant="destructive">{t("检测未通过")}</Badge>
                                   )}
                                   {effectiveStatus === "paused" && isTestPending(model) && (
                                     <Badge variant="warning">
                                       <Loader2Icon className="size-3 animate-spin" />
-                                      检测中
+                                      {t("检测中")}
                                     </Badge>
                                   )}
                                   {effectiveStatus === "paused" &&
                                     !isTestFailed(model) &&
                                     !isTestPending(model) && (
-                                      <Badge variant="secondary">已暂停</Badge>
+                                      <Badge variant="secondary">{t("已暂停")}</Badge>
                                     )}
                                   {rowBusy && (
                                     <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />
                                   )}
                                   {effectiveStatus === "banned" && (
-                                    <Badge variant="destructive">平台下架</Badge>
+                                    <Badge variant="destructive">{t("平台下架")}</Badge>
                                   )}
                                 </div>
                                 {model.status === "banned" && model.ban_reason && (
                                   <div className="mt-1 max-w-56 text-[12px] text-destructive">
-                                    下架原因：{model.ban_reason}
+                                    {t("下架原因：{{ban_reason}}", { ban_reason: localizeBanReason(model.ban_reason) })}
                                   </div>
                                 )}
                                 {!isSuspended && isTestFailed(model) && (
                                   <div className="mt-1 flex max-w-64 items-start gap-1.5">
                                     <span
                                       className="line-clamp-2 text-[12px] text-destructive"
-                                      title={model.test_error ?? undefined}
+                                      title={model.test_error ? localizeCheckError(model.test_error) : undefined}
                                     >
-                                      {model.test_error ?? "上游未正常响应"}
+                                      {localizeCheckError(model.test_error ?? t("上游未正常响应"))}
                                     </span>
                                     <Button
                                       size="xs"
@@ -950,7 +952,7 @@ export function MerchantChannelsPage() {
                                       onClick={() => void handleRetestModel(model)}
                                     >
                                       <RotateCcwIcon />
-                                      重新检测
+                                      {t("重新检测")}
                                     </Button>
                                   </div>
                                 )}
@@ -970,7 +972,7 @@ export function MerchantChannelsPage() {
                                       baseModelId: model.base_model_id,
                                     })
                                   }
-                                  aria-label={`移除 ${model.base_model_id}`}
+                                  aria-label={t("移除 {{base_model_id}}", { base_model_id: model.base_model_id })}
                                 >
                                   <Trash2Icon className="text-muted-foreground" />
                                 </Button>
@@ -987,7 +989,7 @@ export function MerchantChannelsPage() {
           })}
           <Pagination
             list={channelPages}
-            unit="条"
+            unit={t("条")}
             className="rounded-2xl border bg-card shadow-2xs"
           />
         </div>
@@ -1015,16 +1017,16 @@ export function MerchantChannelsPage() {
           if (!open) setDeleteTarget(null)
         }}
         title={
-          deleteTarget?.kind === "channel" ? "确认删除上游渠道" : "确认移除该模型报价"
+          deleteTarget?.kind === "channel" ? t("确认删除上游渠道") : t("确认移除该模型报价")
         }
         description={
           deleteTarget?.kind === "channel"
-            ? `删除渠道「${deleteTarget.channel.name}」后，该渠道下所有在售模型（共 ${deleteTarget.channel.models.length} 个）都会同步下线。`
+            ? t("删除渠道「{{name}}」后，该渠道下所有在售模型（共 {{count}} 个）都会同步下线。", { name: deleteTarget.channel.name, count: deleteTarget.channel.models.length })
             : deleteTarget?.kind === "model"
-              ? `确认从渠道「${deleteTarget.channelName}」移除模型 ${deleteTarget.baseModelId} 吗？`
+              ? t("确认从渠道「{{channelName}}」移除模型 {{baseModelId}} 吗？", { channelName: deleteTarget.channelName, baseModelId: deleteTarget.baseModelId })
               : ""
         }
-        confirmLabel="确认删除"
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => void handleConfirmDelete()}
       />

@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { XIcon } from "lucide-react"
 
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 function Dialog(props: DialogPrimitive.Root.Props) {
@@ -38,7 +39,7 @@ function DialogContent({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close
-            aria-label="关闭"
+            aria-label={t("关闭")}
             className="absolute top-4 right-4 flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             <XIcon className="size-4" />

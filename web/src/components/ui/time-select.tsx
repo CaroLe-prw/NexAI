@@ -6,6 +6,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+import { t } from "@/lib/i18n"
+
 const range = (length: number) => Array.from({ length }, (_, i) => String(i).padStart(2, "0"))
 const HOURS = range(24)
 const MINUTES = range(60)
@@ -29,7 +31,7 @@ export function TimeSelect({
     <div className="flex items-center gap-1.5">
       <TimePart
         id={id}
-        label={`${ariaLabel}：小时`}
+        label={t("{{ariaLabel}}：小时", { ariaLabel })}
         options={allowEndOfDay ? [...HOURS, END_OF_DAY_HOUR] : HOURS}
         value={hour}
         onChange={(next) =>
@@ -38,7 +40,7 @@ export function TimeSelect({
       />
       <span className="font-mono text-xs text-muted-foreground">:</span>
       <TimePart
-        label={`${ariaLabel}：分钟`}
+        label={t("{{ariaLabel}}：分钟", { ariaLabel })}
         options={hour === END_OF_DAY_HOUR ? ["00"] : MINUTES}
         value={minute}
         onChange={(next) => onValueChange(`${hour}:${next}`)}

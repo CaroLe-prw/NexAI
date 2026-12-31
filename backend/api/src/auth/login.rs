@@ -30,6 +30,7 @@ pub struct UserView {
     email: String,
     display_name: Option<String>,
     role: String,
+    language: Option<String>,
     read_only: bool,
     admin: Option<AdminAccess>,
 }
@@ -49,6 +50,7 @@ struct UserRow {
     display_name: Option<String>,
     role: String,
     status: String,
+    language: Option<String>,
 }
 
 impl UserView {
@@ -59,6 +61,7 @@ impl UserView {
             email: row.email,
             display_name: row.display_name,
             role: row.role,
+            language: row.language,
             read_only,
         })
     }
@@ -82,7 +85,7 @@ pub async fn login(
     limit::login_allowed(&state, &email, ip).await?;
 
     let row: Option<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE lower(email) = $1",
+        "SELECT id, email, password_hash, display_name, role, status, language FROM users WHERE lower(email) = $1",
     )
     .bind(&email)
     .fetch_optional(&state.db)
@@ -121,7 +124,7 @@ pub(crate) async fn establish_session(
     user_id: Uuid,
 ) -> Result<LoginResult, ApiError> {
     let row: Option<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE id = $1",
+        "SELECT id, email, password_hash, display_name, role, status, language FROM users WHERE id = $1",
     )
     .bind(user_id)
     .fetch_optional(&state.db)
@@ -159,7 +162,7 @@ pub async fn me(
     current: CurrentUser,
 ) -> Result<ApiResponse<UserView>, ApiError> {
     let row: Option<UserRow> = sqlx::query_as(
-        "SELECT id, email, password_hash, display_name, role, status FROM users WHERE id = $1",
+        "SELECT id, email, password_hash, display_name, role, status, language FROM users WHERE id = $1",
     )
     .bind(current.user_id)
     .fetch_optional(&state.db)

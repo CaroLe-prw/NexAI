@@ -9,6 +9,7 @@ mod create_admin;
 mod epay;
 mod finance;
 mod gmpay;
+mod language;
 mod legal;
 mod mail;
 mod market;
@@ -133,6 +134,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/account",
             get(auth::account::get).patch(auth::account::update),
         )
+        .route("/api/account/language", put(auth::account::set_language))
         .route(
             "/api/account/oauth/{provider}/link",
             post(auth::oauth::link::start),

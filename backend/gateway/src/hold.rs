@@ -202,22 +202,28 @@ fn check(funds: &Funds, held: Option<[Held; 2]>, estimate: i64) -> Result<(), Ga
     if let Some(limit) = funds.monthly_limit_micros {
         let remaining = limit - funds.monthly_spent_micros;
         if remaining <= 0 {
-            return refuse("monthly_limit_exceeded", "该 API Key 本月消费已达到限额");
+            return refuse(
+                "monthly_limit_exceeded",
+                "This API key has reached its monthly spending limit",
+            );
         }
         if !covers(remaining, key, estimate) {
             return refuse(
                 "monthly_limit_reserved",
-                "该 API Key 本月剩余限额不足以支持更多并发请求，请等待进行中的请求完成",
+                "The remaining monthly limit of this API key cannot cover more concurrent requests. Please wait for running requests to finish",
             );
         }
     }
     if funds.balance_micros <= 0 {
-        return refuse("insufficient_balance", "账户余额不足，请充值后重试");
+        return refuse(
+            "insufficient_balance",
+            "Insufficient balance. Please top up and try again",
+        );
     }
     if !covers(funds.balance_micros, user, estimate) {
         return refuse(
             "balance_reserved",
-            "账户余额不足以支持更多并发请求，请等待进行中的请求完成或充值",
+            "Your balance cannot cover more concurrent requests. Wait for running requests to finish, or top up",
         );
     }
     Ok(())
@@ -272,7 +278,11 @@ async fn load_funds(db: &PgPool, user_id: Uuid, key_id: Uuid) -> Result<Funds, G
     .await
     .map_err(internal("load available funds"))?;
     funds.ok_or_else(|| {
-        GatewayError::new(StatusCode::UNAUTHORIZED, "invalid_api_key", "API Key 无效")
+        GatewayError::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_api_key",
+            "Invalid API key",
+        )
     })
 }
 

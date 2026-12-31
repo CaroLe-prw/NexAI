@@ -9,7 +9,10 @@ use std::{
 
 use axum::{
     extract::{ConnectInfo, Path, Query, Request, State},
-    http::{HeaderMap, StatusCode, header::CONTENT_LENGTH},
+    http::{
+        HeaderMap, HeaderValue, StatusCode,
+        header::{CONTENT_LENGTH, USER_AGENT},
+    },
     response::Response,
 };
 use common::upstream::Protocol;
@@ -47,6 +50,7 @@ pub struct Call {
     pub body: Value,
     pub hide_usage: bool,
     pub anthropic_beta: Vec<String>,
+    pub user_agent: Option<HeaderValue>,
     pub started: Instant,
     key: AuthedKey,
     pricing: ModelPricing,
@@ -132,7 +136,7 @@ pub async fn gemini_models(
 }
 
 pub async fn not_found() -> Response {
-    GatewayError::new(StatusCode::NOT_FOUND, "not_found", "接口不存在")
+    GatewayError::new(StatusCode::NOT_FOUND, "not_found", "Not found")
         .into_response(Protocol::OpenAi, &new_request_id())
 }
 
@@ -216,23 +220,25 @@ async fn prepare(
         .await
         .map_err(|_| body_error())?;
     let mut body: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| GatewayError::invalid("请求体不是合法的 JSON"))?;
+        .map_err(|_| GatewayError::invalid("The request body is not valid JSON"))?;
     if !body.is_object() {
-        return Err(GatewayError::invalid("请求体必须是 JSON 对象"));
+        return Err(GatewayError::invalid(
+            "The request body must be a JSON object",
+        ));
     }
     let target = match &api {
         Api::Gemini(action) => gemini_target(action, &query)?,
         _ => body_target(&body)?,
     };
     if responses && body.get("background").and_then(Value::as_bool) == Some(true) {
-        return Err(GatewayError::invalid("暂不支持 background 后台模式"));
+        return Err(GatewayError::invalid("Background mode is not supported"));
     }
 
     let unknown_model = || {
         GatewayError::new(
             StatusCode::NOT_FOUND,
             "model_not_found",
-            format!("模型 {} 不存在或未上架", target.model),
+            format!("Model {} does not exist or is not available", target.model),
         )
     };
     let pricing = catalog::load_model(&state.db, &target.model)
@@ -241,7 +247,7 @@ async fn prepare(
     if !key.allows_model(&pricing.id) {
         return Err(auth::forbidden(
             "model_not_allowed",
-            format!("该 API Key 不允许调用模型 {}", pricing.id),
+            format!("This API key is not allowed to call model {}", pricing.id),
         ));
     }
     key.ensure_funds()?;
@@ -276,6 +282,10 @@ async fn prepare(
             .iter()
             .filter_map(|value| value.to_str().ok().map(str::to_owned))
             .collect(),
+        user_agent: headers
+            .get(USER_AGENT)
+            .filter(|value| !value.is_empty())
+            .cloned(),
         started,
         key,
         pricing,
@@ -368,7 +378,8 @@ async fn forward(
         if reply.is_closed() {
             let status =
                 StatusCode::from_u16(CLIENT_CLOSED_REQUEST).unwrap_or(StatusCode::BAD_REQUEST);
-            let error = GatewayError::new(status, "client_closed", "客户端已断开连接");
+            let error =
+                GatewayError::new(status, "client_closed", "The client closed the connection");
             let candidate = last.map(|(_, candidate)| candidate);
             return fail(state, call, candidate.as_ref(), error, None, reply).await;
         }
@@ -427,7 +438,7 @@ async fn forward(
             let error = GatewayError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate_limited",
-                "可用线路均已达到每分钟请求上限，请稍后重试",
+                "All available providers have reached their per-minute request limit. Please try again later",
             );
             fail(state, call, None, error, None, reply).await
         }
@@ -455,11 +466,13 @@ async fn plan(
     if candidates.is_empty() {
         return Err(unavailable(match (&call.merchant, any_protocol) {
             (_, true) => format!(
-                "模型 {model} 当前没有支持 {} 协议的线路，请改用该模型的原生接口",
+                "No provider of model {model} supports the {} protocol. Please use the native endpoint for this model",
                 call.protocol.as_str()
             ),
-            (Some(merchant), false) => format!("商户 {merchant} 当前没有可用的 {model} 线路"),
-            (None, false) => format!("模型 {model} 当前没有可用线路"),
+            (Some(merchant), false) => {
+                format!("Provider {merchant} has no available channel for {model}")
+            }
+            (None, false) => format!("Model {model} has no available provider"),
         }));
     }
     let (sticky, cooling) = tokio::join!(
@@ -483,7 +496,7 @@ async fn plan(
     );
     if routes.is_empty() {
         return Err(unavailable(format!(
-            "模型 {model} 没有符合该 API Key 路由条件的线路，请检查倍率上限、绑定线路或质量要求"
+            "No provider of model {model} matches the routing rules of this API key. Check its multiplier limit, selected providers and quality requirements"
         )));
     }
     Ok(routes)
@@ -611,7 +624,10 @@ fn body_error() -> GatewayError {
     GatewayError::new(
         StatusCode::PAYLOAD_TOO_LARGE,
         "request_too_large",
-        format!("请求体读取失败或超过 {} MB", MAX_BODY_BYTES / 1024 / 1024),
+        format!(
+            "The request body could not be read or exceeds {} MB",
+            MAX_BODY_BYTES / 1024 / 1024
+        ),
     )
 }
 
@@ -619,18 +635,18 @@ fn body_target(body: &Value) -> Result<Target, GatewayError> {
     let model = body
         .get("model")
         .and_then(Value::as_str)
-        .ok_or_else(|| GatewayError::invalid("缺少 model 参数"))?;
+        .ok_or_else(|| GatewayError::invalid("Missing required parameter: model"))?;
     let stream = match body.get("stream") {
         None | Some(Value::Null) => false,
         Some(value) => value
             .as_bool()
-            .ok_or_else(|| GatewayError::invalid("stream 参数必须是布尔值"))?,
+            .ok_or_else(|| GatewayError::invalid("The stream parameter must be a boolean"))?,
     };
     target(model, stream)
 }
 
 fn gemini_target(action: &str, query: &QueryMap) -> Result<Target, GatewayError> {
-    let unsupported = || GatewayError::new(StatusCode::NOT_FOUND, "not_found", "接口不存在");
+    let unsupported = || GatewayError::new(StatusCode::NOT_FOUND, "not_found", "Not found");
     let (model, method) = action.rsplit_once(':').ok_or_else(unsupported)?;
     match method {
         "generateContent" => target(model, false),
@@ -638,7 +654,7 @@ fn gemini_target(action: &str, query: &QueryMap) -> Result<Target, GatewayError>
             target(model, true)
         }
         "streamGenerateContent" => Err(GatewayError::invalid(
-            "流式接口仅支持 SSE 格式，请在地址后加上 ?alt=sse",
+            "Streaming only supports SSE. Add ?alt=sse to the URL",
         )),
         _ => Err(unsupported()),
     }
@@ -652,7 +668,7 @@ fn target(raw: &str, stream: bool) -> Result<Target, GatewayError> {
     };
     if model.is_empty() || model.contains('/') || merchant.is_some_and(str::is_empty) {
         return Err(GatewayError::invalid(
-            "model 参数无效，格式应为 模型ID 或 商户前缀/模型ID",
+            "Invalid model parameter. Use model-id or provider-prefix/model-id",
         ));
     }
     Ok(Target {

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use super::{email::verify_register_code, password};
 use crate::{
     finance::referral,
+    language::Language,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -15,6 +16,8 @@ pub struct Registration {
     code: String,
     #[serde(default)]
     invite_code: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -41,9 +44,10 @@ pub async fn register(
     let inviter_id = referral::resolve_inviter(&state.db, input.invite_code.as_deref()).await?;
     verify_register_code(&state, &email, &input.code).await?;
     let hash = password::hash(input.password).await?;
+    let language = input.language.as_deref().and_then(Language::parse);
     let result = sqlx::query(
         "WITH new_user AS (
-        INSERT INTO users (email, password_hash) VALUES ($1, $2)
+        INSERT INTO users (email, password_hash, language) VALUES ($1, $2, $4)
         ON CONFLICT (lower(email)) DO NOTHING RETURNING id
     ), new_referral AS (
         INSERT INTO referrals (invitee_id, inviter_id)
@@ -53,6 +57,7 @@ pub async fn register(
     .bind(&email)
     .bind(hash)
     .bind(inviter_id)
+    .bind(language.map(Language::as_str))
     .execute(&state.db)
     .await
     .map_err(internal("create user"))?;

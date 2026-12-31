@@ -9,6 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { t } from "@/lib/i18n"
 import { PAGE_SIZE_OPTIONS } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
@@ -40,7 +41,7 @@ function pageNumbers(current: number, last: number): (number | "start" | "end")[
 
 export function Pagination({
   list,
-  unit = "条",
+  unit = t("条"),
   className,
 }: {
   list: PagedList
@@ -74,14 +75,14 @@ export function Pagination({
     >
       <div className="flex flex-wrap items-center gap-2">
         <span>
-          共 {total.toLocaleString("en-US")} {unit} · 第 {page} / {last} 页
+          {t("共 {{total}} {{unit}} · 第 {{page}} / {{last}} 页", { total: total.toLocaleString("en-US"), unit, page, last })}
         </span>
         {loading && <Loader2Icon className="size-3.5 animate-spin" />}
         {!loading && error && (
           <span className="inline-flex items-center gap-2 text-destructive">
             {error}
             <Button size="xs" variant="outline" onClick={list.reload}>
-              重试
+              {t("重试")}
             </Button>
           </span>
         )}
@@ -96,23 +97,23 @@ export function Pagination({
             scrollToTop()
           }}
         >
-          <SelectTrigger aria-label="每页条数" className="h-7 w-auto rounded-lg px-2 text-[12px]">
-            <SelectValue>{(value: number | null) => `每页 ${value ?? pageSize} ${unit}`}</SelectValue>
+          <SelectTrigger aria-label={t("每页条数")} className="h-7 w-auto rounded-lg px-2 text-[12px]">
+            <SelectValue>{(value: number | null) => t("每页 {{value}} {{unit}}", { value: value ?? pageSize, unit })}</SelectValue>
           </SelectTrigger>
           <SelectContent align="end">
             {PAGE_SIZE_OPTIONS.map((size) => (
               <SelectItem key={size} value={size}>
-                每页 {size} {unit}
+                {t("每页 {{size}} {{unit}}", { size, unit })}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
 
         {last > 1 && (
-          <nav aria-label="分页" className="flex items-center gap-1">
+          <nav aria-label={t("分页")} className="flex items-center gap-1">
             <Button size="xs" variant="outline" disabled={page <= 1} onClick={() => goTo(page - 1)}>
               <ChevronLeftIcon />
-              上一页
+              {t("上一页")}
             </Button>
             <div className="hidden items-center gap-1 sm:flex">
               {pageNumbers(page, last).map((item) =>
@@ -121,7 +122,7 @@ export function Pagination({
                     key={item}
                     size="xs"
                     variant={item === page ? "default" : "ghost"}
-                    aria-label={`第 ${item} 页`}
+                    aria-label={t("第 {{item}} 页", { item })}
                     aria-current={item === page ? "page" : undefined}
                     className="min-w-7 font-mono"
                     onClick={() => goTo(item)}
@@ -141,7 +142,7 @@ export function Pagination({
               disabled={page >= last}
               onClick={() => goTo(page + 1)}
             >
-              下一页
+              {t("下一页")}
               <ChevronRightIcon />
             </Button>
           </nav>

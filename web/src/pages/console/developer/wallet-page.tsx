@@ -30,6 +30,8 @@ import {
   usdInputToMicros,
   formatMicrosExact,
 } from "@/lib/format"
+import { t } from "@/lib/i18n"
+import { localizeMemo } from "@/lib/server-text"
 import {
   listPaymentMethodOptions,
   type PayCurrency,
@@ -73,9 +75,9 @@ import {
 
 const CURRENCY_ORDER: readonly PayCurrency[] = ["CNY", "USDT", "USD"]
 const CURRENCY_LABEL: Record<PayCurrency, string> = {
-  CNY: "人民币 CNY",
+  CNY: t("人民币 CNY"),
   USDT: "USDT",
-  USD: "美元 USD",
+  USD: t("美元 USD"),
 }
 const CENT_MICROS = 10_000
 const RETURN_POLL_INTERVAL_MS = 3_000
@@ -156,8 +158,8 @@ export function WalletPage() {
       listRechargeOrders({ ...orderQuery, ...request }, signal),
     [orderQuery],
   )
-  const ledger = usePagedList(loadLedger, true, "账本流水加载失败")
-  const orders = usePagedList(loadOrders, true, "充值订单加载失败")
+  const ledger = usePagedList(loadLedger, true, t("账本流水加载失败"))
+  const orders = usePagedList(loadOrders, true, t("充值订单加载失败"))
   const { reload: reloadLedger } = ledger
   const { reload: reloadOrders, replaceItem: updateOrder } = orders
 
@@ -169,7 +171,7 @@ export function WalletPage() {
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        setDataError(errorMessage(error, "钱包数据加载失败"))
+        setDataError(errorMessage(error, t("钱包数据加载失败")))
       })
   }, [])
 
@@ -210,24 +212,24 @@ export function WalletPage() {
           updateOrder(order)
           if (order.status === "paid") {
             toast.success(
-              `已入账 ${formatUsdFromMicros(order.amount_micros)} USD`,
-              "充值支付成功",
+              t("已入账 {{amount}} USD", { amount: formatUsdFromMicros(order.amount_micros) }),
+              t("充值支付成功"),
             )
             clearReturnParam()
             reloadData()
           } else if (order.status !== "pending") {
-            toast.error(`订单状态：${RECHARGE_STATUS_META[order.status].label}`, "未完成支付")
+            toast.error(t("订单状态：{{label}}", { label: RECHARGE_STATUS_META[order.status].label }), t("未完成支付"))
             clearReturnParam()
           } else if (attempts < RETURN_POLL_ATTEMPTS) {
             timer = window.setTimeout(poll, RETURN_POLL_INTERVAL_MS)
           } else {
-            toast("暂未收到支付结果，如已付款请稍后刷新订单列表")
+            toast(t("暂未收到支付结果，如已付款请稍后刷新订单列表"))
             clearReturnParam()
           }
         })
         .catch((error: unknown) => {
           if (isAbortError(error)) return
-          toast.error(errorMessage(error), "订单查询失败")
+          toast.error(errorMessage(error), t("订单查询失败"))
           clearReturnParam()
         })
     }
@@ -247,7 +249,7 @@ export function WalletPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setMethodsError(errorMessage(error, "充值方式加载失败"))
+        setMethodsError(errorMessage(error, t("充值方式加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setMethodsLoading(false)
@@ -306,28 +308,28 @@ export function WalletPage() {
 
   const amountValidationError = useMemo(() => {
     if (parsedPayMicros === null || parsedPayMicros <= 0) {
-      return "请输入大于 0 的支付金额"
+      return t("请输入大于 0 的支付金额")
     }
     if (parsedPayMicros % CENT_MICROS !== 0) {
-      return "支付金额最多保留两位小数"
+      return t("支付金额最多保留两位小数")
     }
     if (!selectedMethod || creditedMicros === null) return null
     if (creditedMicros <= 0) {
-      return "支付金额不足以覆盖渠道手续费，请提高金额"
+      return t("支付金额不足以覆盖渠道手续费，请提高金额")
     }
     if (
       selectedMethod.min_amount_micros !== null &&
       creditedMicros < selectedMethod.min_amount_micros &&
       limitPay?.min != null
     ) {
-      return `${selectedMethod.name}单笔最低支付 ${formatCurrencyFromMicros(limitPay.min, selectedMethod.pay_currency)}（到账 ${formatUsdFromMicros(selectedMethod.min_amount_micros)}）`
+      return t("{{name}}单笔最低支付 {{currencyFromMicros}}（到账 {{amount}}）", { name: selectedMethod.name, currencyFromMicros: formatCurrencyFromMicros(limitPay.min, selectedMethod.pay_currency), amount: formatUsdFromMicros(selectedMethod.min_amount_micros) })
     }
     if (
       selectedMethod.max_amount_micros !== null &&
       creditedMicros > selectedMethod.max_amount_micros &&
       limitPay?.max != null
     ) {
-      return `${selectedMethod.name}单笔最高支付 ${formatCurrencyFromMicros(limitPay.max, selectedMethod.pay_currency)}（到账 ${formatUsdFromMicros(selectedMethod.max_amount_micros)}）`
+      return t("{{name}}单笔最高支付 {{currencyFromMicros}}（到账 {{amount}}）", { name: selectedMethod.name, currencyFromMicros: formatCurrencyFromMicros(limitPay.max, selectedMethod.pay_currency), amount: formatUsdFromMicros(selectedMethod.max_amount_micros) })
     }
     return null
   }, [parsedPayMicros, creditedMicros, selectedMethod, limitPay])
@@ -352,11 +354,11 @@ export function WalletPage() {
     e.preventDefault()
     if (creating) return
     if (!selectedMethod) {
-      toast.error("暂无可用的充值方式，请联系管理员配置", "无法创建订单")
+      toast.error(t("暂无可用的充值方式，请联系管理员配置"), t("无法创建订单"))
       return
     }
     if (amountValidationError || parsedPayMicros === null || !quote) {
-      toast.error(amountValidationError ?? "请检查充值金额", "无法创建订单")
+      toast.error(amountValidationError ?? t("请检查充值金额"), t("无法创建订单"))
       return
     }
     setCreating(true)
@@ -365,7 +367,7 @@ export function WalletPage() {
       orders.upsertItem(checkout.order)
       window.location.assign(checkout.pay_url)
     } catch (error) {
-      toast.error(errorMessage(error), "下单失败")
+      toast.error(errorMessage(error), t("下单失败"))
       setCreating(false)
     }
   }
@@ -378,9 +380,9 @@ export function WalletPage() {
       window.location.assign(checkout.pay_url)
     } catch (error) {
       if (isAlreadyPaid(error)) {
-        toast.success("该订单已支付成功并已入账，无需再次付款", "支付已完成")
+        toast.success(t("该订单已支付成功并已入账，无需再次付款"), t("支付已完成"))
       } else {
-        toast.error(errorMessage(error), "无法继续支付")
+        toast.error(errorMessage(error), t("无法继续支付"))
       }
       setPaying(false)
       setCheckoutOrderId(null)
@@ -396,12 +398,12 @@ export function WalletPage() {
     try {
       orders.upsertItem(await closeRechargeOrder(target.id))
       void refreshWallet()
-      toast.success(`已关闭待支付订单 ${target.id}`)
+      toast.success(t("已关闭待支付订单 {{id}}", { id: target.id }))
     } catch (error) {
       if (isAlreadyPaid(error)) {
-        toast.success("该订单已支付成功并已入账，未关闭", "支付已完成")
+        toast.success(t("该订单已支付成功并已入账，未关闭"), t("支付已完成"))
       } else {
-        toast.error(errorMessage(error), "关闭失败")
+        toast.error(errorMessage(error), t("关闭失败"))
       }
       reloadData()
     }
@@ -417,16 +419,16 @@ export function WalletPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">消费钱包与在线充值</h1>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("消费钱包与在线充值")}</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            查看消费钱包实时微美元余额，按支付渠道实时试算汇率与手续费并创建充值订单，核对每一笔不可篡改账本流水
+            {t("查看消费钱包实时微美元余额，按支付渠道实时试算汇率与手续费并创建充值订单，核对每一笔不可篡改账本流水")}
           </p>
         </div>
 
         <Button size="sm" variant="outline" disabled={dataLoading} onClick={reloadData}>
           <RefreshCwIcon className={dataLoading ? "animate-spin" : undefined} />
-          刷新
+          {t("刷新")}
         </Button>
       </div>
 
@@ -434,7 +436,7 @@ export function WalletPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
           <span>{dataError}</span>
           <Button size="xs" variant="outline" onClick={reloadData}>
-            重试
+            {t("重试")}
           </Button>
         </div>
       )}
@@ -450,10 +452,10 @@ export function WalletPage() {
                   <WalletIcon className="size-4.5" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-foreground">我的消费钱包</div>
+                  <div className="text-sm font-bold text-foreground">{t("我的消费钱包")}</div>
                   <div className="font-mono text-[12px] text-muted-foreground">
                     kind = consumer ·{" "}
-                    {wallet ? `更新于 ${formatTimestampMinutes(wallet.updated_at_ms)}` : "加载中…"}
+                    {wallet ? t("更新于 {{time}}", { time: formatTimestampMinutes(wallet.updated_at_ms) }) : t("加载中…")}
                   </div>
                 </div>
               </div>
@@ -461,14 +463,14 @@ export function WalletPage() {
               {isNegative ? (
                 <Badge variant="destructive">
                   <AlertTriangleIcon />
-                  已透支
+                  {t("已透支")}
                 </Badge>
               ) : isLowBalance ? (
-                <Badge variant="warning">余额偏低</Badge>
+                <Badge variant="warning">{t("余额偏低")}</Badge>
               ) : (
                 <Badge variant="success">
                   <CheckCircle2Icon />
-                  状态正常
+                  {t("状态正常")}
                 </Badge>
               )}
             </div>
@@ -480,7 +482,7 @@ export function WalletPage() {
                 isNegative && "border-destructive/40 bg-destructive/5",
               )}
             >
-              <div className="text-xs text-muted-foreground">当前可用余额（USD）</div>
+              <div className="text-xs text-muted-foreground">{t("当前可用余额（USD）")}</div>
               <div
                 className={cn(
                   "mt-1 font-mono text-3xl font-bold tracking-tight sm:text-4xl",
@@ -491,7 +493,7 @@ export function WalletPage() {
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 <span className="font-mono">
-                  精确余额：{wallet ? formatMicrosExact(wallet.balance_micros) : "—"} micros
+                  {t("精确余额：")}{wallet ? formatMicrosExact(wallet.balance_micros) : "—"} micros
                 </span>
                 <span>1 USD = 1,000,000 micros</span>
               </div>
@@ -500,19 +502,19 @@ export function WalletPage() {
             {/* 4 项紧凑统计 */}
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-xl border bg-background/80 px-3 py-2.5">
-                <div className="text-[12px] text-muted-foreground">近 30 天调用消耗</div>
+                <div className="text-[12px] text-muted-foreground">{t("近 30 天调用消耗")}</div>
                 <div className="mt-1 font-mono text-sm font-bold text-foreground">
                   {formatUsdFromMicros(summary.spent30dMicros)}
                 </div>
               </div>
               <div className="rounded-xl border bg-background/80 px-3 py-2.5">
-                <div className="text-[12px] text-muted-foreground">累计已充值入账</div>
+                <div className="text-[12px] text-muted-foreground">{t("累计已充值入账")}</div>
                 <div className="mt-1 font-mono text-sm font-bold text-success">
                   {formatUsdFromMicros(summary.paidRechargeTotalMicros)}
                 </div>
               </div>
               <div className="rounded-xl border bg-background/80 px-3 py-2.5">
-                <div className="text-[12px] text-muted-foreground">冻结金额</div>
+                <div className="text-[12px] text-muted-foreground">{t("冻结金额")}</div>
                 <div className="mt-1 font-mono text-sm font-semibold text-muted-foreground">
                   {wallet ? formatUsdFromMicros(wallet.frozen_micros) : "—"}
                 </div>
@@ -526,7 +528,7 @@ export function WalletPage() {
                 className="cursor-pointer rounded-xl border bg-background/80 px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/30"
               >
                 <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-                  <span>待支付订单</span>
+                  <span>{t("待支付订单")}</span>
                   <ArrowRightIcon className="size-3" />
                 </div>
                 <div
@@ -535,7 +537,7 @@ export function WalletPage() {
                     summary.pendingOrdersCount > 0 ? "text-warning" : "text-foreground",
                   )}
                 >
-                  {summary.pendingOrdersCount} 笔
+                  {t("{{pendingOrdersCount}} 笔", { pendingOrdersCount: summary.pendingOrdersCount })}
                 </div>
               </button>
             </div>
@@ -549,18 +551,18 @@ export function WalletPage() {
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <KeyRoundIcon className="size-3.5 text-primary" />
-                管理 API Key
+                {t("管理 API Key")}
               </Link>
               <Link
                 to="/console/usage"
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
               >
                 <ActivityIcon className="size-3.5 text-primary" />
-                查看调用明细
+                {t("查看调用明细")}
               </Link>
             </div>
             <p className="text-[12px] leading-relaxed text-muted-foreground">
-              网关按微美元实时计费，无最低月租；流式请求在结束结算时若余额略有不足可能短暂显示为负，下次充值将自动抵扣。
+              {t("网关按微美元实时计费，无最低月租；流式请求在结束结算时若余额略有不足可能短暂显示为负，下次充值将自动抵扣。")}
             </p>
           </div>
         </div>
@@ -575,10 +577,10 @@ export function WalletPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CoinsIcon className="size-4 text-primary" />
-                <h2 className="text-sm font-bold text-foreground">在线充值（创建充值订单）</h2>
+                <h2 className="text-sm font-bold text-foreground">{t("在线充值（创建充值订单）")}</h2>
               </div>
               <span className="text-[12px] text-muted-foreground">
-                下单时锁定渠道汇率快照，不受后续汇率调整影响
+                {t("下单时锁定渠道汇率快照，不受后续汇率调整影响")}
               </span>
             </div>
 
@@ -586,18 +588,18 @@ export function WalletPage() {
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-foreground">
-                  1. 选择支付币种与金额{activeCurrency ? `（${activeCurrency}）` : ""}
+                  {t("1. 选择支付币种与金额")}{activeCurrency ? t("（{{source}}）", { source: activeCurrency }) : ""}
                 </span>
                 {selectedMethod && limitPay && (
                   <span className="font-mono text-[12px] text-muted-foreground">
-                    限额：
+                    {t("限额：")}
                     {limitPay.min !== null
                       ? formatCurrencyFromMicros(limitPay.min, selectedMethod.pay_currency)
-                      : "不限"}
+                      : t("不限")}
                     {" ~ "}
                     {limitPay.max !== null
                       ? formatCurrencyFromMicros(limitPay.max, selectedMethod.pay_currency)
-                      : "不限"}
+                      : t("不限")}
                   </span>
                 )}
               </div>
@@ -651,12 +653,12 @@ export function WalletPage() {
                   step="0.01"
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
-                  placeholder={`输入实际支付金额（${activeCurrency ?? "USD"}）`}
+                  placeholder={t("输入实际支付金额（{{value}}）", { value: activeCurrency ?? "USD" })}
                   aria-invalid={amountValidationError !== null}
                   className="h-10 pl-8 pr-20 font-mono text-sm"
                 />
                 <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-[12px] text-muted-foreground">
-                  {activeCurrency ?? "USD"} 支付
+                  {t("{{value}} 支付", { value: activeCurrency ?? "USD" })}
                 </span>
               </div>
               {amountValidationError && (
@@ -666,20 +668,20 @@ export function WalletPage() {
 
             {/* 2. 选择充值方式 */}
             <div className="space-y-2">
-              <div className="text-xs font-semibold text-foreground">2. 选择支付方式</div>
+              <div className="text-xs font-semibold text-foreground">{t("2. 选择支付方式")}</div>
               {activeMethods.length === 0 && (
                 <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background px-3 py-6 text-center text-[12px] text-muted-foreground">
                   {methodsLoading ? (
-                    <span>正在加载充值方式…</span>
+                    <span>{t("正在加载充值方式…")}</span>
                   ) : methodsError ? (
                     <>
                       <span className="text-destructive">{methodsError}</span>
                       <Button type="button" size="xs" variant="outline" onClick={reloadMethods}>
-                        重试
+                        {t("重试")}
                       </Button>
                     </>
                   ) : (
-                    <span>平台暂未开放充值方式，请稍后再试或联系管理员</span>
+                    <span>{t("平台暂未开放充值方式，请稍后再试或联系管理员")}</span>
                   )}
                 </div>
               )}
@@ -716,7 +718,7 @@ export function WalletPage() {
                       </div>
                       <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
                         <span>{formatExchangeRate(method.exchange_rate_micros, method.pay_currency)}</span>
-                        <span>手续费：{formatFeeRule(method)}</span>
+                        <span>{t("手续费：{{feeRule}}", { feeRule: formatFeeRule(method) })}</span>
                       </div>
                     </button>
                   )
@@ -729,7 +731,7 @@ export function WalletPage() {
           <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
             <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
               <div>
-                <div className="text-[12px] text-muted-foreground">钱包到账金额</div>
+                <div className="text-[12px] text-muted-foreground">{t("钱包到账金额")}</div>
                 <div className="mt-0.5 font-mono font-semibold text-foreground">
                   {quote && creditedMicros !== null
                     ? `${formatUsdFromMicros(creditedMicros)} USD`
@@ -738,19 +740,19 @@ export function WalletPage() {
               </div>
               <div>
                 <div className="text-[12px] text-muted-foreground">
-                  渠道手续费（{selectedMethod ? formatFeeRule(selectedMethod) : "—"}）
+                  {t("渠道手续费（")}{selectedMethod ? formatFeeRule(selectedMethod) : "—"}{t("）")}
                 </div>
                 <div className="mt-0.5 font-mono font-semibold text-foreground">
                   {quote
                     ? quote.feeMicros > 0
                       ? `+${formatUsdFromMicros(quote.feeMicros)} USD`
-                      : "$0.00（免手续费）"
+                      : t("$0.00（免手续费）")
                     : "—"}
                 </div>
               </div>
               <div>
                 <div className="text-[12px] text-muted-foreground">
-                  实际应付（{selectedMethod?.pay_currency ?? "—"}）
+                  {t("实际应付（{{value}}）", { value: selectedMethod?.pay_currency ?? "—" })}
                 </div>
                 <div className="mt-0.5 font-mono text-base font-bold text-primary">
                   {quote && selectedMethod
@@ -769,7 +771,7 @@ export function WalletPage() {
                         selectedMethod.exchange_rate_micros,
                         selectedMethod.pay_currency,
                       )
-                    : "暂无可用汇率"}
+                    : t("暂无可用汇率")}
                 </span>
               </span>
 
@@ -779,8 +781,8 @@ export function WalletPage() {
               >
                 <CreditCardIcon />
                 {quote && selectedMethod
-                  ? `创建充值订单 · 应付 ${formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency)}`
-                  : "创建充值订单"}
+                  ? t("创建充值订单 · 应付 {{currencyFromMicros}}", { currencyFromMicros: formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency) })
+                  : t("创建充值订单")}
               </Button>
             </div>
           </div>
@@ -802,7 +804,7 @@ export function WalletPage() {
               )}
             >
               <ReceiptTextIcon className="size-3.5" />
-              <span>账本变动流水</span>
+              <span>{t("账本变动流水")}</span>
               <span
                 className={cn(
                   "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -824,7 +826,7 @@ export function WalletPage() {
               )}
             >
               <CreditCardIcon className="size-3.5" />
-              <span>充值订单记录</span>
+              <span>{t("充值订单记录")}</span>
               {summary.pendingOrdersCount > 0 ? (
                 <span
                   className={cn(
@@ -834,7 +836,7 @@ export function WalletPage() {
                       : "bg-warning/15 text-warning",
                   )}
                 >
-                  {summary.pendingOrdersCount} 待支付
+                  {t("{{pendingOrdersCount}} 待支付", { pendingOrdersCount: summary.pendingOrdersCount })}
                 </span>
               ) : (
                 <span
@@ -859,7 +861,7 @@ export function WalletPage() {
                 <Input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
-                  placeholder="搜索流水 ID、关联单号或备注..."
+                  placeholder={t("搜索流水 ID、关联单号或备注...")}
                   className="h-10 pl-8 text-xs"
                 />
               </div>
@@ -868,13 +870,13 @@ export function WalletPage() {
                 <div className="inline-flex flex-wrap rounded-xl border bg-muted/40 p-0.5 text-xs">
                   {(
                     [
-                      ["all", "全部类型"],
-                      ["recharge", "在线充值"],
-                      ["usage", "调用扣费"],
-                      ["refund", "订单退款"],
-                      ["adjustment", "平台调账"],
-                      ["referral_transfer", "返利转入"],
-                      ["referral_reversal", "返利扣回"],
+                      ["all", t("全部类型")],
+                      ["recharge", t("在线充值")],
+                      ["usage", t("调用扣费")],
+                      ["refund", t("订单退款")],
+                      ["adjustment", t("平台调账")],
+                      ["referral_transfer", t("返利转入")],
+                      ["referral_reversal", t("返利扣回")],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -896,9 +898,9 @@ export function WalletPage() {
                 <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
                   {(
                     [
-                      ["all", "全部时间"],
-                      ["7d", "近 7 天"],
-                      ["30d", "近 30 天"],
+                      ["all", t("全部时间")],
+                      ["7d", t("近 7 天")],
+                      ["30d", t("近 30 天")],
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -927,15 +929,15 @@ export function WalletPage() {
                   <>
                     <div className="text-sm font-semibold text-destructive">{ledger.error}</div>
                     <Button size="xs" variant="outline" className="mt-3" onClick={ledger.reload}>
-                      重试
+                      {t("重试")}
                     </Button>
                   </>
                 ) : (
                   <>
                 <ReceiptTextIcon className="mx-auto size-7 text-muted-foreground/60" />
-                <div className="mt-3 text-sm font-semibold">没有匹配的账本流水</div>
+                <div className="mt-3 text-sm font-semibold">{t("没有匹配的账本流水")}</div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  尝试切换业务类型、时间范围或清空搜索关键词。
+                  {t("尝试切换业务类型、时间范围或清空搜索关键词。")}
                 </p>
                   </>
                 )}
@@ -951,11 +953,11 @@ export function WalletPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-3 font-medium">流水 ID / 记账时间</th>
-                        <th className="px-4 py-3 font-medium">业务类型</th>
-                        <th className="px-4 py-3 text-right font-medium">变动金额</th>
-                        <th className="px-4 py-3 text-right font-medium">变动后余额</th>
-                        <th className="px-4 py-3 font-medium">关联单号与说明</th>
+                        <th className="px-4 py-3 font-medium">{t("流水 ID / 记账时间")}</th>
+                        <th className="px-4 py-3 font-medium">{t("业务类型")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("变动金额")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("变动后余额")}</th>
+                        <th className="px-4 py-3 font-medium">{t("关联单号与说明")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -998,7 +1000,7 @@ export function WalletPage() {
                               )}
                               {entry.memo && (
                                 <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
-                                  {entry.memo}
+                                  {localizeMemo(entry.memo)}
                                 </div>
                               )}
                             </td>
@@ -1021,7 +1023,7 @@ export function WalletPage() {
                 <Input
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
-                  placeholder="搜索订单号、支付渠道或渠道交易号..."
+                  placeholder={t("搜索订单号、支付渠道或渠道交易号...")}
                   className="h-10 pl-8 text-xs"
                 />
               </div>
@@ -1029,12 +1031,12 @@ export function WalletPage() {
               <div className="inline-flex flex-wrap rounded-xl border bg-muted/40 p-0.5 text-xs">
                 {(
                   [
-                    ["all", "全部状态"],
-                    ["pending", "待支付"],
-                    ["paid", "已支付"],
-                    ["closed", "已关闭"],
-                    ["failed", "失败"],
-                    ["refunded", "已退款"],
+                    ["all", t("全部状态")],
+                    ["pending", t("待支付")],
+                    ["paid", t("已支付")],
+                    ["closed", t("已关闭")],
+                    ["failed", t("失败")],
+                    ["refunded", t("已退款")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -1062,15 +1064,15 @@ export function WalletPage() {
                   <>
                     <div className="text-sm font-semibold text-destructive">{orders.error}</div>
                     <Button size="xs" variant="outline" className="mt-3" onClick={orders.reload}>
-                      重试
+                      {t("重试")}
                     </Button>
                   </>
                 ) : (
                   <>
                 <CreditCardIcon className="mx-auto size-7 text-muted-foreground/60" />
-                <div className="mt-3 text-sm font-semibold">没有匹配的充值订单</div>
+                <div className="mt-3 text-sm font-semibold">{t("没有匹配的充值订单")}</div>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  在上方选择金额与支付方式即可立即发起新的充值订单。
+                  {t("在上方选择金额与支付方式即可立即发起新的充值订单。")}
                 </p>
                   </>
                 )}
@@ -1086,13 +1088,13 @@ export function WalletPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-3 font-medium">订单号 / 下单时间</th>
-                        <th className="px-4 py-3 font-medium">支付方式与汇率快照</th>
-                        <th className="px-4 py-3 text-right font-medium">到账金额</th>
-                        <th className="px-4 py-3 text-right font-medium">手续费</th>
-                        <th className="px-4 py-3 text-right font-medium">实付金额</th>
-                        <th className="px-4 py-3 font-medium">状态与渠道交易号</th>
-                        <th className="px-4 py-3 text-right font-medium">操作</th>
+                        <th className="px-4 py-3 font-medium">{t("订单号 / 下单时间")}</th>
+                        <th className="px-4 py-3 font-medium">{t("支付方式与汇率快照")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("到账金额")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("手续费")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("实付金额")}</th>
+                        <th className="px-4 py-3 font-medium">{t("状态与渠道交易号")}</th>
+                        <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -1145,7 +1147,7 @@ export function WalletPage() {
                                     size="xs"
                                     onClick={() => setCheckoutOrderId(order.id)}
                                   >
-                                    继续支付
+                                    {t("继续支付")}
                                   </Button>
                                   <Button
                                     size="xs"
@@ -1154,13 +1156,13 @@ export function WalletPage() {
                                     onClick={() => setClosingOrder(order)}
                                   >
                                     <XIcon />
-                                    关闭
+                                    {t("关闭")}
                                   </Button>
                                 </div>
                               ) : (
                                 <span className="text-[12px] text-muted-foreground">
                                   {order.paid_at_ms
-                                    ? `支付于 ${formatTimestampMinutes(order.paid_at_ms)}`
+                                    ? t("支付于 {{time}}", { time: formatTimestampMinutes(order.paid_at_ms) })
                                     : "—"}
                                 </span>
                               )}
@@ -1171,7 +1173,7 @@ export function WalletPage() {
                     </tbody>
                   </table>
                 </div>
-                <Pagination list={orders} unit="笔" />
+                <Pagination list={orders} unit={t("笔")} />
               </div>
             )}
           </div>
@@ -1182,7 +1184,7 @@ export function WalletPage() {
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
           <CheckCircle2Icon className="size-3.5 text-primary" />
-          下单后跳转支付网关收银台付款，支付结果以网关异步通知为准，入账后余额与账本流水实时更新；待支付订单 30 分钟未付款自动关闭。
+          {t("下单后跳转支付网关收银台付款，支付结果以网关异步通知为准，入账后余额与账本流水实时更新；待支付订单 30 分钟未付款自动关闭。")}
         </span>
       </div>
 
@@ -1204,13 +1206,13 @@ export function WalletPage() {
         onOpenChange={(open) => {
           if (!open) setClosingOrder(null)
         }}
-        title="关闭该待支付充值订单？"
+        title={t("关闭该待支付充值订单？")}
         description={
           closingOrder
-            ? `关闭订单 ${closingOrder.id}（应付 ${formatCurrencyFromMicros(closingOrder.pay_amount_micros, closingOrder.pay_currency)}）后将无法再支付该笔订单，如需充值请重新下单。`
+            ? t("关闭订单 {{id}}（应付 {{currencyFromMicros}}）后将无法再支付该笔订单，如需充值请重新下单。", { id: closingOrder.id, currencyFromMicros: formatCurrencyFromMicros(closingOrder.pay_amount_micros, closingOrder.pay_currency) })
             : ""
         }
-        confirmLabel="确认关闭订单"
+        confirmLabel={t("确认关闭订单")}
         tone="destructive"
         onConfirm={() => void handleConfirmCloseOrder()}
       />

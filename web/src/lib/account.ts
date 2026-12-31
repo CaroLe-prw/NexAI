@@ -1,4 +1,5 @@
 import { request } from "./api"
+import type { Language } from "./i18n"
 import type { OAuthProviderKey } from "./oauth"
 
 export type LinkedAccount = {
@@ -57,4 +58,8 @@ export function unlinkOAuthAccount(id: string) {
   return request<null>(`/api/account/oauth/accounts/${encodeURIComponent(id)}`, {
     method: "DELETE",
   })
+}
+
+export function saveAccountLanguage(language: Language) {
+  return request<null>("/api/account/language", { method: "PUT", body: { language } })
 }

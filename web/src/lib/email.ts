@@ -1,4 +1,5 @@
 import { request } from "./api"
+import { language } from "./i18n"
 
 export type AuthFeatures = {
   email_enabled: boolean
@@ -19,7 +20,7 @@ export async function getAuthFeatures(signal?: AbortSignal): Promise<AuthFeature
 export function sendRegisterCode(email: string) {
   return request<unknown>("/api/auth/register/code", {
     method: "POST",
-    body: { email },
+    body: { email, language },
   })
 }
 
@@ -31,14 +32,14 @@ export function registerWithCode(
 ) {
   return request<{ email: string }>("/api/auth/register", {
     method: "POST",
-    body: { email, password, code, invite_code: inviteCode },
+    body: { email, password, code, invite_code: inviteCode, language },
   })
 }
 
 export function forgotPassword(email: string) {
   return request<unknown>("/api/auth/password/forgot", {
     method: "POST",
-    body: { email },
+    body: { email, language },
   })
 }
 
@@ -80,6 +81,10 @@ export type EmailSettings = {
   code_body: string | null
   reset_subject: string | null
   reset_body: string | null
+  code_subject_en: string | null
+  code_body_en: string | null
+  reset_subject_en: string | null
+  reset_body_en: string | null
   defaults: EmailTemplateDefaults
   updated_at_ms: number
 }
@@ -89,6 +94,10 @@ export type EmailTemplateDefaults = {
   code_body: string
   reset_subject: string
   reset_body: string
+  code_subject_en: string
+  code_body_en: string
+  reset_subject_en: string
+  reset_body_en: string
 }
 
 export type EmailSettingsInput = {
@@ -106,6 +115,10 @@ export type EmailSettingsInput = {
   code_body: string | null
   reset_subject: string | null
   reset_body: string | null
+  code_subject_en: string | null
+  code_body_en: string | null
+  reset_subject_en: string | null
+  reset_body_en: string | null
 }
 
 export function getAdminEmailSettings(signal?: AbortSignal) {

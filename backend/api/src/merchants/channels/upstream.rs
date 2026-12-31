@@ -1,7 +1,9 @@
 use std::time::{Duration, Instant};
 
 pub use common::upstream::Protocol;
-use common::upstream::{PinnedAddrs, ResolveError, authorize, is_public_ip, parse_ip_host};
+use common::upstream::{
+    CHECK_USER_AGENT, PinnedAddrs, ResolveError, authorize, is_public_ip, parse_ip_host,
+};
 use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
 use serde_json::Value;
 
@@ -117,7 +119,7 @@ pub async fn list_models(
 async fn pinned_client(url: &Url, timeout: Duration) -> Result<Client, UpstreamFailure> {
     let pinned = resolve_public(url).await?;
     let mut builder = Client::builder()
-        .user_agent(concat!("nexai-api/", env!("CARGO_PKG_VERSION")))
+        .user_agent(CHECK_USER_AGENT)
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(timeout)
         .redirect(Policy::none());

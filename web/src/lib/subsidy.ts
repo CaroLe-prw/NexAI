@@ -1,13 +1,14 @@
 import { normalizePage, request, withQuery, type Page } from "./api"
 import { formatUsdFromMicros } from "./format"
+import { t } from "./i18n"
 
 export type SubsidyKind = "probe" | "pelican" | "candy" | "fingerprint"
 
 export const SUBSIDY_KIND_LABEL: Record<SubsidyKind, string> = {
-  probe: "探测",
-  pelican: "绘图",
-  candy: "糖果题",
-  fingerprint: "指纹",
+  probe: t("探测"),
+  pelican: t("绘图"),
+  candy: t("糖果题"),
+  fingerprint: t("指纹"),
 }
 
 export type SubsidyEntry = {

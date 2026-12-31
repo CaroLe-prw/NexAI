@@ -1,4 +1,6 @@
+import type { Language } from "./i18n"
 import type { LegalKind } from "./legal"
+import { LEGAL_DRAFTS_EN } from "./legal-drafts-en"
 
 const CONTACT = "noreply@mail.mengfanlab.top"
 
@@ -79,7 +81,7 @@ const PRIVACY = `# GoLLM 隐私政策
 - 安全信息：为限流和防止暴力破解，会短时间记录 IP 地址和失败次数。
 
 ## 2. 你发送给模型的内容
-- 你的提问、文件和模型的回答会经过我们的网关，并转发给承接请求的商户及其上游服务商。
+- 你的提问、文件和模型的回答会经过我们的网关，并转发给承接请求的商户及其上游服务商。你所用客户端的标识（User-Agent，含客户端名称、版本和系统信息）会一并转发，你的 IP 地址不会。
 - 我们的调用记录不保存提问和回答的正文。请求失败时，会保存上游返回的错误信息，其中可能包含请求内容的片段。
 - 为了让同一段对话尽量由同一商户处理，我们会根据对话标识或开头内容计算一个不可还原的哈希值，保存约 1 小时。
 - 商户和上游服务商会按各自的政策处理这些内容，可能会留存，我们无法控制。请不要发送密码、证件号、健康信息等敏感内容。
@@ -107,7 +109,7 @@ const PRIVACY = `# GoLLM 隐私政策
 - 我们的服务器、商户和上游服务商可能位于不同国家或地区，你的信息可能被传输到你所在地以外处理。
 
 ## 7. 浏览器本地存储
-- 我们用浏览器本地存储保存登录状态、主题设置和邀请码，这是网站正常运行所需。
+- 我们用浏览器本地存储保存登录状态、主题、语言设置和邀请码，这是网站正常运行所需。
 - 我们没有接入广告或第三方统计追踪。网络安全服务商可能设置必要的安全 Cookie。
 
 ## 8. 保存期限
@@ -134,4 +136,7 @@ const PRIVACY = `# GoLLM 隐私政策
 - 运营方：梦凡工作室
 - 邮箱：${CONTACT}`
 
-export const LEGAL_DRAFTS: Record<LegalKind, string> = { terms: TERMS, privacy: PRIVACY }
+export const LEGAL_DRAFTS: Record<Language, Record<LegalKind, string>> = {
+  zh: { terms: TERMS, privacy: PRIVACY },
+  en: LEGAL_DRAFTS_EN,
+}

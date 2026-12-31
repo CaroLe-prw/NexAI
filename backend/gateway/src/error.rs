@@ -30,7 +30,7 @@ impl GatewayError {
         Self::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "internal_error",
-            "网关内部错误，请稍后重试",
+            "Internal gateway error. Please try again later",
         )
     }
 

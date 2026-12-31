@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   createShareLink,
   getShareStatus,
@@ -34,7 +35,7 @@ export function ShareLinkCard() {
       .then(setStatus)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        toast.error(errorMessage(error), "只读链接状态加载失败")
+        toast.error(errorMessage(error), t("只读链接状态加载失败"))
       })
     return () => controller.abort()
   }, [toast])
@@ -45,9 +46,9 @@ export function ShareLinkCard() {
       const created = await createShareLink(days)
       setUrl(shareUrl(created.token))
       setStatus(await getShareStatus())
-      toast.success("请复制后发给对方，离开本页后不再显示", "只读链接已生成")
+      toast.success(t("请复制后发给对方，离开本页后不再显示"), t("只读链接已生成"))
     } catch (error) {
-      toast.error(errorMessage(error), "生成失败")
+      toast.error(errorMessage(error), t("生成失败"))
     } finally {
       setBusy(false)
     }
@@ -58,9 +59,9 @@ export function ShareLinkCard() {
     try {
       setStatus(await revokeShareLink())
       setUrl(null)
-      toast.success("对方已无法继续查看", "只读链接已作废")
+      toast.success(t("对方已无法继续查看"), t("只读链接已作废"))
     } catch (error) {
-      toast.error(errorMessage(error), "作废失败")
+      toast.error(errorMessage(error), t("作废失败"))
     } finally {
       setBusy(false)
     }
@@ -73,16 +74,16 @@ export function ShareLinkCard() {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     } catch {
-      toast.error("浏览器不允许自动复制，请手动选中复制", "复制失败")
+      toast.error(t("浏览器不允许自动复制，请手动选中复制"), t("复制失败"))
     }
   }
 
   return (
     <section className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs sm:p-6">
       <div>
-        <h2 className="text-sm font-semibold">只读访问链接</h2>
+        <h2 className="text-sm font-semibold">{t("只读访问链接")}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          对方打开链接即可查看你能看到的所有页面，不能做任何修改；邮箱、IP、密钥、收款账号、余额、收入和用量都会被隐藏。
+          {t("对方打开链接即可查看你能看到的所有页面，不能做任何修改；邮箱、IP、密钥、收款账号、余额、收入和用量都会被隐藏。")}
         </p>
       </div>
 
@@ -91,13 +92,13 @@ export function ShareLinkCard() {
           <EyeIcon className="size-5 shrink-0 text-muted-foreground" />
           <div>
             <div className="flex items-center gap-2 text-sm font-medium">
-              当前链接
-              <Badge variant={active ? "success" : "outline"}>{active ? "可用" : "未生成"}</Badge>
+              {t("当前链接")}
+              <Badge variant={active ? "success" : "outline"}>{active ? t("可用") : t("未生成")}</Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {active
-                ? `有效期至 ${formatTimestampMinutes(active.expires_at_ms)}，拿到链接的人都能查看`
-                : "同一时间只有一个有效链接，重新生成会让旧链接失效"}
+                ? t("有效期至 {{time}}，拿到链接的人都能查看", { time: formatTimestampMinutes(active.expires_at_ms) })
+                : t("同一时间只有一个有效链接，重新生成会让旧链接失效")}
             </p>
           </div>
         </div>
@@ -116,7 +117,7 @@ export function ShareLinkCard() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {option} 天
+                {t("{{option}} 天", { option })}
               </button>
             ))}
           </div>
@@ -126,7 +127,7 @@ export function ShareLinkCard() {
             onClick={() => (active ? setConfirming("replace") : void generate())}
           >
             {busy && <Loader2Icon className="animate-spin" />}
-            {active ? "重新生成" : "生成链接"}
+            {active ? t("重新生成") : t("生成链接")}
           </Button>
           {active && (
             <Button
@@ -136,7 +137,7 @@ export function ShareLinkCard() {
               className="text-destructive hover:text-destructive"
               onClick={() => setConfirming("revoke")}
             >
-              作废
+              {t("作废")}
             </Button>
           )}
         </div>
@@ -146,14 +147,14 @@ export function ShareLinkCard() {
         <div className="flex items-center gap-2">
           <Input
             readOnly
-            aria-label="只读访问链接"
+            aria-label={t("只读访问链接")}
             value={url}
             onFocus={(event) => event.target.select()}
             className="font-mono text-xs"
           />
           <Button variant="outline" onClick={() => void copy()}>
             {copied ? <CheckIcon /> : <CopyIcon />}
-            {copied ? "已复制" : "复制"}
+            {copied ? t("已复制") : t("复制")}
           </Button>
         </div>
       )}
@@ -163,9 +164,9 @@ export function ShareLinkCard() {
         onOpenChange={(open) => {
           if (!open) setConfirming(null)
         }}
-        title={confirming === "revoke" ? "作废只读链接？" : "重新生成只读链接？"}
-        description="正在使用当前链接的人会立即无法查看。"
-        confirmLabel={confirming === "revoke" ? "确认作废" : "重新生成"}
+        title={confirming === "revoke" ? t("作废只读链接？") : t("重新生成只读链接？")}
+        description={t("正在使用当前链接的人会立即无法查看。")}
+        confirmLabel={confirming === "revoke" ? t("确认作废") : t("重新生成")}
         tone="destructive"
         onConfirm={() => {
           const action = confirming

@@ -1,5 +1,7 @@
 import { request } from "./api"
 
+import { t } from "@/lib/i18n"
+
 export type ChannelProtocol = "openai" | "anthropic" | "gemini"
 export type ChannelStatus = "active" | "disabled" | "unhealthy"
 export type ListingStatus = "active" | "paused" | "banned"
@@ -14,18 +16,18 @@ export const TIME_PRICE_MODES: readonly {
 }[] = [
   {
     value: "platform",
-    label: "跟随平台",
-    description: "按平台设置的分时规则计费，高峰与闲时自动切换。",
+    label: t("跟随平台"),
+    description: t("按平台设置的分时规则计费，高峰与闲时自动切换。"),
   },
   {
     value: "off_peak",
-    label: "始终闲时价",
-    description: "全天按分时规则中的最低倍率计费，高峰时段上游若涨价，差价由你承担。",
+    label: t("始终闲时价"),
+    description: t("全天按分时规则中的最低倍率计费，高峰时段上游若涨价，差价由你承担。"),
   },
   {
     value: "peak",
-    label: "始终峰价",
-    description: "全天按分时规则中的最高倍率计费，用户在闲时也按峰价付费。",
+    label: t("始终峰价"),
+    description: t("全天按分时规则中的最高倍率计费，用户在闲时也按峰价付费。"),
   },
 ]
 
@@ -239,11 +241,11 @@ export function timePriceTiers(
     inputBps: model.time_high_input_bps ?? 10_000,
     outputBps: model.time_high_output_bps ?? 10_000,
   }
-  if (mode === "off_peak") return [{ label: "全天闲时价", ...low }]
-  if (mode === "peak") return [{ label: "全天峰价", ...high }]
+  if (mode === "off_peak") return [{ label: t("全天闲时价"), ...low }]
+  if (mode === "peak") return [{ label: t("全天峰价"), ...high }]
   return [
-    { label: "闲时", ...low },
-    { label: "高峰", ...high },
+    { label: t("闲时"), ...low },
+    { label: t("高峰"), ...high },
   ]
 }
 
@@ -280,14 +282,14 @@ export function bpsToMultiplierInput(bps: number): string {
 }
 
 export function formatCheckedAt(ms: number | null, now = Date.now()): string {
-  if (ms === null) return "未测速"
+  if (ms === null) return t("未测速")
   const diffSeconds = Math.max(0, Math.round((now - ms) / 1000))
-  if (diffSeconds < 60) return "刚刚"
+  if (diffSeconds < 60) return t("刚刚")
   const minutes = Math.floor(diffSeconds / 60)
-  if (minutes < 60) return `${minutes} 分钟前`
+  if (minutes < 60) return t("{{minutes}} 分钟前", { minutes })
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours} 小时前`
-  return `${Math.floor(hours / 24)} 天前`
+  if (hours < 24) return t("{{hours}} 小时前", { hours })
+  return t("{{days}} 天前", { days: Math.floor(hours / 24) })
 }
 
 export function pickSuggestedUpstreams(models: DiscoveredModel[]): Map<string, string> {

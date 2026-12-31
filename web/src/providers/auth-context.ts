@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react"
 
 import type { AdminAccess } from "@/lib/admin-access"
+import type { Language } from "@/lib/i18n"
 
 export type AuthMode = "login" | "register" | "forgot"
 
@@ -9,6 +10,7 @@ export type User = {
   email: string
   display_name: string | null
   role: "user" | "admin"
+  language?: Language | null
   read_only?: boolean
   admin?: AdminAccess | null
 }

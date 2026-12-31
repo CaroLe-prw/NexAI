@@ -6,6 +6,8 @@ import { MarketGuestContext, marketChannelPath } from "@/pages/console/developer
 import { MarketPage } from "@/pages/console/developer/market-page"
 import { useAuth } from "@/providers/auth-context"
 
+import { t } from "@/lib/i18n"
+
 export function PublicMarketPage() {
   const { user, status, openAuthDialog } = useAuth()
   const [wantedChannel, setWantedChannel] = useState<string>()
@@ -25,9 +27,9 @@ export function PublicMarketPage() {
     <MarketGuestContext value={requireLogin}>
       <div className="mx-auto max-w-7xl space-y-4 px-4 py-6 sm:px-6">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">模型广场</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("模型广场")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            各商户的实时价格、成功率和速度都可以直接看，使用时再登录
+            {t("各商户的实时价格、成功率和速度都可以直接看，使用时再登录")}
           </p>
         </div>
         <MarketPage />

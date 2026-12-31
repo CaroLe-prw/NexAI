@@ -166,7 +166,7 @@ impl ChannelProber {
             }
         })?;
         let mut builder = Client::builder()
-            .user_agent(concat!("nexai-monitor/", env!("CARGO_PKG_VERSION")))
+            .user_agent(upstream::CHECK_USER_AGENT)
             .connect_timeout(CONNECT_TIMEOUT)
             .redirect(Policy::none());
         if let Some((host, addrs)) = &pinned {

@@ -29,6 +29,7 @@ import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/brand/logo"
+import { LanguageSwitch } from "@/components/language-switch"
 import { NoticeBanner } from "@/components/notices/notice-banner"
 import { NoticeBell } from "@/components/notices/notice-bell"
 import { NoticePopup } from "@/components/notices/notice-popup"
@@ -36,6 +37,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
 import { canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
+import { t } from "@/lib/i18n"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
 import { useNotices } from "@/lib/use-notices"
 import { cn } from "@/lib/utils"
@@ -54,26 +56,26 @@ type NavItem = {
 }
 
 const DEVELOPER_ITEMS: NavItem[] = [
-  { to: "/console/market", label: "模型广场", icon: CompassIcon },
-  { to: "/console/keys", label: "API 密钥", icon: KeyRoundIcon },
-  { to: "/console/wallet", label: "钱包与充值", icon: WalletIcon },
-  { to: "/console/usage", label: "调用明细", icon: ActivityIcon },
+  { to: "/console/market", label: t("模型广场"), icon: CompassIcon },
+  { to: "/console/keys", label: t("API 密钥"), icon: KeyRoundIcon },
+  { to: "/console/wallet", label: t("钱包与充值"), icon: WalletIcon },
+  { to: "/console/usage", label: t("调用明细"), icon: ActivityIcon },
 ]
 
 const ACCOUNT_ITEMS: NavItem[] = [
-  { to: ACCOUNT_PATH, label: "个人中心", icon: UserRoundIcon },
+  { to: ACCOUNT_PATH, label: t("个人中心"), icon: UserRoundIcon },
 ]
 
 const REFERRAL_ITEM: NavItem = {
   to: REFERRAL_PATH,
-  label: "邀请返利",
+  label: t("邀请返利"),
   icon: UsersRoundIcon,
 }
 
 const MERCHANT_ITEMS: NavItem[] = [
-  { to: "/console/merchant/channels", label: "渠道与报价", icon: NetworkIcon },
-  { to: "/console/merchant/usage", label: "调用记录", icon: ActivityIcon },
-  { to: "/console/merchant/settlements", label: "收益与提现", icon: BanknoteIcon },
+  { to: "/console/merchant/channels", label: t("渠道与报价"), icon: NetworkIcon },
+  { to: "/console/merchant/usage", label: t("调用记录"), icon: ActivityIcon },
+  { to: "/console/merchant/settlements", label: t("收益与提现"), icon: BanknoteIcon },
 ]
 
 export function ConsoleLayout() {
@@ -141,13 +143,13 @@ export function ConsoleLayout() {
         ...DEVELOPER_ITEMS,
         {
           to: "/console/merchant/apply",
-          label: "商户入驻申请",
+          label: t("商户入驻申请"),
           icon: StoreIcon,
           badge:
             myMerchant?.status === "pending"
-              ? "待审核"
+              ? t("待审核")
               : myMerchant?.status === "rejected"
-                ? "已驳回"
+                ? t("已驳回")
                 : undefined,
           badgeTone: myMerchant?.status === "pending" ? "warning" : "destructive",
         },
@@ -157,56 +159,56 @@ export function ConsoleLayout() {
     ...MERCHANT_ITEMS,
     {
       to: "/console/merchant/apply",
-      label: "商户资质",
+      label: t("商户资质"),
       icon: StoreIcon,
       badge:
         myMerchant?.status === "suspended"
-          ? "已封禁"
+          ? t("已封禁")
           : myMerchant?.status === "approved"
-            ? "已认证"
+            ? t("已认证")
             : undefined,
       badgeTone: myMerchant?.status === "suspended" ? "destructive" : "success",
     },
   ]
 
   const allAdminItems: NavItem[] = [
-    { to: "/console/admin", label: "运营总览", icon: LayoutDashboardIcon, end: true },
-    { to: "/console/admin/models", label: "模型与定价", icon: BoxesIcon },
+    { to: "/console/admin", label: t("运营总览"), icon: LayoutDashboardIcon, end: true },
+    { to: "/console/admin/models", label: t("模型与定价"), icon: BoxesIcon },
     {
       to: "/console/admin/merchants",
-      label: "商户与供给",
+      label: t("商户与供给"),
       icon: StoreIcon,
       badge: pendingMerchantsCount + unhealthyChannelsCount || undefined,
       badgeTone: unhealthyChannelsCount > 0 ? "destructive" : "warning",
     },
-    { to: "/console/admin/quality", label: "质量检测", icon: ShieldCheckIcon },
-    { to: "/console/admin/users", label: "用户与钱包", icon: UsersIcon },
+    { to: "/console/admin/quality", label: t("质量检测"), icon: ShieldCheckIcon },
+    { to: "/console/admin/users", label: t("用户与钱包"), icon: UsersIcon },
     {
       to: "/console/admin/finance",
-      label: "财务审核",
+      label: t("财务审核"),
       icon: ReceiptTextIcon,
       badge: pendingWithdrawalCount || undefined,
       badgeTone: "warning",
     },
-    { to: "/console/admin/notices", label: "通知管理", icon: MegaphoneIcon },
-    { to: "/console/admin/payment-config", label: "系统设置", icon: SlidersHorizontalIcon },
-    { to: "/console/admin/logs", label: "全局调用日志", icon: FileSearchIcon },
+    { to: "/console/admin/notices", label: t("通知管理"), icon: MegaphoneIcon },
+    { to: "/console/admin/payment-config", label: t("系统设置"), icon: SlidersHorizontalIcon },
+    { to: "/console/admin/logs", label: t("全局调用日志"), icon: FileSearchIcon },
   ]
   const adminItems = allAdminItems.filter((item) => canOpenAdminPath(user, item.to))
 
   const allGroups = [
-    { title: "开发者", items: developerItems, adminOnly: false },
+    { title: t("开发者"), items: developerItems, adminOnly: false },
     {
-      title: "账号",
+      title: t("账号"),
       items: referralVisible ? [...ACCOUNT_ITEMS, REFERRAL_ITEM] : ACCOUNT_ITEMS,
       adminOnly: false,
     },
-    ...(isMerchantActive ? [{ title: "商户中心", items: merchantItems, adminOnly: false }] : []),
-    ...(isRealAdmin ? [{ title: "平台管理", items: adminItems, adminOnly: true }] : []),
+    ...(isMerchantActive ? [{ title: t("商户中心"), items: merchantItems, adminOnly: false }] : []),
+    ...(isRealAdmin ? [{ title: t("平台管理"), items: adminItems, adminOnly: true }] : []),
   ]
 
-  let currentSection = "控制台"
-  let currentPage = "总览"
+  let currentSection = t("控制台")
+  let currentPage = t("总览")
   for (const group of allGroups) {
     for (const item of group.items) {
       const matched = item.end
@@ -234,7 +236,7 @@ export function ConsoleLayout() {
           type="button"
           onClick={() => setMobileOpen(false)}
           className="flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted lg:hidden"
-          aria-label="关闭菜单"
+          aria-label={t("关闭菜单")}
         >
           <XIcon className="size-4" />
         </button>
@@ -304,7 +306,7 @@ export function ConsoleLayout() {
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-2.5 py-2">
             <Link
               to={ACCOUNT_PATH}
-              title="个人中心"
+              title={t("个人中心")}
               onClick={() => setMobileOpen(false)}
               className="min-w-0 flex-1 transition-opacity hover:opacity-75"
             >
@@ -313,18 +315,18 @@ export function ConsoleLayout() {
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
-                <span>{user.read_only ? "只读访问" : user.role === "admin" ? (isSuperAdmin(user) ? "超级管理员" : "普通管理员") : "已登录账号"}</span>
+                <span>{user.read_only ? t("只读访问") : user.role === "admin" ? (isSuperAdmin(user) ? t("超级管理员") : t("普通管理员")) : t("已登录账号")}</span>
               </div>
             </Link>
             <div className="flex shrink-0 items-center">
               <Button
                 variant="ghost"
                 size="icon-sm"
-                title="退出登录"
+                title={t("退出登录")}
                 onClick={async () => {
                   navigate("/", { replace: true })
                   await logout()
-                  toast("已退出登录")
+                  toast(t("已退出登录"))
                 }}
               >
                 <LogOutIcon className="size-3.5 text-muted-foreground" />
@@ -365,7 +367,7 @@ export function ConsoleLayout() {
               size="icon-sm"
               className="lg:hidden"
               onClick={() => setMobileOpen(true)}
-              aria-label="打开导航菜单"
+              aria-label={t("打开导航菜单")}
             >
               <MenuIcon className="size-4" />
             </Button>
@@ -382,14 +384,15 @@ export function ConsoleLayout() {
               className="inline-flex h-8 items-center gap-1 rounded-lg border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ArrowLeftIcon className="size-3.5" />
-              <span className="hidden sm:inline">返回首页</span>
+              <span className="hidden sm:inline">{t("返回首页")}</span>
             </Link>
+            <LanguageSwitch />
             <NoticeBell notices={notices} onRead={markRead} />
             <Button
               variant="outline"
               size="icon-sm"
               onClick={toggleTheme}
-              title="切换浅色/深色主题"
+              title={t("切换浅色/深色主题")}
               className="bg-card"
             >
               {isDark ? <SunIcon className="size-3.5" /> : <MoonIcon className="size-3.5" />}
@@ -404,19 +407,19 @@ export function ConsoleLayout() {
         {user?.read_only && (
           <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning sm:px-6">
             <EyeIcon className="size-3.5 shrink-0" />
-            <span>只读模式：可以查看所有页面，不能修改。金额已隐藏，token 用量为示例值。</span>
+            <span>{t("只读模式：可以查看所有页面，不能修改。金额已隐藏，token 用量为示例值。")}</span>
           </div>
         )}
 
         <main className="w-full flex-1 p-4 sm:p-6 lg:p-8">
           {isOnAdminRoute && !canOpenAdminPath(user, location.pathname) ? (
             <div className="mx-auto my-16 max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
-              <div className="text-base font-bold">无平台管理权限</div>
+              <div className="text-base font-bold">{t("无平台管理权限")}</div>
               <p className="mt-1.5 text-xs text-muted-foreground">
-                当前账号没有这个页面的权限，需要的话请联系超级管理员。
+                {t("当前账号没有这个页面的权限，需要的话请联系超级管理员。")}
               </p>
               <Button variant="outline" className="mt-4" onClick={() => navigate("/console/keys")}>
-                前往开发者工作台
+                {t("前往开发者工作台")}
               </Button>
             </div>
           ) : (

@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{admin, middleware::CurrentUser, oauth};
 use crate::{
+    language::Language,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -91,6 +92,27 @@ pub async fn update(
         .await
         .map_err(internal("update display name"))?;
     Ok(ApiResponse::ok(load(&state.db, current.user_id).await?))
+}
+
+#[derive(Deserialize)]
+pub struct LanguageInput {
+    language: String,
+}
+
+pub async fn set_language(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    payload: Result<Json<LanguageInput>, JsonRejection>,
+) -> Result<ApiResponse<()>, ApiError> {
+    let Json(input) = payload?;
+    let language = Language::parse(&input.language).ok_or(ApiError::BadRequest)?;
+    sqlx::query("UPDATE users SET language = $2 WHERE id = $1 AND status = 'active'")
+        .bind(current.user_id)
+        .bind(language.as_str())
+        .execute(&state.db)
+        .await
+        .map_err(internal("update user language"))?;
+    Ok(ApiResponse::ok(()))
 }
 
 async fn load(db: &PgPool, user_id: Uuid) -> Result<AccountView, ApiError> {

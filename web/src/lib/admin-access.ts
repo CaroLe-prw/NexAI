@@ -1,6 +1,7 @@
 import type { User } from "@/providers/auth-context"
 
 import { normalizePage, request, withQuery, type Page } from "./api"
+import { LIST_SEPARATOR, t } from "./i18n"
 
 export type AdminModule =
   | "overview"
@@ -22,52 +23,52 @@ export const ADMIN_MODULES: readonly {
   hint: string
   risky?: boolean
 }[] = [
-  { key: "overview", label: "运营总览", path: "/console/admin", hint: "查看平台收入和用量统计" },
+  { key: "overview", label: t("运营总览"), path: "/console/admin", hint: t("查看平台收入和用量统计") },
   {
     key: "models",
-    label: "模型与定价",
+    label: t("模型与定价"),
     path: "/console/admin/models",
-    hint: "修改模型、价格和分时规则",
+    hint: t("修改模型、价格和分时规则"),
   },
   {
     key: "merchants",
-    label: "商户与供给",
+    label: t("商户与供给"),
     path: "/console/admin/merchants",
-    hint: "审核、封禁商户，改抽成，下架报价",
+    hint: t("审核、封禁商户，改抽成，下架报价"),
   },
   {
     key: "quality",
-    label: "质量检测",
+    label: t("质量检测"),
     path: "/console/admin/quality",
-    hint: "修改检测规则和间隔",
+    hint: t("修改检测规则和间隔"),
   },
   {
     key: "users",
-    label: "用户与钱包",
+    label: t("用户与钱包"),
     path: "/console/admin/users",
-    hint: "可以给用户加减余额、禁用账号",
+    hint: t("可以给用户加减余额、禁用账号"),
     risky: true,
   },
   {
     key: "finance",
-    label: "财务审核",
+    label: t("财务审核"),
     path: "/console/admin/finance",
-    hint: "可以审核提现、确认打款和退款",
+    hint: t("可以审核提现、确认打款和退款"),
     risky: true,
   },
-  { key: "notices", label: "通知管理", path: "/console/admin/notices", hint: "给用户发布公告" },
+  { key: "notices", label: t("通知管理"), path: "/console/admin/notices", hint: t("给用户发布公告") },
   {
     key: "settings",
-    label: "系统设置",
+    label: t("系统设置"),
     path: "/console/admin/payment-config",
-    hint: "可以改收款网关、充提方式、补贴和返利",
+    hint: t("可以改收款网关、充提方式、补贴和返利"),
     risky: true,
   },
   {
     key: "logs",
-    label: "全局调用日志",
+    label: t("全局调用日志"),
     path: "/console/admin/logs",
-    hint: "查看所有用户的调用记录",
+    hint: t("查看所有用户的调用记录"),
   },
 ]
 
@@ -96,7 +97,7 @@ export function adminHomePath(user: Viewer): string | null {
 export function moduleLabels(modules: readonly AdminModule[]): string {
   return modules
     .map((key) => ADMIN_MODULES.find((item) => item.key === key)?.label ?? key)
-    .join("、")
+    .join(LIST_SEPARATOR)
 }
 
 export type AdminGrant = AdminAccess & {

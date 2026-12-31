@@ -1,4 +1,5 @@
 import { normalizePage, request, withQuery, type Page } from "./api"
+import { t } from "./i18n"
 
 export type NoticeLevel = "info" | "important" | "urgent"
 export type NoticeDisplay = "bell" | "popup" | "banner"
@@ -42,39 +43,39 @@ export const NOTICE_LEVEL_META: Record<
   { label: string; variant: BadgeVariant; bannerClass: string }
 > = {
   info: {
-    label: "普通",
+    label: t("普通"),
     variant: "default",
     bannerClass: "border-primary/25 bg-primary/8 text-primary",
   },
   important: {
-    label: "重要",
+    label: t("重要"),
     variant: "warning",
     bannerClass: "border-warning/30 bg-warning/10 text-warning",
   },
   urgent: {
-    label: "紧急",
+    label: t("紧急"),
     variant: "destructive",
     bannerClass: "border-destructive/30 bg-destructive/10 text-destructive",
   },
 }
 
 export const NOTICE_DISPLAY_LABEL: Record<NoticeDisplay, string> = {
-  bell: "仅铃铛",
-  popup: "弹窗",
-  banner: "顶部横幅",
+  bell: t("仅铃铛"),
+  popup: t("弹窗"),
+  banner: t("顶部横幅"),
 }
 
 export const NOTICE_AUDIENCE_LABEL: Record<NoticeAudience, string> = {
-  all: "全部用户",
-  merchants: "仅商户",
-  admins: "仅管理员",
+  all: t("全部用户"),
+  merchants: t("仅商户"),
+  admins: t("仅管理员"),
 }
 
 export const NOTICE_STATUS_META: Record<NoticeStatus, { label: string; variant: BadgeVariant }> = {
-  live: { label: "生效中", variant: "success" },
-  scheduled: { label: "待生效", variant: "warning" },
-  expired: { label: "已过期", variant: "secondary" },
-  disabled: { label: "已停用", variant: "outline" },
+  live: { label: t("生效中"), variant: "success" },
+  scheduled: { label: t("待生效"), variant: "warning" },
+  expired: { label: t("已过期"), variant: "secondary" },
+  disabled: { label: t("已停用"), variant: "outline" },
 }
 
 export const MAX_NOTICE_TITLE_CHARS = 100

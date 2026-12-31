@@ -1,5 +1,7 @@
 import { request } from "./api"
 
+import { language, t } from "@/lib/i18n"
+
 export type OAuthProviderKey = "github" | "google" | "linuxdo"
 
 export type PublicOAuthProvider = {
@@ -26,20 +28,20 @@ export type OAuthProviderInput = {
 }
 
 export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
-  cancelled: "已取消登录",
-  invalid_request: "登录请求不完整，请重试",
-  invalid_state: "登录已过期或被中断，请重试",
-  provider_disabled: "该登录方式已停用",
-  token_exchange_failed: "第三方平台拒绝了授权，请检查 Client ID 和密钥",
-  userinfo_failed: "获取第三方账号信息失败，请重试",
-  account_disabled: "账号已被禁用，请联系管理员",
-  internal: "登录失败，请稍后重试",
+  cancelled: t("已取消登录"),
+  invalid_request: t("登录请求不完整，请重试"),
+  invalid_state: t("登录已过期或被中断，请重试"),
+  provider_disabled: t("该登录方式已停用"),
+  token_exchange_failed: t("第三方平台拒绝了授权，请检查 Client ID 和密钥"),
+  userinfo_failed: t("获取第三方账号信息失败，请重试"),
+  account_disabled: t("账号已被禁用，请联系管理员"),
+  internal: t("登录失败，请稍后重试"),
 }
 
 export const OAUTH_LINK_ERROR_MESSAGES: Record<string, string> = {
   ...OAUTH_ERROR_MESSAGES,
-  cancelled: "已取消绑定",
-  internal: "绑定失败，请稍后重试",
+  cancelled: t("已取消绑定"),
+  internal: t("绑定失败，请稍后重试"),
 }
 
 export function oauthLinkErrorMessage(code: string): string {
@@ -79,7 +81,10 @@ export function completeOAuthSignup(input: {
   password?: string
   invite_code: string
 }) {
-  return request<{ token: string }>("/api/auth/oauth/complete", { method: "POST", body: input })
+  return request<{ token: string }>("/api/auth/oauth/complete", {
+    method: "POST",
+    body: { ...input, language },
+  })
 }
 
 export async function listAdminOAuthProviders(signal?: AbortSignal): Promise<AdminOAuthProvider[]> {

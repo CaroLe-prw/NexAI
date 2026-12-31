@@ -2,6 +2,7 @@ import { TrendingDownIcon, TrendingUpIcon } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { t } from "@/lib/i18n"
 import { formatMultiplierFromBps } from "@/lib/format"
 import { useMinutesUntil } from "@/lib/use-multiplier-change"
 
@@ -30,10 +31,10 @@ export function MultiplierChangeBadge({
         }
       >
         {raised ? <TrendingUpIcon /> : <TrendingDownIcon />}
-        {minutes > 0 ? `${minutes} 分钟后调为 ${target}` : `即将调为 ${target}`}
+        {minutes > 0 ? t("{{minutes}} 分钟后调为 {{target}}", { minutes, target }) : t("即将调为 {{target}}", { target })}
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-xs">
-        当前按 {formatMultiplierFromBps(fromBps)} 计费，{time} 起的新请求按 {target} 计费
+        {t("当前按 {{multiplier}} 计费，{{time}} 起的新请求按 {{target}} 计费", { multiplier: formatMultiplierFromBps(fromBps), time, target })}
       </TooltipContent>
     </Tooltip>
   )

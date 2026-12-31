@@ -13,6 +13,8 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { t } from "@/lib/i18n"
+import { localizeReason } from "@/lib/quality-reasons"
 import { PROTOCOL_META } from "@/lib/channels"
 import {
   formatDurationMs,
@@ -49,10 +51,10 @@ const HEALTH_META: Record<
   MarketHealth,
   { label: string; variant: "success" | "warning" | "destructive" | "secondary" }
 > = {
-  healthy: { label: "正常", variant: "success" },
-  fluctuating: { label: "偶发波动", variant: "warning" },
-  degraded: { label: "需要关注", variant: "destructive" },
-  unknown: { label: "暂无数据", variant: "secondary" },
+  healthy: { label: t("正常"), variant: "success" },
+  fluctuating: { label: t("偶发波动"), variant: "warning" },
+  degraded: { label: t("需要关注"), variant: "destructive" },
+  unknown: { label: t("暂无数据"), variant: "secondary" },
 }
 
 function nullableAsc(a: number | null, b: number | null): number {
@@ -150,10 +152,10 @@ resp = client.chat.completions.create(
     try {
       await navigator.clipboard.writeText(text)
       setCopiedId(key)
-      toast.success(`已复制 ${label}：${text}`)
+      toast.success(t("已复制 {{label}}：{{text}}", { label, text }))
       window.setTimeout(() => setCopiedId(null), 1600)
     } catch {
-      toast.error("复制失败，请手动复制")
+      toast.error(t("复制失败，请手动复制"))
     }
   }
 
@@ -175,27 +177,27 @@ resp = client.chat.completions.create(
           )}
         </div>
         <DialogDescription className="mt-1.5">
-          {merchant.description || "该渠道暂未填写描述"}
+          {merchant.description || t("该渠道暂未填写描述")}
         </DialogDescription>
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <MiniStat
-            label="探测成功率"
+            label={t("探测成功率")}
             value={
               merchant.success_rate_pct === null ? "—" : `${merchant.success_rate_pct.toFixed(2)}%`
             }
           />
           <MiniStat
-            label="缓存命中率"
+            label={t("缓存命中率")}
             value={merchant.cache_hit_pct === null ? "—" : `${merchant.cache_hit_pct.toFixed(1)}%`}
             highlight
           />
           <MiniStat
-            label="平均首字 (TTFT)"
+            label={t("平均首字 (TTFT)")}
             value={formatDurationMs(merchant.avg_ttft_ms)}
           />
           <MiniStat
-            label="输出速度 (TPS)"
+            label={t("输出速度 (TPS)")}
             value={merchant.tps === null ? "—" : `${merchant.tps.toFixed(1)} tok/s`}
           />
         </div>
@@ -206,11 +208,11 @@ resp = client.chat.completions.create(
         <section className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">
-              该商户在售模型与实时倍率（{sortedListings.length} 个）
+              {t("该商户在售模型与实时倍率（{{count}} 个）", { count: sortedListings.length })}
             </h3>
             {slug && (
               <span className="text-[12px] text-muted-foreground">
-                使用 <code className="font-mono">{slug}/模型ID</code> 即可锁定路由到此商户
+                {t("使用")}{" "}<code className="font-mono">{t("{{slug}}/模型ID", { slug })}</code>{" "}{t("即可锁定路由到此商户")}
               </span>
             )}
           </div>
@@ -257,7 +259,7 @@ resp = client.chat.completions.create(
                           title={MODEL_AVAILABILITY_LABEL[String(listing.available)]}
                           className="text-[11px]"
                         >
-                          {listing.available ? "可用" : "不可用"}
+                          {listing.available ? t("可用") : t("不可用")}
                         </Badge>
                       )}
                       {listing.tier_name && (
@@ -279,15 +281,15 @@ resp = client.chat.completions.create(
                         TTFT {formatDurationMs(listing.avg_ttft_ms)}
                       </span>
                       {listing.context_length !== null && (
-                        <span>上下文 {formatTokens(listing.context_length)}</span>
+                        <span>{t("上下文 {{tokens}}", { tokens: formatTokens(listing.context_length) })}</span>
                       )}
                       <span>
                         {listing.rpm_limit
                           ? `${listing.rpm_limit.toLocaleString("en-US")} RPM`
-                          : "不限 RPM"}
+                          : t("不限 RPM")}
                       </span>
                       {!requireLogin && (
-                        <span>今日 {listing.today_requests.toLocaleString("en-US")} 次</span>
+                        <span>{t("今日 {{total}} 次", { total: listing.today_requests.toLocaleString("en-US") })}</span>
                       )}
                     </div>
                   </div>
@@ -303,7 +305,7 @@ resp = client.chat.completions.create(
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        实付输入 / 输出（每 1M Tokens）
+                        {t("实付输入 / 输出（每 1M Tokens）")}
                       </div>
                     </div>
 
@@ -315,7 +317,7 @@ resp = client.chat.completions.create(
                         onClick={(e) => {
                           e.stopPropagation()
                           setSelectedModelId(listing.base_model_id)
-                          void copyText(prefixed, listing.id, "指定商户调用名")
+                          void copyText(prefixed, listing.id, t("指定商户调用名"))
                         }}
                       >
                         {copiedId === listing.id ? (
@@ -323,7 +325,7 @@ resp = client.chat.completions.create(
                         ) : (
                           <CopyIcon />
                         )}
-                        {copiedId === listing.id ? "已复制" : "复制 slug/model"}
+                        {copiedId === listing.id ? t("已复制") : t("复制 slug/model")}
                       </Button>
                     )}
                   </div>
@@ -344,7 +346,7 @@ resp = client.chat.completions.create(
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <TerminalIcon className="size-3.5 text-primary" />
-                  <span>锁定此商户调用示例</span>
+                  <span>{t("锁定此商户调用示例")}</span>
                   <code className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[12px] text-primary">
                     {prefixedTarget}
                   </code>
@@ -383,10 +385,10 @@ resp = client.chat.completions.create(
                   size="xs"
                   variant="outline"
                   className="absolute top-2 right-2 bg-card"
-                  onClick={() => void copyText(snippet, "snippet", "调用示例")}
+                  onClick={() => void copyText(snippet, "snippet", t("调用示例"))}
                 >
                   {copiedId === "snippet" ? <CheckIcon /> : <CopyIcon />}
-                  {copiedId === "snippet" ? "已复制" : "复制"}
+                  {copiedId === "snippet" ? t("已复制") : t("复制")}
                 </Button>
               </div>
             </section>
@@ -396,11 +398,11 @@ resp = client.chat.completions.create(
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-6 py-3">
         <span className="text-[12px] text-muted-foreground">
-          {requireLogin ? "登录后可以查看检测详情和调用示例" : "点击任意模型行即可切换下方代码片段的调用目标"}
+          {requireLogin ? t("登录后可以查看检测详情和调用示例") : t("点击任意模型行即可切换下方代码片段的调用目标")}
         </span>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={onClose}>
-            关闭
+            {t("关闭")}
           </Button>
           {requireLogin ? (
             <Button
@@ -410,7 +412,7 @@ resp = client.chat.completions.create(
               }}
             >
               <KeyRoundIcon />
-              登录后使用此商户
+              {t("登录后使用此商户")}
             </Button>
           ) : (
             <Link
@@ -419,7 +421,7 @@ resp = client.chat.completions.create(
               className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
             >
               <KeyRoundIcon className="size-3.5" />
-              用此商户创建密钥
+              {t("用此商户创建密钥")}
             </Link>
           )}
         </div>
@@ -456,9 +458,9 @@ const VERDICT_META: Record<
   QualityProbe["verdict"],
   { label: string; variant: "success" | "destructive" | "warning" }
 > = {
-  passed: { label: "通过", variant: "success" },
-  failed: { label: "未通过", variant: "destructive" },
-  error: { label: "未完成", variant: "warning" },
+  passed: { label: t("通过"), variant: "success" },
+  failed: { label: t("未通过"), variant: "destructive" },
+  error: { label: t("未完成"), variant: "warning" },
 }
 
 function formatProbeTime(ms: number): string {
@@ -483,7 +485,7 @@ function QualitySection({ channelId }: { channelId: string }) {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === "AbortError") return
-        setError(errorMessage(err, "加载质量检测记录失败"))
+        setError(errorMessage(err, t("加载质量检测记录失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -494,7 +496,7 @@ function QualitySection({ channelId }: { channelId: string }) {
   return (
     <section className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold text-foreground">质量检测记录（最近 12 次）</h3>
+        <h3 className="text-xs font-semibold text-foreground">{t("质量检测记录（最近 12 次）")}</h3>
         <div className="flex items-center gap-1">
           {(["pelican", "candy"] as const).map((k) => (
             <button
@@ -526,11 +528,11 @@ function QualitySection({ channelId }: { channelId: string }) {
       ) : loading ? (
         <div className="flex items-center gap-2 rounded-xl border bg-card px-3 py-4 text-[12px] text-muted-foreground">
           <Loader2Icon className="size-3.5 animate-spin" />
-          正在加载…
+          {t("正在加载…")}
         </div>
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed bg-card px-3 py-4 text-center text-[12px] text-muted-foreground">
-          暂无{QUALITY_KIND_LABEL[kind]}检测记录（平台未配置规则，或该渠道没有可用的出题模型）
+          {t("暂无{{value}}检测记录（平台未配置规则，或该渠道没有可用的出题模型）", { value: QUALITY_KIND_LABEL[kind] })}
         </div>
       ) : kind === "pelican" ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -545,13 +547,13 @@ function QualitySection({ channelId }: { channelId: string }) {
                 {item.svg ? (
                   <img
                     src={svgDataUrl(item.svg)}
-                    alt={`绘图检测 ${formatProbeTime(item.created_at_ms)}`}
+                    alt={t("绘图检测 {{probeTime}}", { probeTime: formatProbeTime(item.created_at_ms) })}
                     className="size-full object-contain"
                     loading="lazy"
                   />
                 ) : (
                   <span className="px-2 text-center text-[11px] text-muted-foreground">
-                    {item.reasons[0] ?? "无 SVG"}
+                    {item.reasons[0] ? localizeReason(item.reasons[0]) : t("无 SVG")}
                   </span>
                 )}
               </div>
@@ -599,8 +601,8 @@ function QualitySection({ channelId }: { channelId: string }) {
                 </div>
                 <div className="font-mono text-muted-foreground">
                   {item.verdict === "error"
-                    ? (item.reasons[0] ?? "未完成")
-                    : `答 ${item.answer ?? "—"} / 正确 ${item.expected_answer ?? "—"}`}
+                    ? (item.reasons[0] ? localizeReason(item.reasons[0]) : t("未完成"))
+                    : t("答 {{value}} / 正确 {{value2}}", { value: item.answer ?? "—", value2: item.expected_answer ?? "—" })}
                   {item.latency_ms !== null && ` · ${formatDurationMs(item.latency_ms)}`}
                 </div>
               </button>
@@ -621,7 +623,7 @@ function QualitySection({ channelId }: { channelId: string }) {
         }}
       >
         <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogTitle className="pr-6">绘图检测详情</DialogTitle>
+          <DialogTitle className="pr-6">{t("绘图检测详情")}</DialogTitle>
           {preview?.kind === "pelican" && (
             <ProbeDetail probe={preview} onClose={() => setPreview(null)} />
           )}
@@ -649,19 +651,19 @@ function ProbeDetail({
               {VERDICT_META[probe.verdict].label}
             </Badge>
             <span className="font-mono text-muted-foreground">
-              {formatProbeTime(probe.created_at_ms)} · {probe.base_model_id}（
-              {MODEL_SOURCE_LABEL[probe.model_source]}）
+              {formatProbeTime(probe.created_at_ms)} · {probe.base_model_id}
+              {t("（{{source}}）", { source: MODEL_SOURCE_LABEL[probe.model_source] })}
             </span>
-            {probe.scene && <span className="text-muted-foreground">场景：{probe.scene}</span>}
+            {probe.scene && <span className="text-muted-foreground">{t("场景：{{scene}}", { scene: probe.scene })}</span>}
             {probe.svg_elements !== null && (
-              <span className="text-muted-foreground">{probe.svg_elements} 个元素</span>
+              <span className="text-muted-foreground">{t("{{svg_elements}} 个元素", { svg_elements: probe.svg_elements })}</span>
             )}
             {probe.completion_tokens !== null && (
               <span className="text-muted-foreground">{probe.completion_tokens} tokens</span>
             )}
           </div>
           <Button size="xs" variant="ghost" onClick={onClose}>
-            收起
+            {t("收起")}
           </Button>
         </div>
       )}
@@ -669,7 +671,7 @@ function ProbeDetail({
         <div className="flex justify-center rounded-lg border bg-white p-2">
           <img
             src={svgDataUrl(probe.svg)}
-            alt="绘图检测大图"
+            alt={t("绘图检测大图")}
             className="max-h-[60vh] w-full object-contain"
           />
         </div>
@@ -677,20 +679,20 @@ function ProbeDetail({
       {probe.reasons.length > 0 && (
         <ul className="list-inside list-disc text-[12px] text-destructive">
           {probe.reasons.map((reason) => (
-            <li key={reason}>{reason}</li>
+            <li key={reason}>{localizeReason(reason)}</li>
           ))}
         </ul>
       )}
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
-        <summary className="cursor-pointer text-[12px] font-medium text-foreground">题目</summary>
+        <summary className="cursor-pointer text-[12px] font-medium text-foreground">{t("题目")}</summary>
         <pre className="mt-2 max-h-64 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
           {probe.prompt}
         </pre>
       </details>
       <details className="rounded-lg border bg-muted/20 px-3 py-2" open={probe.kind === "candy"}>
-        <summary className="cursor-pointer text-[12px] font-medium text-foreground">模型回答</summary>
+        <summary className="cursor-pointer text-[12px] font-medium text-foreground">{t("模型回答")}</summary>
         <pre className="mt-2 max-h-80 overflow-auto font-sans text-[12px] leading-relaxed whitespace-pre-wrap text-foreground">
-          {probe.output || "（没有拿到回答，可能是请求失败、超时，或思考过程用完了输出额度）"}
+          {probe.output || t("（没有拿到回答，可能是请求失败、超时，或思考过程用完了输出额度）")}
         </pre>
       </details>
     </div>

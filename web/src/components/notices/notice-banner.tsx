@@ -1,5 +1,6 @@
 import { MegaphoneIcon, XIcon } from "lucide-react"
 
+import { t } from "@/lib/i18n"
 import { NOTICE_LEVEL_META, type Notice } from "@/lib/notices"
 import { cn } from "@/lib/utils"
 
@@ -31,7 +32,7 @@ export function NoticeBanner({
       {onClose && (
         <button
           type="button"
-          aria-label="关闭通知"
+          aria-label={t("关闭通知")}
           onClick={onClose}
           className="shrink-0 cursor-pointer rounded-md p-0.5 hover:bg-foreground/10"
         >

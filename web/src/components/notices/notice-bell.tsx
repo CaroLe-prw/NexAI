@@ -5,6 +5,7 @@ import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatTimestampMinutes } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import { NOTICE_LEVEL_META, type Notice } from "@/lib/notices"
 import { cn } from "@/lib/utils"
 
@@ -27,7 +28,7 @@ export function NoticeBell({
           <Button
             variant="outline"
             size="icon-sm"
-            aria-label={unread.length > 0 ? `通知，${unread.length} 条未读` : "通知"}
+            aria-label={unread.length > 0 ? t("通知，{{count}} 条未读", { count: unread.length }) : t("通知")}
             className="relative bg-card"
           />
         }
@@ -43,18 +44,18 @@ export function NoticeBell({
         <Popover.Positioner align="end" sideOffset={8} className="z-40 outline-none">
           <Popover.Popup className="w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border bg-popover text-popover-foreground shadow-xl outline-none">
             <div className="flex items-center justify-between border-b px-4 py-3">
-              <Popover.Title className="text-sm font-semibold">通知</Popover.Title>
+              <Popover.Title className="text-sm font-semibold">{t("通知")}</Popover.Title>
               <Button
                 size="xs"
                 variant="ghost"
                 disabled={unread.length === 0}
                 onClick={() => onRead(unread)}
               >
-                全部已读
+                {t("全部已读")}
               </Button>
             </div>
             {notices.length === 0 ? (
-              <div className="px-4 py-10 text-center text-xs text-muted-foreground">暂无通知</div>
+              <div className="px-4 py-10 text-center text-xs text-muted-foreground">{t("暂无通知")}</div>
             ) : (
               <ul className="max-h-[60vh] divide-y overflow-y-auto overscroll-contain">
                 {notices.map((notice) => {
@@ -73,7 +74,7 @@ export function NoticeBell({
                       >
                         <span className="flex items-start gap-2">
                           <span
-                            aria-label={notice.is_read ? "已读" : "未读"}
+                            aria-label={notice.is_read ? t("已读") : t("未读")}
                             className={cn(
                               "mt-1.5 size-1.5 shrink-0 rounded-full",
                               notice.is_read ? "bg-transparent" : "bg-destructive",

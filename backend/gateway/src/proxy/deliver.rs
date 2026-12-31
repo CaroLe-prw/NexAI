@@ -266,7 +266,7 @@ fn error_event(call: &Call) -> Bytes {
     let error = GatewayError::new(
         StatusCode::BAD_GATEWAY,
         "upstream_error",
-        "上游流式响应中断，请重试",
+        "The upstream stream was interrupted. Please try again",
     );
     if call.responses {
         let body = json!({

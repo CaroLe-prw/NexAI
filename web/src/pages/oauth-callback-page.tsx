@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { Button } from "@/components/ui/button"
+import { t } from "@/lib/i18n"
 import { ACCOUNT_PATH, confirmOAuthLink } from "@/lib/account"
 import { errorMessage } from "@/lib/api"
 import { setToken } from "@/lib/auth-token"
@@ -32,7 +33,7 @@ function OAuthLinkResult({ ticket, failure }: { ticket: string | null; failure: 
     submitted.current = true
     confirmOAuthLink(ticket)
       .then(({ provider_name }) => {
-        toast.success(`现在可以用 ${provider_name} 登录了`, "绑定成功")
+        toast.success(t("现在可以用 {{provider_name}} 登录了", { provider_name }), t("绑定成功"))
         navigate(ACCOUNT_PATH, { replace: true })
       })
       .catch((cause: unknown) => setError(errorMessage(cause, oauthLinkErrorMessage("internal"))))
@@ -42,15 +43,15 @@ function OAuthLinkResult({ ticket, failure }: { ticket: string | null; failure: 
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
         <Loader2Icon className="size-6 animate-spin" />
-        正在完成绑定…
+        {t("正在完成绑定…")}
       </div>
     )
   }
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-lg font-semibold">绑定未完成</h1>
+      <h1 className="text-lg font-semibold">{t("绑定未完成")}</h1>
       <p className="max-w-md text-sm text-muted-foreground">{error}</p>
-      <Button render={<Link to={ACCOUNT_PATH} replace />}>返回个人中心</Button>
+      <Button render={<Link to={ACCOUNT_PATH} replace />}>{t("返回个人中心")}</Button>
     </div>
   )
 }
@@ -89,14 +90,14 @@ function OAuthLoginResult() {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
         <Loader2Icon className="size-6 animate-spin" />
-        正在完成登录…
+        {t("正在完成登录…")}
       </div>
     )
   }
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">
-      <h1 className="text-lg font-semibold">第三方登录未完成</h1>
+      <h1 className="text-lg font-semibold">{t("第三方登录未完成")}</h1>
       <p className="max-w-md text-sm text-muted-foreground">{error}</p>
       <div className="flex gap-2">
         <Button
@@ -105,10 +106,10 @@ function OAuthLoginResult() {
             navigate("/", { replace: true })
           }}
         >
-          重新登录
+          {t("重新登录")}
         </Button>
         <Button variant="outline" render={<Link to="/" replace />}>
-          返回首页
+          {t("返回首页")}
         </Button>
       </div>
     </div>

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::template::{self, MailTemplates, TemplateDefaults};
 use crate::{
     auth::middleware::CurrentUser,
+    language::Language,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -59,7 +60,17 @@ pub struct MailConfig {
     pub site_url: String,
     pub code_ttl_minutes: i64,
     pub reset_ttl_minutes: i64,
-    pub templates: MailTemplates,
+    templates_zh: MailTemplates,
+    templates_en: MailTemplates,
+}
+
+impl MailConfig {
+    pub fn templates(&self, language: Language) -> &MailTemplates {
+        match language {
+            Language::Zh => &self.templates_zh,
+            Language::En => &self.templates_en,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -80,6 +91,10 @@ pub struct EmailSettingsView {
     code_body: Option<String>,
     reset_subject: Option<String>,
     reset_body: Option<String>,
+    code_subject_en: Option<String>,
+    code_body_en: Option<String>,
+    reset_subject_en: Option<String>,
+    reset_body_en: Option<String>,
     defaults: TemplateDefaults,
     updated_at_ms: i64,
 }
@@ -100,6 +115,14 @@ pub struct EmailSettingsInput {
     code_body: Option<String>,
     reset_subject: Option<String>,
     reset_body: Option<String>,
+    #[serde(default)]
+    code_subject_en: Option<String>,
+    #[serde(default)]
+    code_body_en: Option<String>,
+    #[serde(default)]
+    reset_subject_en: Option<String>,
+    #[serde(default)]
+    reset_body_en: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +154,10 @@ struct EmailSettingsRow {
     code_body: Option<String>,
     reset_subject: Option<String>,
     reset_body: Option<String>,
+    code_subject_en: Option<String>,
+    code_body_en: Option<String>,
+    reset_subject_en: Option<String>,
+    reset_body_en: Option<String>,
     updated_at_ms: i64,
 }
 
@@ -138,6 +165,7 @@ const SELECT_SQL: &str = "SELECT enabled, host, port, tls_mode, username, passwo
         password_nonce, password_hint, from_name, from_address, site_url,
         code_ttl_minutes, reset_ttl_minutes,
         code_subject, code_body, reset_subject, reset_body,
+        code_subject_en, code_body_en, reset_subject_en, reset_body_en,
         (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_at_ms
     FROM email_settings WHERE id = TRUE";
 
@@ -213,6 +241,10 @@ pub async fn admin_update(
     let code_body = normalize_template(input.code_body, MAX_BODY_CHARS)?;
     let reset_subject = normalize_template(input.reset_subject, MAX_SUBJECT_CHARS)?;
     let reset_body = normalize_template(input.reset_body, MAX_BODY_CHARS)?;
+    let code_subject_en = normalize_template(input.code_subject_en, MAX_SUBJECT_CHARS)?;
+    let code_body_en = normalize_template(input.code_body_en, MAX_BODY_CHARS)?;
+    let reset_subject_en = normalize_template(input.reset_subject_en, MAX_SUBJECT_CHARS)?;
+    let reset_body_en = normalize_template(input.reset_body_en, MAX_BODY_CHARS)?;
 
     sqlx::query(
         "UPDATE email_settings
@@ -224,6 +256,8 @@ pub async fn admin_update(
              code_ttl_minutes = $11, reset_ttl_minutes = $12,
              code_subject = $14, code_body = $15,
              reset_subject = $16, reset_body = $17,
+             code_subject_en = $18, code_body_en = $19,
+             reset_subject_en = $20, reset_body_en = $21,
              updated_by = $13
          WHERE id = TRUE",
     )
@@ -244,6 +278,10 @@ pub async fn admin_update(
     .bind(&code_body)
     .bind(&reset_subject)
     .bind(&reset_body)
+    .bind(&code_subject_en)
+    .bind(&code_body_en)
+    .bind(&reset_subject_en)
+    .bind(&reset_body_en)
     .execute(&state.db)
     .await
     .map_err(internal("update email settings"))?;
@@ -327,6 +365,10 @@ async fn load_view(state: &AppState) -> Result<EmailSettingsView, ApiError> {
         code_body: row.code_body,
         reset_subject: row.reset_subject,
         reset_body: row.reset_body,
+        code_subject_en: row.code_subject_en,
+        code_body_en: row.code_body_en,
+        reset_subject_en: row.reset_subject_en,
+        reset_body_en: row.reset_body_en,
         defaults: template::defaults(),
         updated_at_ms: row.updated_at_ms,
     })
@@ -380,11 +422,19 @@ fn to_mail_config(state: &AppState, row: &EmailSettingsRow) -> Result<MailConfig
         site_url: row.site_url.clone().ok_or(ApiError::EmailSettingsInvalid)?,
         code_ttl_minutes: i64::from(row.code_ttl_minutes),
         reset_ttl_minutes: i64::from(row.reset_ttl_minutes),
-        templates: MailTemplates::from_row(
+        templates_zh: MailTemplates::from_row(
+            Language::Zh,
             row.code_subject.clone(),
             row.code_body.clone(),
             row.reset_subject.clone(),
             row.reset_body.clone(),
+        ),
+        templates_en: MailTemplates::from_row(
+            Language::En,
+            row.code_subject_en.clone(),
+            row.code_body_en.clone(),
+            row.reset_subject_en.clone(),
+            row.reset_body_en.clone(),
         ),
     })
 }

@@ -2,9 +2,10 @@ import { Popover } from "@base-ui/react/popover"
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { useState } from "react"
 
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
-const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"]
+const WEEKDAYS = [t("一"), t("二"), t("三"), t("四"), t("五"), t("六"), t("日")]
 
 function toValue(year: number, month: number, day: number): string {
   const pad = (n: number) => String(n).padStart(2, "0")
@@ -52,13 +53,13 @@ export function DateSelect({
       }}
     >
       <Popover.Trigger
-        aria-label={`${ariaLabel}：${value || "未选择"}`}
+        aria-label={`${ariaLabel}${t("：")}${value || t("未选择")}`}
         className={cn(
           "inline-flex h-8 items-center justify-between gap-2 rounded-lg border border-input bg-background px-2.5 font-mono text-xs text-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20",
           className,
         )}
       >
-        {value || "选择日期"}
+        {value || t("选择日期")}
         <CalendarIcon className="size-3.5 text-muted-foreground" />
       </Popover.Trigger>
       <Popover.Portal>
@@ -70,7 +71,7 @@ export function DateSelect({
             <div className="mb-2 flex items-center justify-between">
               <button
                 type="button"
-                aria-label="上个月"
+                aria-label={t("上个月")}
                 disabled={!canGoBack}
                 onClick={() => shiftMonth(-1)}
                 className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-35"
@@ -78,11 +79,11 @@ export function DateSelect({
                 <ChevronLeftIcon className="size-4" />
               </button>
               <span className="text-xs font-semibold" aria-live="polite">
-                {view.year} 年 {view.month + 1} 月
+                {t("{{year}} 年 {{value}} 月", { year: view.year, value: view.month + 1 })}
               </span>
               <button
                 type="button"
-                aria-label="下个月"
+                aria-label={t("下个月")}
                 onClick={() => shiftMonth(1)}
                 className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >

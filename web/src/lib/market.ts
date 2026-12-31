@@ -3,26 +3,28 @@ import type { ChannelProtocol, TimePriceMode } from "./channels"
 import { formatTokens } from "./format"
 import type { TagCategory } from "./model-tags"
 
+import { CLAUSE_SEPARATOR, t } from "@/lib/i18n"
+
 export type MarketWindow = "2h" | "6h" | "12h" | "24h" | "7d"
 export type MarketHealth = "healthy" | "fluctuating" | "degraded" | "unknown"
 export const MARKET_HEALTH_META: Record<
   MarketHealth,
   { label: string; dotClass: string; textClass: string }
 > = {
-  healthy: { label: "正常", dotClass: "bg-success", textClass: "text-success" },
-  fluctuating: { label: "偶发波动", dotClass: "bg-warning", textClass: "text-warning" },
-  degraded: { label: "需要关注", dotClass: "bg-destructive", textClass: "text-destructive" },
+  healthy: { label: t("正常"), dotClass: "bg-success", textClass: "text-success" },
+  fluctuating: { label: t("偶发波动"), dotClass: "bg-warning", textClass: "text-warning" },
+  degraded: { label: t("需要关注"), dotClass: "bg-destructive", textClass: "text-destructive" },
   unknown: {
-    label: "暂无数据",
+    label: t("暂无数据"),
     dotClass: "bg-muted-foreground/40",
     textClass: "text-muted-foreground",
   },
 }
 
 export const MODEL_AVAILABILITY_LABEL: Record<string, string> = {
-  true: "可用：最近一次监测成功",
-  false: "不可用：最近一次监测失败",
-  null: "暂无监测数据",
+  true: t("可用：最近一次监测成功"),
+  false: t("不可用：最近一次监测失败"),
+  null: t("暂无监测数据"),
 }
 
 export type MarketSlotState = "ok" | "warn" | "err" | "none"
@@ -150,14 +152,14 @@ export type QualityProbe = {
 }
 
 export const QUALITY_KIND_LABEL: Record<MarketQualityKind, string> = {
-  pelican: "绘图 SVG",
-  candy: "糖果题",
+  pelican: t("绘图 SVG"),
+  candy: t("糖果题"),
 }
 
 export const MODEL_SOURCE_LABEL: Record<MarketModelSource, string> = {
-  primary: "首选模型",
-  fallback: "兜底模型",
-  any: "任选在售模型",
+  primary: t("首选模型"),
+  fallback: t("兜底模型"),
+  any: t("任选在售模型"),
 }
 
 export type MarketLatestPelican = {
@@ -222,19 +224,19 @@ export function longContextSurcharge(listings: MarketListing[]): LongContextSurc
     const output = listing.long_context_output_bps
     if (threshold == null || input == null || output == null) continue
     if (input <= 10_000 && output <= 10_000) continue
-    const detail = `输入超过 ${formatTokens(threshold)} 后，整次请求按输入 ${input / 10_000}x、输出 ${output / 10_000}x 计费`
+    const detail = t("输入超过 {{tokens}} 后，整次请求按输入 {{value}}x、输出 {{value2}}x 计费", { tokens: formatTokens(threshold), value: input / 10_000, value2: output / 10_000 })
     rules.set(detail, Math.max(input, output))
   }
   if (rules.size === 0) return null
   const highest = Math.max(...rules.values()) / 10_000
   return {
-    label: `长上下文 ${rules.size > 1 ? "最高 " : ""}${highest}x`,
-    detail: [...rules.keys()].join("；"),
+    label: t("长上下文 {{value}}{{highest}}x", { value: rules.size > 1 ? t("最高 ") : "", highest }),
+    detail: [...rules.keys()].join(CLAUSE_SEPARATOR),
   }
 }
 
 export function merchantCode(merchant: Pick<MarketMerchant, "slug">): string {
-  return merchant.slug || "认证商户"
+  return merchant.slug || t("认证商户")
 }
 
 export type MarketSummary = {

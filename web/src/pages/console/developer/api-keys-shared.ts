@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n"
 import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 
 export type ApiKeyStatus = "active" | "disabled" | "revoked"
@@ -81,7 +82,7 @@ export const SMART_PRESETS: Record<
   { label: string; config: Omit<SmartRoutingConfig, "preset"> }
 > = {
   recommended: {
-    label: "平台推荐",
+    label: t("平台推荐"),
     config: {
       min_multiplier: 0.5,
       max_multiplier: 1.0,
@@ -93,7 +94,7 @@ export const SMART_PRESETS: Record<
     },
   },
   cheapest: {
-    label: "价格优先",
+    label: t("价格优先"),
     config: {
       min_multiplier: 0.1,
       max_multiplier: 0.78,
@@ -105,7 +106,7 @@ export const SMART_PRESETS: Record<
     },
   },
   cache: {
-    label: "缓存命中率优先",
+    label: t("缓存命中率优先"),
     config: {
       min_multiplier: 0.5,
       max_multiplier: 1.1,
@@ -117,7 +118,7 @@ export const SMART_PRESETS: Record<
     },
   },
   fastest: {
-    label: "低延迟优先",
+    label: t("低延迟优先"),
     config: {
       min_multiplier: 0.5,
       max_multiplier: 1.2,
@@ -180,21 +181,17 @@ resp = client.chat.completions.create(
 print(resp.choices[0].message.content)`
   }
 
-  return `export ANTHROPIC_BASE_URL="${GATEWAY_ORIGIN}"
-export ANTHROPIC_API_KEY="${apiKey}"
-
-# 启动 Claude Code 或直接调用 Anthropic SDK
-claude`
+  return t("export ANTHROPIC_BASE_URL=\"{{GATEWAY_ORIGIN}}\"\nexport ANTHROPIC_API_KEY=\"{{apiKey}}\"\n\n# 启动 Claude Code 或直接调用 Anthropic SDK\nclaude", { GATEWAY_ORIGIN, apiKey })
 }
 
 export function formatRelativeTime(ms: number | null, nowMs = Date.now()): string {
-  if (ms === null) return "暂未使用"
+  if (ms === null) return t("暂未使用")
   const diff = nowMs - ms
-  if (diff < 60_000) return "刚刚"
-  if (diff < HOUR_MS) return `${Math.floor(diff / MIN_MS)} 分钟前`
-  if (diff < DAY_MS) return `${Math.floor(diff / HOUR_MS)} 小时前`
+  if (diff < 60_000) return t("刚刚")
+  if (diff < HOUR_MS) return t("{{minutes}} 分钟前", { minutes: Math.floor(diff / MIN_MS) })
+  if (diff < DAY_MS) return t("{{hours}} 小时前", { hours: Math.floor(diff / HOUR_MS) })
   const days = Math.floor(diff / DAY_MS)
-  if (days < 30) return `${days} 天前`
+  if (days < 30) return t("{{days}} 天前", { days })
   const d = new Date(ms)
   const pad = (n: number) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`

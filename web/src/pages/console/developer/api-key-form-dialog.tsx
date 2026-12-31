@@ -38,6 +38,7 @@ import {
   microsToUsdInput,
   usdInputToMicros,
 } from "@/lib/format"
+import { LIST_SEPARATOR, t } from "@/lib/i18n"
 import { compareRecommended } from "@/lib/market-ranking"
 import { cn } from "@/lib/utils"
 
@@ -74,11 +75,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_IP_RULES = 100
 
 const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = {
-  recommended: "综合推荐",
-  multiplier: "最低倍率",
-  success: "最高成功率",
-  ttft: "最低首字",
-  cache: "最高缓存",
+  recommended: t("综合推荐"),
+  multiplier: t("最低倍率"),
+  success: t("最高成功率"),
+  ttft: t("最低首字"),
+  cache: t("最高缓存"),
 }
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
@@ -95,7 +96,7 @@ function placeholderChannel(id: string): MarketMerchant {
     channel_label: "",
     protocol: "openai",
     slug: null,
-    description: "该线路已停用、熔断或下架，网关不会路由到它，建议移除",
+    description: t("该线路已停用、熔断或下架，网关不会路由到它，建议移除"),
     primary_vendor: "",
     tier_badges: [],
     health: "unknown",
@@ -128,7 +129,7 @@ function hasUsageLimits(key: ApiKeyRecord): boolean {
 }
 
 function channelTitle(m: MarketMerchant): string {
-  if (!m.merchant_id) return "线路暂不可用"
+  if (!m.merchant_id) return t("线路暂不可用")
   return m.channel_label ? `${merchantCode(m)} · ${m.channel_label}` : merchantCode(m)
 }
 
@@ -251,7 +252,7 @@ function ApiKeyFormBody({
 
   const [routingMode, setRoutingMode] = useState<KeyRoutingMode>(baseRouting.mode)
   const [name, setName] = useState(() =>
-    editingKey ? editingKey.name : initialMerchantObj ? `${merchantCode(initialMerchantObj)} 专用 Key` : "",
+    editingKey ? editingKey.name : initialMerchantObj ? t("{{merchantCode}} 专用 Key", { merchantCode: merchantCode(initialMerchantObj) }) : "",
   )
 
   // 商户广场模式状态
@@ -490,16 +491,16 @@ function ApiKeyFormBody({
     if (saving) return
     const trimmedName = name.trim()
     if (!trimmedName) {
-      setError("请输入 Key 名称，方便后续在列表中辨认。")
+      setError(t("请输入 Key 名称，方便后续在列表中辨认。"))
       return
     }
     if (trimmedName.length > 64) {
-      setError("Key 名称请控制在 64 个字符以内。")
+      setError(t("Key 名称请控制在 64 个字符以内。"))
       return
     }
 
     if (routingMode === "merchants" && boundMerchantsList.length === 0 && !autoFallback) {
-      setError("请至少在「可选来源」中勾选 1 家商户，或开启「自动兜底」。")
+      setError(t("请至少在「可选来源」中勾选 1 家商户，或开启「自动兜底」。"))
       return
     }
 
@@ -511,7 +512,7 @@ function ApiKeyFormBody({
       parsedMaxMult !== null &&
       parsedMinMult > parsedMaxMult
     ) {
-      setError("智能路由的倍率下限不能高于倍率上限。")
+      setError(t("智能路由的倍率下限不能高于倍率上限。"))
       return
     }
 
@@ -520,7 +521,7 @@ function ApiKeyFormBody({
       const parsed = usdInputToMicros(limitUsd)
       if (parsed === null || parsed <= 0) {
         setLimitsOpen(true)
-        setError("月度消费上限必须大于 $0。")
+        setError(t("月度消费上限必须大于 $0。"))
         return
       }
       monthlyLimitMicros = parsed
@@ -530,7 +531,7 @@ function ApiKeyFormBody({
     if (modelScope === "whitelist") {
       if (selectedModels.length === 0) {
         setLimitsOpen(true)
-        setError("模型白名单为空，请至少选择 1 个模型或切换为「全部开放模型」。")
+        setError(t("模型白名单为空，请至少选择 1 个模型或切换为「全部开放模型」。"))
         return
       }
       allowedModels = selectedModels
@@ -543,7 +544,7 @@ function ApiKeyFormBody({
       const parsedDate = fromDateInputValueEndOfDay(customDate)
       if (parsedDate === null) {
         setLimitsOpen(true)
-        setError("请选择有效的过期日期。")
+        setError(t("请选择有效的过期日期。"))
         return
       }
       expiresAtMs = parsedDate
@@ -551,22 +552,22 @@ function ApiKeyFormBody({
 
     if (parsedIpWhitelist.invalid.length > 0) {
       setLimitsOpen(true)
-      setError(`IP 白名单包含无效地址或网段：${parsedIpWhitelist.invalid[0]}`)
+      setError(t("IP 白名单包含无效地址或网段：{{value}}", { value: parsedIpWhitelist.invalid[0] }))
       return
     }
     if (parsedIpWhitelist.entries.length > MAX_IP_RULES) {
       setLimitsOpen(true)
-      setError(`IP 白名单最多支持 ${MAX_IP_RULES} 条规则。`)
+      setError(t("IP 白名单最多支持 {{MAX_IP_RULES}} 条规则。", { MAX_IP_RULES }))
       return
     }
     if (parsedIpBlacklist.invalid.length > 0) {
       setLimitsOpen(true)
-      setError(`IP 黑名单包含无效地址或网段：${parsedIpBlacklist.invalid[0]}`)
+      setError(t("IP 黑名单包含无效地址或网段：{{value}}", { value: parsedIpBlacklist.invalid[0] }))
       return
     }
     if (parsedIpBlacklist.entries.length > MAX_IP_RULES) {
       setLimitsOpen(true)
-      setError(`IP 黑名单最多支持 ${MAX_IP_RULES} 条规则。`)
+      setError(t("IP 黑名单最多支持 {{MAX_IP_RULES}} 条规则。", { MAX_IP_RULES }))
       return
     }
     const whitelistLower = new Set(parsedIpWhitelist.entries.map((item) => item.toLowerCase()))
@@ -575,7 +576,7 @@ function ApiKeyFormBody({
     )
     if (conflictingIp) {
       setLimitsOpen(true)
-      setError(`同一 IP 或网段不能同时出现在白名单和黑名单中：${conflictingIp}`)
+      setError(t("同一 IP 或网段不能同时出现在白名单和黑名单中：{{conflictingIp}}", { conflictingIp }))
       return
     }
 
@@ -586,7 +587,7 @@ function ApiKeyFormBody({
       parsedFallbackMin !== null &&
       parsedFallbackMin > parsedMaxAcceptable
     if (routingMode === "merchants" && fallbackMinConflict) {
-      setError("自动兜底的最低倍率不能高于最高可接受倍率。")
+      setError(t("自动兜底的最低倍率不能高于最高可接受倍率。"))
       return
     }
 
@@ -638,24 +639,24 @@ function ApiKeyFormBody({
 
   const expirySummaryText =
     expiryPreset === "never"
-      ? "永不"
+      ? t("永不")
       : expiryPreset === "7d"
-        ? "7天后"
+        ? t("7天后")
         : expiryPreset === "30d"
-          ? "30天后"
+          ? t("30天后")
           : expiryPreset === "90d"
-            ? "90天后"
-            : customDate || "自定义"
-  const limitSummaryText = limitMode === "unlimited" ? "无限制" : `$${limitUsd || "0"}/月`
-  const modelSummaryText = modelScope === "all" ? "全部" : `白名单 ${selectedModels.length} 个`
+            ? t("90天后")
+            : customDate || t("自定义")
+  const limitSummaryText = limitMode === "unlimited" ? t("无限制") : t("${{value}}/月", { value: limitUsd || "0" })
+  const modelSummaryText = modelScope === "all" ? t("全部") : t("白名单 {{count}} 个", { count: selectedModels.length })
   const ipSummaryText =
     parsedIpWhitelist.entries.length === 0 && parsedIpBlacklist.entries.length === 0
-      ? "不限"
+      ? t("不限")
       : parsedIpWhitelist.entries.length > 0 && parsedIpBlacklist.entries.length > 0
-        ? `白 ${parsedIpWhitelist.entries.length} · 黑 ${parsedIpBlacklist.entries.length}`
+        ? t("白 {{count}} · 黑 {{count2}}", { count: parsedIpWhitelist.entries.length, count2: parsedIpBlacklist.entries.length })
         : parsedIpWhitelist.entries.length > 0
-          ? `白名单 ${parsedIpWhitelist.entries.length}`
-          : `黑名单 ${parsedIpBlacklist.entries.length}`
+          ? t("白名单 {{count}}", { count: parsedIpWhitelist.entries.length })
+          : t("黑名单 {{count}}", { count: parsedIpBlacklist.entries.length })
 
   return (
     <>
@@ -663,19 +664,19 @@ function ApiKeyFormBody({
       <div className="shrink-0 space-y-3 border-b px-6 py-4 pr-12">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <DialogTitle>{isEditing ? "编辑 API 密钥" : "创建 API 密钥"}</DialogTitle>
+            <DialogTitle>{isEditing ? t("编辑 API 密钥") : t("创建 API 密钥")}</DialogTitle>
             <DialogDescription className="mt-0.5">
               {routingMode === "smart"
-                ? "创建后，平台将根据您设置的条件区间自动路由至优质商户。"
-                : "直接勾选并编排商户广场中的优质算力来源，支持会话优先与自动兜底。"}
+                ? t("创建后，平台将根据您设置的条件区间自动路由至优质商户。")
+                : t("直接勾选并编排商户广场中的优质算力来源，支持会话优先与自动兜底。")}
             </DialogDescription>
           </div>
 
           <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs">
             {(
               [
-                ["smart", "智能路由"],
-                ["merchants", "商户广场"],
+                ["smart", t("智能路由")],
+                ["merchants", t("商户广场")],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -711,7 +712,7 @@ function ApiKeyFormBody({
                   : "bg-background text-muted-foreground hover:text-foreground",
               )}
             >
-              <span>全部商户</span>
+              <span>{t("全部商户")}</span>
               <span className="font-mono text-[11px] opacity-75">{channels.length}</span>
             </button>
             {vendorCounts.map(({ vendor, count }) => (
@@ -741,7 +742,7 @@ function ApiKeyFormBody({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="space-y-1.5 sm:col-span-8">
               <Label htmlFor="api-key-name">
-                密钥名称 <span className="text-destructive">*</span>
+                {t("密钥名称")}{" "}<span className="text-destructive">*</span>
               </Label>
               <Input
                 id="api-key-name"
@@ -750,7 +751,7 @@ function ApiKeyFormBody({
                   setName(e.target.value)
                   setError(null)
                 }}
-                placeholder="例如：生产环境主力 Key / Claude Code CLI"
+                placeholder={t("例如：生产环境主力 Key / Claude Code CLI")}
                 maxLength={64}
                 autoFocus
                 className="h-9 text-xs"
@@ -758,11 +759,11 @@ function ApiKeyFormBody({
             </div>
 
             <div className="space-y-1.5 sm:col-span-4">
-              <Label>资金来源</Label>
+              <Label>{t("资金来源")}</Label>
               <div className="flex h-9 items-center justify-between rounded-xl border bg-muted/30 px-3 text-xs text-foreground">
-                <span>个人消费钱包余额</span>
+                <span>{t("个人消费钱包余额")}</span>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  个人余额
+                  {t("个人余额")}
                 </Badge>
               </div>
             </div>
@@ -774,9 +775,9 @@ function ApiKeyFormBody({
               {/* 可选来源 */}
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-foreground">可选来源（商户列表）</span>
+                  <span className="text-xs font-semibold text-foreground">{t("可选来源（商户列表）")}</span>
                   <span className="font-mono text-[12px] text-muted-foreground">
-                    全部商户 {filteredMerchants.length} 个 · 已选 {boundMerchantsList.length} 个
+                    {t("全部商户 {{count}} 个 · 已选 {{count2}} 个", { count: filteredMerchants.length, count2: boundMerchantsList.length })}
                   </span>
                 </div>
 
@@ -786,7 +787,7 @@ function ApiKeyFormBody({
                     <Input
                       value={merchantSearch}
                       onChange={(e) => setMerchantSearch(e.target.value)}
-                      placeholder="搜索商户编号、渠道类型或支持模型..."
+                      placeholder={t("搜索商户编号、渠道类型或支持模型...")}
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -800,7 +801,7 @@ function ApiKeyFormBody({
                     >
                       <SelectTrigger className="h-8 text-xs">
                         <SelectValue>
-                          {(v: MerchantSort | null) => (v ? MERCHANT_SORT_LABELS[v] : "排序")}
+                          {(v: MerchantSort | null) => (v ? MERCHANT_SORT_LABELS[v] : t("排序"))}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
@@ -817,17 +818,17 @@ function ApiKeyFormBody({
                 {/* 商户选择列表 */}
                 <div className="max-h-60 overflow-y-auto rounded-xl border bg-background">
                   <div className="grid grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-medium text-muted-foreground">
-                    <span>商户 / 支持模型</span>
-                    <span className="text-right">倍率</span>
-                    <span className="text-right">成功率</span>
-                    <span className="text-right">平均首字</span>
-                    <span className="text-right">缓存率</span>
+                    <span>{t("商户 / 支持模型")}</span>
+                    <span className="text-right">{t("倍率")}</span>
+                    <span className="text-right">{t("成功率")}</span>
+                    <span className="text-right">{t("平均首字")}</span>
+                    <span className="text-right">{t("缓存率")}</span>
                     <span className="text-right">TPS</span>
                   </div>
 
                   {filteredMerchants.length === 0 ? (
                     <div className="py-6 text-center text-xs text-muted-foreground">
-                      没有匹配的认证商户，请调整搜索条件或厂商过滤。
+                      {t("没有匹配的认证商户，请调整搜索条件或厂商过滤。")}
                     </div>
                   ) : (
                     <div className="divide-y">
@@ -879,7 +880,7 @@ function ApiKeyFormBody({
                                   />
                                 </div>
                                 <div className="truncate text-[12px] text-muted-foreground">
-                                  {m.description || "该商户暂未填写介绍"}
+                                  {m.description || t("该商户暂未填写介绍")}
                                 </div>
                                 <div className="truncate font-mono text-[11px] text-muted-foreground">
                                   {modelPreview}
@@ -915,9 +916,9 @@ function ApiKeyFormBody({
               <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-semibold text-foreground">绑定来源</span>
+                    <span className="text-xs font-semibold text-foreground">{t("绑定来源")}</span>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[12px] text-muted-foreground">最高可接受倍率</span>
+                      <span className="text-[12px] text-muted-foreground">{t("最高可接受倍率")}</span>
                       <Input
                         type="number"
                         min="0.01"
@@ -934,8 +935,8 @@ function ApiKeyFormBody({
                   <div className="inline-flex rounded-lg border bg-background p-0.5 text-[12px]">
                     {(
                       [
-                        ["session_first", "会话优先"],
-                        ["load_balance", "负载均衡"],
+                        ["session_first", t("会话优先")],
+                        ["load_balance", t("负载均衡")],
                       ] as const
                     ).map(([strategy, label]) => (
                       <button
@@ -957,7 +958,7 @@ function ApiKeyFormBody({
 
                 {boundMerchants.length === 0 ? (
                   <div className="rounded-lg border border-dashed bg-background/70 px-3 py-4 text-center text-xs text-muted-foreground">
-                    尚未绑定任何商户，请在上方勾选商户（或开启下方「自动兜底」）。
+                    {t("尚未绑定任何商户，请在上方勾选商户（或开启下方「自动兜底」）。")}
                   </div>
                 ) : (
                   <div className="space-y-1.5">
@@ -982,7 +983,7 @@ function ApiKeyFormBody({
                               {idx + 1}
                             </span>
                             <Badge variant="outline" className="shrink-0 text-[11px]">
-                              商户广场
+                              {t("商户广场")}
                             </Badge>
                             <span
                               className={cn(
@@ -1004,7 +1005,7 @@ function ApiKeyFormBody({
                               </span>
                             )}
                             <span
-                              title={`近期探测成功 ${m.probe_passed} 次，共 ${m.probe_total} 次`}
+                              title={t("近期探测成功 {{probe_passed}} 次，共 {{probe_total}} 次", { probe_passed: m.probe_passed, probe_total: m.probe_total })}
                               className={cn(
                                 "hidden shrink-0 items-center gap-1 text-[11px] sm:inline-flex",
                                 healthMeta.textClass,
@@ -1026,7 +1027,7 @@ function ApiKeyFormBody({
                           <div className="flex shrink-0 items-center gap-1.5">
                             {dispatchStrategy === "load_balance" && (
                               <label className="flex items-center gap-1.5 pr-1 text-[12px] text-muted-foreground">
-                                <span>权重</span>
+                                <span>{t("权重")}</span>
                                 <Input
                                   type="number"
                                   min={1}
@@ -1034,14 +1035,14 @@ function ApiKeyFormBody({
                                   step={1}
                                   value={weight}
                                   onChange={(e) => updateBoundMerchantWeight(m.id, e.target.value)}
-                                  aria-label={`${channelTitle(m)} 路由权重`}
+                                  aria-label={t("{{channelTitle}} 路由权重", { channelTitle: channelTitle(m) })}
                                   className="h-7 w-14 rounded-lg px-1.5 text-center font-mono text-xs text-foreground"
                                 />
                               </label>
                             )}
                             <button
                               type="button"
-                              aria-label="上移优先级"
+                              aria-label={t("上移优先级")}
                               disabled={idx === 0}
                               onClick={() => moveBoundMerchant(idx, -1)}
                               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
@@ -1050,7 +1051,7 @@ function ApiKeyFormBody({
                             </button>
                             <button
                               type="button"
-                              aria-label="下移优先级"
+                              aria-label={t("下移优先级")}
                               disabled={idx === boundMerchants.length - 1}
                               onClick={() => moveBoundMerchant(idx, 1)}
                               className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
@@ -1059,7 +1060,7 @@ function ApiKeyFormBody({
                             </button>
                             <button
                               type="button"
-                              aria-label="移除该商户"
+                              aria-label={t("移除该商户")}
                               onClick={() => toggleBoundMerchant(m.id)}
                               className="rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                             >
@@ -1070,8 +1071,8 @@ function ApiKeyFormBody({
                           {overCapCount > 0 && (
                             <p className="w-full pl-6.5 text-[12px] text-warning">
                               {allOverCap
-                                ? "倍率高于最高可接受倍率，网关不会使用该线路，请调高上限或移除"
-                                : `有 ${overCapCount} 个模型的倍率高于最高可接受倍率，调用这些模型时不会使用该线路`}
+                                ? t("倍率高于最高可接受倍率，网关不会使用该线路，请调高上限或移除")
+                                : t("有 {{overCapCount}} 个模型的倍率高于最高可接受倍率，调用这些模型时不会使用该线路", { overCapCount })}
                             </p>
                           )}
                         </div>
@@ -1086,12 +1087,12 @@ function ApiKeyFormBody({
                       <Switch
                         checked={autoFallback}
                         onCheckedChange={setAutoFallback}
-                        aria-label="开启自动兜底"
+                        aria-label={t("开启自动兜底")}
                       />
                       <span>
-                        <span className="font-medium text-foreground">自动兜底</span>
+                        <span className="font-medium text-foreground">{t("自动兜底")}</span>
                         <span className="ml-2 text-[12px] text-muted-foreground">
-                          你选的来源都用不了时，改用没选过的商户
+                          {t("你选的来源都用不了时，改用没选过的商户")}
                         </span>
                       </span>
                     </label>
@@ -1102,12 +1103,12 @@ function ApiKeyFormBody({
                           <TooltipTrigger
                             render={
                               <span className="cursor-help border-b border-dotted border-muted-foreground/60 text-[12px] text-muted-foreground">
-                                最低倍率
+                                {t("最低倍率")}
                               </span>
                             }
                           />
                           <TooltipContent className="max-w-xs">
-                            限制自动兜底时的最低倍率下限，避免回落到过低倍率的异常渠道；留空表示不限。
+                            {t("限制自动兜底时的最低倍率下限，避免回落到过低倍率的异常渠道；留空表示不限。")}
                           </TooltipContent>
                         </Tooltip>
                         <Input
@@ -1120,8 +1121,8 @@ function ApiKeyFormBody({
                             setFallbackMinMult(e.target.value)
                             setError(null)
                           }}
-                          placeholder="不限"
-                          aria-label="自动兜底最低倍率"
+                          placeholder={t("不限")}
+                          aria-label={t("自动兜底最低倍率")}
                           className="h-7 w-20 rounded-lg text-center font-mono text-xs"
                         />
                       </div>
@@ -1135,7 +1136,7 @@ function ApiKeyFormBody({
             <div className="space-y-4">
               {/* 策略预设 */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-xs font-medium text-muted-foreground">策略预设：</span>
+                <span className="mr-1 text-xs font-medium text-muted-foreground">{t("策略预设：")}</span>
                 {(Object.keys(SMART_PRESETS) as Array<Exclude<SmartRoutingPreset, "custom">>).map(
                   (presetKey) => (
                     <button
@@ -1155,7 +1156,7 @@ function ApiKeyFormBody({
                 )}
                 {smartPreset === "custom" && (
                   <Badge variant="outline" className="text-[12px]">
-                    自定义区间
+                    {t("自定义区间")}
                   </Badge>
                 )}
               </div>
@@ -1163,7 +1164,7 @@ function ApiKeyFormBody({
               {/* 区间条件网格 */}
               <div className="grid grid-cols-1 gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label className="text-xs">倍率下限 (×)</Label>
+                  <Label className="text-xs">{t("倍率下限 (×)")}</Label>
                   <Input
                     type="number"
                     min="0.01"
@@ -1180,7 +1181,7 @@ function ApiKeyFormBody({
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">倍率上限 (×)</Label>
+                  <Label className="text-xs">{t("倍率上限 (×)")}</Label>
                   <Input
                     type="number"
                     min="0.01"
@@ -1197,7 +1198,7 @@ function ApiKeyFormBody({
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">缓存命中率下限 (%)</Label>
+                  <Label className="text-xs">{t("缓存命中率下限 (%)")}</Label>
                   <Input
                     type="number"
                     min="0"
@@ -1214,7 +1215,7 @@ function ApiKeyFormBody({
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs">成功率下限 (%)</Label>
+                  <Label className="text-xs">{t("成功率下限 (%)")}</Label>
                   <Input
                     type="number"
                     min="0"
@@ -1231,7 +1232,7 @@ function ApiKeyFormBody({
                 </div>
 
                 <div className="space-y-1 sm:col-span-2 sm:max-w-[calc(50%-0.375rem)]">
-                  <Label className="text-xs">首字耗时上限 (秒)</Label>
+                  <Label className="text-xs">{t("首字耗时上限 (秒)")}</Label>
                   <Input
                     type="number"
                     min="0.05"
@@ -1241,7 +1242,7 @@ function ApiKeyFormBody({
                       setMaxTtftSec(e.target.value)
                       setSmartPreset("custom")
                     }}
-                    placeholder="无限制"
+                    placeholder={t("无限制")}
                     className="h-9 font-mono text-xs"
                   />
                 </div>
@@ -1249,11 +1250,11 @@ function ApiKeyFormBody({
 
               {/* 已有会话的余量 */}
               <div className="space-y-3 rounded-xl border bg-muted/20 p-4">
-                <div className="text-xs font-semibold text-foreground">已有会话的余量</div>
+                <div className="text-xs font-semibold text-foreground">{t("已有会话的余量")}</div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <Label className="text-xs">缓存命中率可再低 (百分点)</Label>
+                    <Label className="text-xs">{t("缓存命中率可再低 (百分点)")}</Label>
                     <Input
                       type="number"
                       min="0"
@@ -1263,16 +1264,16 @@ function ApiKeyFormBody({
                         setSessionCacheMargin(e.target.value)
                         setSmartPreset("custom")
                       }}
-                      placeholder="默认 20"
+                      placeholder={t("默认 20")}
                       className="h-9 font-mono text-xs"
                     />
                     <p className="text-[12px] text-muted-foreground">
-                      老会话在低于 {effectiveCacheFloor}% 时才换商户
+                      {t("老会话在低于 {{effectiveCacheFloor}}% 时才换商户", { effectiveCacheFloor })}
                     </p>
                   </div>
 
                   <div className="space-y-1">
-                    <Label className="text-xs">成功率可再低 (百分点)</Label>
+                    <Label className="text-xs">{t("成功率可再低 (百分点)")}</Label>
                     <Input
                       type="number"
                       min="0"
@@ -1282,21 +1283,21 @@ function ApiKeyFormBody({
                         setSessionSuccessMargin(e.target.value)
                         setSmartPreset("custom")
                       }}
-                      placeholder="默认 5"
+                      placeholder={t("默认 5")}
                       className="h-9 font-mono text-xs"
                     />
                     <p className="text-[12px] text-muted-foreground">
-                      老会话在低于 {effectiveSuccessFloor}% 时才换商户
+                      {t("老会话在低于 {{effectiveSuccessFloor}}% 时才换商户", { effectiveSuccessFloor })}
                     </p>
                   </div>
                 </div>
 
                 <div className="space-y-1 text-[12px] leading-relaxed text-muted-foreground">
                   <p>
-                    商户略低于筛选条件时不接新会话，但已有粘性会话会保留，具体容差由这里的余量决定。
+                    {t("商户略低于筛选条件时不接新会话，但已有粘性会话会保留，具体容差由这里的余量决定。")}
                   </p>
                   <p>
-                    余量太小会导致商户轻微波动就切换路由，丢失上游前缀缓存并使首字延迟变慢；余量太大则会让老会话长期停留在性能欠佳的商户上。
+                    {t("余量太小会导致商户轻微波动就切换路由，丢失上游前缀缓存并使首字延迟变慢；余量太大则会让老会话长期停留在性能欠佳的商户上。")}
                   </p>
                 </div>
               </div>
@@ -1305,12 +1306,12 @@ function ApiKeyFormBody({
                 <Switch
                   checked={autoFallback}
                   onCheckedChange={setAutoFallback}
-                  aria-label="开启自动兜底"
+                  aria-label={t("开启自动兜底")}
                 />
                 <span>
-                  <span className="font-medium text-foreground">自动兜底</span>
+                  <span className="font-medium text-foreground">{t("自动兜底")}</span>
                   <span className="ml-2 text-[12px] text-muted-foreground">
-                    符合条件的商户都用不了时，放宽缓存命中率、成功率和首字耗时要求，倍率范围仍然生效
+                    {t("符合条件的商户都用不了时，放宽缓存命中率、成功率和首字耗时要求，倍率范围仍然生效")}
                   </span>
                 </span>
               </label>
@@ -1331,19 +1332,19 @@ function ApiKeyFormBody({
               className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
             >
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <strong className="font-semibold text-foreground">使用限制</strong>
+                <strong className="font-semibold text-foreground">{t("使用限制")}</strong>
                 <span>
-                  <span className="text-muted-foreground">过期</span>{" "}
+                  <span className="text-muted-foreground">{t("过期")}</span>{" "}
                   <strong className="font-medium text-foreground">{expirySummaryText}</strong>
                 </span>
                 <span>
-                  <span className="text-muted-foreground">额度</span>{" "}
+                  <span className="text-muted-foreground">{t("额度")}</span>{" "}
                   <strong className="font-mono font-medium text-foreground">
                     {limitSummaryText}
                   </strong>
                 </span>
                 <span>
-                  <span className="text-muted-foreground">模型</span>{" "}
+                  <span className="text-muted-foreground">{t("模型")}</span>{" "}
                   <strong className="font-medium text-foreground">{modelSummaryText}</strong>
                 </span>
                 <span>
@@ -1360,7 +1361,7 @@ function ApiKeyFormBody({
                 )}
               >
                 <SlidersHorizontalIcon className="size-3.5" />
-                <span>{limitsOpen ? "收起设置" : "修改设置"}</span>
+                <span>{limitsOpen ? t("收起设置") : t("修改设置")}</span>
                 <ChevronDownIcon
                   className={cn("size-3.5 transition-transform", limitsOpen && "rotate-180")}
                 />
@@ -1374,13 +1375,13 @@ function ApiKeyFormBody({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <CoinsIcon className="size-3.5 text-primary" />
-                      月度消费上限
+                      {t("月度消费上限")}
                     </span>
                     <div className="inline-flex rounded-lg border bg-background p-0.5 text-[12px]">
                       {(
                         [
-                          ["unlimited", "不限额度"],
-                          ["limited", "设置上限"],
+                          ["unlimited", t("不限额度")],
+                          ["limited", t("设置上限")],
                         ] as const
                       ).map(([mode, label]) => (
                         <button
@@ -1439,13 +1440,13 @@ function ApiKeyFormBody({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <ShieldCheckIcon className="size-3.5 text-primary" />
-                      允许调用的模型白名单
+                      {t("允许调用的模型白名单")}
                     </span>
                     <div className="inline-flex rounded-lg border bg-background p-0.5 text-[12px]">
                       {(
                         [
-                          ["all", "全部模型"],
-                          ["whitelist", "指定白名单"],
+                          ["all", t("全部模型")],
+                          ["whitelist", t("指定白名单")],
                         ] as const
                       ).map(([mode, label]) => (
                         <button
@@ -1470,7 +1471,7 @@ function ApiKeyFormBody({
                       <Input
                         value={modelSearch}
                         onChange={(e) => setModelSearch(e.target.value)}
-                        placeholder="搜索标准模型 ID..."
+                        placeholder={t("搜索标准模型 ID...")}
                         className="h-8 text-xs"
                       />
                       <div className="grid max-h-36 grid-cols-1 gap-1 overflow-y-auto rounded-lg border bg-background p-1.5 sm:grid-cols-2">
@@ -1505,7 +1506,7 @@ function ApiKeyFormBody({
                               handleAddCustomModel()
                             }
                           }}
-                          placeholder="输入其他标准模型 ID 回车添加"
+                          placeholder={t("输入其他标准模型 ID 回车添加")}
                           className="h-7 font-mono text-xs"
                         />
                         <Button
@@ -1516,7 +1517,7 @@ function ApiKeyFormBody({
                           disabled={!customModelId.trim()}
                         >
                           <PlusIcon />
-                          添加
+                          {t("添加")}
                         </Button>
                       </div>
                     </div>
@@ -1527,16 +1528,16 @@ function ApiKeyFormBody({
                 <div className="space-y-2 border-t pt-3">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                     <CalendarClockIcon className="size-3.5 text-primary" />
-                    <span>过期时间</span>
+                    <span>{t("过期时间")}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
                       [
-                        ["never", "永不过期"],
-                        ["7d", "7 天后"],
-                        ["30d", "30 天后"],
-                        ["90d", "90 天后"],
-                        ["custom", "自定义"],
+                        ["never", t("永不过期")],
+                        ["7d", t("7 天后")],
+                        ["30d", t("30 天后")],
+                        ["90d", t("90 天后")],
+                        ["custom", t("自定义")],
                       ] as const
                     ).map(([preset, label]) => (
                       <button
@@ -1555,7 +1556,7 @@ function ApiKeyFormBody({
                     ))}
                     {expiryPreset === "custom" && (
                       <DateSelect
-                        aria-label="过期日期"
+                        aria-label={t("过期日期")}
                         value={customDate}
                         min={todayDateStr}
                         onValueChange={setCustomDate}
@@ -1570,10 +1571,10 @@ function ApiKeyFormBody({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                       <ShieldCheckIcon className="size-3.5 text-primary" />
-                      IP 访问控制
+                      {t("IP 访问控制")}
                     </span>
                     <span className="text-[12px] text-muted-foreground">
-                      支持 IPv4 / IPv6 与 CIDR 网段，换行或逗号分隔；黑名单优先于白名单
+                      {t("支持 IPv4 / IPv6 与 CIDR 网段，换行或逗号分隔；黑名单优先于白名单")}
                     </span>
                   </div>
 
@@ -1585,12 +1586,12 @@ function ApiKeyFormBody({
                           className="flex items-center gap-1 text-xs font-medium text-foreground"
                         >
                           <ShieldCheckIcon className="size-3.5 text-success" />
-                          IP 白名单
+                          {t("IP 白名单")}
                         </Label>
                         <span className="font-mono text-[12px] text-muted-foreground">
                           {parsedIpWhitelist.entries.length > 0
-                            ? `${parsedIpWhitelist.entries.length} 条`
-                            : "不限制"}
+                            ? t("{{count}} 条", { count: parsedIpWhitelist.entries.length })
+                            : t("不限制")}
                         </span>
                       </div>
                       <textarea
@@ -1602,17 +1603,17 @@ function ApiKeyFormBody({
                           setError(null)
                         }}
                         aria-invalid={parsedIpWhitelist.invalid.length > 0}
-                        placeholder={"留空不限来源，每行一个 IP 或 CIDR\n203.0.113.10\n10.0.0.0/8"}
+                        placeholder={t("留空不限来源，每行一个 IP 或 CIDR\n203.0.113.10\n10.0.0.0/8")}
                         className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive"
                       />
                       {parsedIpWhitelist.invalid.length > 0 ? (
                         <p className="text-[12px] text-destructive">
-                          无效格式：{parsedIpWhitelist.invalid.slice(0, 3).join("、")}
-                          {parsedIpWhitelist.invalid.length > 3 ? " 等" : ""}
+                          {t("无效格式：{{list}}", { list: parsedIpWhitelist.invalid.slice(0, 3).join(LIST_SEPARATOR) })}
+                          {parsedIpWhitelist.invalid.length > 3 ? t(" 等") : ""}
                         </p>
                       ) : (
                         <p className="text-[12px] text-muted-foreground">
-                          填写后仅允许匹配的 IP 或网段调用此密钥。
+                          {t("填写后仅允许匹配的 IP 或网段调用此密钥。")}
                         </p>
                       )}
                     </div>
@@ -1624,12 +1625,12 @@ function ApiKeyFormBody({
                           className="flex items-center gap-1 text-xs font-medium text-foreground"
                         >
                           <ShieldBanIcon className="size-3.5 text-destructive" />
-                          IP 黑名单
+                          {t("IP 黑名单")}
                         </Label>
                         <span className="font-mono text-[12px] text-muted-foreground">
                           {parsedIpBlacklist.entries.length > 0
-                            ? `${parsedIpBlacklist.entries.length} 条`
-                            : "未配置"}
+                            ? t("{{count}} 条", { count: parsedIpBlacklist.entries.length })
+                            : t("未配置")}
                         </span>
                       </div>
                       <textarea
@@ -1641,17 +1642,17 @@ function ApiKeyFormBody({
                           setError(null)
                         }}
                         aria-invalid={parsedIpBlacklist.invalid.length > 0}
-                        placeholder={"每行一个需拦截的 IP 或 CIDR\n198.51.100.7\n192.0.2.0/24"}
+                        placeholder={t("每行一个需拦截的 IP 或 CIDR\n198.51.100.7\n192.0.2.0/24")}
                         className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20 aria-invalid:border-destructive"
                       />
                       {parsedIpBlacklist.invalid.length > 0 ? (
                         <p className="text-[12px] text-destructive">
-                          无效格式：{parsedIpBlacklist.invalid.slice(0, 3).join("、")}
-                          {parsedIpBlacklist.invalid.length > 3 ? " 等" : ""}
+                          {t("无效格式：{{list}}", { list: parsedIpBlacklist.invalid.slice(0, 3).join(LIST_SEPARATOR) })}
+                          {parsedIpBlacklist.invalid.length > 3 ? t(" 等") : ""}
                         </p>
                       ) : (
                         <p className="text-[12px] text-muted-foreground">
-                          命中的 IP 将被直接拒绝，可配合白名单网段排除单个 IP。
+                          {t("命中的 IP 将被直接拒绝，可配合白名单网段排除单个 IP。")}
                         </p>
                       )}
                     </div>
@@ -1665,16 +1666,16 @@ function ApiKeyFormBody({
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border bg-background px-4 py-3">
             <div className="space-y-0.5">
               <div className="text-xs font-semibold text-foreground">
-                允许通过 API Key 查询余额
+                {t("允许通过 API Key 查询余额")}
               </div>
               <p className="text-[12px] text-muted-foreground">
-                关闭后，持有此密钥的人无法在客户端查询余额及消费金额，模型调用仍正常使用。
+                {t("关闭后，持有此密钥的人无法在客户端查询余额及消费金额，模型调用仍正常使用。")}
               </p>
             </div>
             <Switch
               checked={allowBalanceQuery}
               onCheckedChange={setAllowBalanceQuery}
-              aria-label="允许通过 API Key 查询余额"
+              aria-label={t("允许通过 API Key 查询余额")}
             />
           </label>
 
@@ -1687,11 +1688,11 @@ function ApiKeyFormBody({
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/15 px-6 py-3.5">
           <Button type="button" variant="outline" onClick={onClose}>
-            取消
+            {t("取消")}
           </Button>
           <Button type="submit" disabled={saving}>
             {saving ? <Loader2Icon className="animate-spin" /> : !isEditing && <SparklesIcon />}
-            {isEditing ? "保存修改" : "创建 API 密钥"}
+            {isEditing ? t("保存修改") : t("创建 API 密钥")}
           </Button>
         </div>
       </form>

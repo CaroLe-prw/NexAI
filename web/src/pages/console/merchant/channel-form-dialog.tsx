@@ -48,6 +48,7 @@ import {
   type TimePriceMode,
 } from "@/lib/channels"
 import { formatMultiplierFromBps, formatPercentFromBps } from "@/lib/format"
+import { LIST_SEPARATOR, t } from "@/lib/i18n"
 import { useMinutesUntil } from "@/lib/use-multiplier-change"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -197,7 +198,7 @@ function ChannelFormBody({
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
         setTiersLoaded(true)
-        toast.error(errorMessage(error, "渠道类型加载失败"), "加载失败")
+        toast.error(errorMessage(error, t("渠道类型加载失败")), t("加载失败"))
       })
     return () => controller.abort()
   }, [toast, editingChannel])
@@ -321,16 +322,16 @@ function ChannelFormBody({
 
   async function handleDiscoverModels() {
     if (!baseUrl.trim()) {
-      toast.error("请先填写上游接口地址 Base URL", "无法读取模型")
+      toast.error(t("请先填写上游接口地址 Base URL"), t("无法读取模型"))
       return
     }
     if (!editingChannel && !apiKey.trim()) {
-      toast.error("请先填写上游 API Key 再读取可用模型", "无法读取模型")
+      toast.error(t("请先填写上游 API Key 再读取可用模型"), t("无法读取模型"))
       return
     }
 
     if (!effectiveProtocol) {
-      toast.error("平台暂未配置可用协议，请联系管理员先配置渠道类型", "无法读取模型")
+      toast.error(t("平台暂未配置可用协议，请联系管理员先配置渠道类型"), t("无法读取模型"))
       return
     }
 
@@ -397,19 +398,19 @@ function ChannelFormBody({
 
       if (additions.length > 0) {
         toast.success(
-          `上游共 ${result.models.length} 个模型，新增 ${additions.length} 行（${matched.length} 个已自动匹配标准模型），默认未上架，请打开需要上架的模型（延迟 ${result.latency_ms} ms）`,
-          "模型读取成功",
+          t("上游共 {{count}} 个模型，新增 {{count2}} 行（{{count3}} 个已自动匹配标准模型），默认未上架，请打开需要上架的模型（延迟 {{latency_ms}} ms）", { count: result.models.length, count2: additions.length, count3: matched.length, latency_ms: result.latency_ms }),
+          t("模型读取成功"),
         )
       } else {
         toast(
           filledCount > 0
-            ? `上游共 ${result.models.length} 个模型，已为 ${filledCount} 个已列出的模型补上标准模型`
-            : `上游共 ${result.models.length} 个模型，均已在列表中`,
-          "读取完成",
+            ? t("上游共 {{count}} 个模型，已为 {{filledCount}} 个已列出的模型补上标准模型", { count: result.models.length, filledCount })
+            : t("上游共 {{count}} 个模型，均已在列表中", { count: result.models.length }),
+          t("读取完成"),
         )
       }
     } catch (error) {
-      toast.error(errorMessage(error, "读取上游模型失败，请稍后重试"), "读取失败")
+      toast.error(errorMessage(error, t("读取上游模型失败，请稍后重试")), t("读取失败"))
     } finally {
       setFetchingModels(false)
     }
@@ -428,26 +429,26 @@ function ChannelFormBody({
         className: "text-success",
         text:
           pendingBps !== null
-            ? "降价保存后立即生效，并取消还没生效的涨价。"
-            : "降价保存后立即生效。",
+            ? t("降价保存后立即生效，并取消还没生效的涨价。")
+            : t("降价保存后立即生效。"),
       }
     }
     if (pendingBps !== null) {
-      const when = pendingMinutes > 0 ? `约 ${pendingMinutes} 分钟后生效` : "即将生效"
+      const when = pendingMinutes > 0 ? t("约 {{count}} 分钟后生效", { count: pendingMinutes }) : t("即将生效")
       return {
         className: raiseBlocked ? "text-destructive" : "text-warning",
-        text: `已提交调为 ${formatMultiplierFromBps(pendingBps)}，${when}；生效前只能把倍率降到 ${formatMultiplierFromBps(currentBps)} 以下，其他设置可以照常保存。`,
+        text: t("已提交调为 {{multiplier}}，{{when}}；生效前只能把倍率降到 {{multiplier2}} 以下，其他设置可以照常保存。", { multiplier: formatMultiplierFromBps(pendingBps), when, multiplier2: formatMultiplierFromBps(currentBps) }),
       }
     }
     if (raises) {
       return {
         className: "text-warning",
-        text: "涨价会先在模型广场预告，10 分钟后才生效；等待期间按原倍率计费，不能再涨。",
+        text: t("涨价会先在模型广场预告，10 分钟后才生效；等待期间按原倍率计费，不能再涨。"),
       }
     }
     return {
       className: "text-muted-foreground",
-      text: "降价保存后立即生效；涨价会先在模型广场预告，10 分钟后才生效。",
+      text: t("降价保存后立即生效；涨价会先在模型广场预告，10 分钟后才生效。"),
     }
   }
 
@@ -456,9 +457,9 @@ function ChannelFormBody({
     setCancelling(true)
     try {
       onChannelChange(await cancelMultiplierChange(editingChannel.id))
-      toast.success("已取消，继续按当前倍率计费", "调价已取消")
+      toast.success(t("已取消，继续按当前倍率计费"), t("调价已取消"))
     } catch (error) {
-      toast.error(errorMessage(error, "取消失败，请稍后重试"), "取消失败")
+      toast.error(errorMessage(error, t("取消失败，请稍后重试")), t("取消失败"))
     } finally {
       setCancelling(false)
     }
@@ -477,7 +478,7 @@ function ChannelFormBody({
     const usedIds = new Set(rows.map((r) => r.base_model_id))
     const fallback = baseModelList.find((m) => !usedIds.has(m.id)) ?? baseModelList[0]
     if (!fallback) {
-      toast.error("平台暂无可上架的标准模型，请联系管理员", "无法添加")
+      toast.error(t("平台暂无可上架的标准模型，请联系管理员"), t("无法添加"))
       return
     }
 
@@ -515,23 +516,23 @@ function ChannelFormBody({
     if (saving) return
 
     if (!tierId) {
-      toast.error("请选择渠道类型", "表单校验")
+      toast.error(t("请选择渠道类型"), t("表单校验"))
       return
     }
 
     const trimmedUrl = baseUrl.trim().replace(/\/+$/, "")
     if (!/^https:\/\/.+/.test(trimmedUrl)) {
-      toast.error("请填写合法的 https:// 接口地址", "表单校验")
+      toast.error(t("请填写合法的 https:// 接口地址"), t("表单校验"))
       return
     }
 
     if (!editingChannel && !apiKey.trim()) {
-      toast.error("新增渠道时必须填写上游 API Key", "表单校验")
+      toast.error(t("新增渠道时必须填写上游 API Key"), t("表单校验"))
       return
     }
 
     if (raiseBlocked) {
-      toast.error("上一次涨价还未生效，生效前只能降低倍率", "不能涨价")
+      toast.error(t("上一次涨价还未生效，生效前只能降低倍率"), t("不能涨价"))
       return
     }
 
@@ -539,7 +540,7 @@ function ChannelFormBody({
     if (channelRpmInput.trim()) {
       const n = Number(channelRpmInput.trim())
       if (!Number.isInteger(n) || n <= 0) {
-        toast.error("渠道 RPM 上限必须为正整数，或留空表示不限", "表单校验")
+        toast.error(t("渠道 RPM 上限必须为正整数，或留空表示不限"), t("表单校验"))
         return
       }
       parsedChannelRpm = n
@@ -547,7 +548,7 @@ function ChannelFormBody({
 
     const selectedRows = rows.filter((r) => r.selected)
     if (!editingChannel && selectedRows.length === 0) {
-      toast.error("请至少勾选 1 个模型并设置倍率后再保存", "未选择模型")
+      toast.error(t("请至少勾选 1 个模型并设置倍率后再保存"), t("未选择模型"))
       return
     }
 
@@ -556,8 +557,8 @@ function ChannelFormBody({
       setRowFilter("unmapped")
       setRowQuery("")
       toast.error(
-        `还有 ${unmappedRows.length} 个已勾选的上游模型未选择标准模型（如 ${unmappedRows[0].upstream_model}），请选择标准模型或取消勾选`,
-        "未选择标准模型",
+        t("还有 {{count}} 个已勾选的上游模型未选择标准模型（如 {{upstream_model}}），请选择标准模型或取消勾选", { count: unmappedRows.length, upstream_model: unmappedRows[0].upstream_model }),
+        t("未选择标准模型"),
       )
       return
     }
@@ -569,22 +570,22 @@ function ChannelFormBody({
       const baseId = row.base_model_id.trim()
       const upstream = row.upstream_model.trim()
       if (!baseId || !upstream) {
-        toast.error("已勾选模型的标准模型与上游映射名不能为空", "表单校验")
+        toast.error(t("已勾选模型的标准模型与上游映射名不能为空"), t("表单校验"))
         return
       }
       if (/\s/.test(upstream)) {
-        toast.error(`模型 ${baseId} 的上游模型名不能包含空格`, "表单校验")
+        toast.error(t("模型 {{baseId}} 的上游模型名不能包含空格", { baseId }), t("表单校验"))
         return
       }
       if (seenBaseModels.has(baseId)) {
-        toast.error(`同一渠道下标准模型「${baseId}」不能重复上架`, "模型重复")
+        toast.error(t("同一渠道下标准模型「{{baseId}}」不能重复上架", { baseId }), t("模型重复"))
         return
       }
       seenBaseModels.add(baseId)
 
       const multiplierBps = parseValidMultiplierBps(row.multiplier_input)
       if (multiplierBps === null) {
-        toast.error(`模型 ${baseId} 的倍率必须在 0.001x ~ 5.00x 之间`, "倍率无效")
+        toast.error(t("模型 {{baseId}} 的倍率必须在 0.001x ~ 5.00x 之间", { baseId }), t("倍率无效"))
         return
       }
 
@@ -592,7 +593,7 @@ function ChannelFormBody({
       if (row.rpm_input.trim()) {
         const rpmVal = Number(row.rpm_input.trim())
         if (!Number.isInteger(rpmVal) || rpmVal <= 0) {
-          toast.error(`模型 ${baseId} 的 RPM 上限须为正整数`, "限流无效")
+          toast.error(t("模型 {{baseId}} 的 RPM 上限须为正整数", { baseId }), t("限流无效"))
           return
         }
         modelRpm = rpmVal
@@ -608,13 +609,13 @@ function ChannelFormBody({
     }
 
     if (!effectiveProtocol) {
-      toast.error("平台暂未配置可用协议，请联系管理员先配置渠道类型", "无法保存")
+      toast.error(t("平台暂未配置可用协议，请联系管理员先配置渠道类型"), t("无法保存"))
       return
     }
 
     const trimmedDescription = description.trim()
     if ([...trimmedDescription].length > MAX_CHANNEL_DESCRIPTION_CHARS) {
-      toast.error(`渠道描述请控制在 ${MAX_CHANNEL_DESCRIPTION_CHARS} 个字符以内`, "描述过长")
+      toast.error(t("渠道描述请控制在 {{max}} 个字符以内", { max: MAX_CHANNEL_DESCRIPTION_CHARS }), t("描述过长"))
       return
     }
 
@@ -640,7 +641,7 @@ function ChannelFormBody({
       onSaved(saved, Boolean(editingChannel))
       onClose()
     } catch (error) {
-      toast.error(errorMessage(error, "保存渠道失败，请稍后重试"), "保存失败")
+      toast.error(errorMessage(error, t("保存渠道失败，请稍后重试")), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -649,9 +650,9 @@ function ChannelFormBody({
   return (
     <>
       <div className="shrink-0 border-b px-6 py-4 pr-12">
-        <DialogTitle>{editingChannel ? "编辑渠道与模型倍率" : "接入上游渠道并设置倍率"}</DialogTitle>
+        <DialogTitle>{editingChannel ? t("编辑渠道与模型倍率") : t("接入上游渠道并设置倍率")}</DialogTitle>
         <DialogDescription className="mt-1">
-          配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并设置 0.001x ~ 5.00x 倍率即可上架。
+          {t("配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并设置 0.001x ~ 5.00x 倍率即可上架。")}
         </DialogDescription>
       </div>
 
@@ -660,16 +661,16 @@ function ChannelFormBody({
             {/* Step 1: 渠道连接信息 */}
             <section className="space-y-3 rounded-2xl border bg-muted/20 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-foreground">1. 上游渠道连接信息</span>
+                <span className="text-xs font-semibold text-foreground">{t("1. 上游渠道连接信息")}</span>
                 <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
                   <ShieldCheckIcon className="size-3.5 text-success" />
-                  密钥使用 AES-256-GCM 加密入库，不会明文返回
+                  {t("密钥使用 AES-256-GCM 加密入库，不会明文返回")}
                 </span>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="space-y-1.5 sm:col-span-5">
-                  <Label>渠道类型 *</Label>
+                  <Label>{t("渠道类型 *")}</Label>
                   <Select
                     value={tierId || null}
                     onValueChange={handleTierChange}
@@ -678,10 +679,10 @@ function ChannelFormBody({
                       <SelectValue
                         placeholder={
                           !tiersLoaded
-                            ? "加载中…"
+                            ? t("加载中…")
                             : tiers.length === 0
-                              ? "平台暂未配置渠道类型"
-                              : "请选择渠道类型"
+                              ? t("平台暂未配置渠道类型")
+                              : t("请选择渠道类型")
                         }
                       />
                     </SelectTrigger>
@@ -689,7 +690,7 @@ function ChannelFormBody({
                       {keepsInactiveTier && editingChannel?.tier_id && (
                         <SelectItem value={editingChannel.tier_id}>
                           {editingChannel.tier_vendor ? `${editingChannel.tier_vendor} · ` : ""}
-                          {editingChannel.tier_name ?? editingChannel.tier_id}（已停用，可保持不变）
+                          {t("{{value}}（已停用，可保持不变）", { value: editingChannel.tier_name ?? editingChannel.tier_id })}
                         </SelectItem>
                       )}
                       {tiers.map((t) => (
@@ -708,15 +709,15 @@ function ChannelFormBody({
                     {selectedTier?.description
                       ? selectedTier.description
                       : tiersLoaded && tiers.length === 0
-                        ? "请联系平台管理员先配置渠道类型"
+                        ? t("请联系平台管理员先配置渠道类型")
                         : editingChannel && tierId === editingChannel.tier_id
-                          ? `当前显示为「${editingChannel.name}」`
-                          : "保存后按「商户前缀 - 类型」自动命名，同类型多条时自动编号（如「S001 - Pro-1」）"}
+                          ? t("当前显示为「{{name}}」", { name: editingChannel.name })
+                          : t("保存后按「商户前缀 - 类型」自动命名，同类型多条时自动编号（如「S001 - Pro-1」）")}
                   </p>
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-3">
-                  <Label>上游协议 *</Label>
+                  <Label>{t("上游协议 *")}</Label>
                   <Select
                     value={effectiveProtocol}
                     onValueChange={handleProtocolChange}
@@ -726,17 +727,17 @@ function ChannelFormBody({
                       <SelectValue>
                         {(val: ChannelProtocol | null) =>
                           val
-                            ? `${PROTOCOL_META[val].label} 协议`
+                            ? t("{{label}} 协议", { label: PROTOCOL_META[val].label })
                             : !tiersLoaded
-                              ? "加载中…"
-                              : "暂无可用协议"
+                              ? t("加载中…")
+                              : t("暂无可用协议")
                         }
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {availableProtocols.map((p) => (
                         <SelectItem key={p} value={p}>
-                          {PROTOCOL_META[p].label} 协议
+                          {t("{{label}} 协议", { label: PROTOCOL_META[p].label })}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -744,12 +745,12 @@ function ChannelFormBody({
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-4">
-                  <Label htmlFor="channel-rpm">渠道 RPM 上限（可选）</Label>
+                  <Label htmlFor="channel-rpm">{t("渠道 RPM 上限（可选）")}</Label>
                   <Input
                     id="channel-rpm"
                     type="number"
                     min={1}
-                    placeholder="留空表示不限"
+                    placeholder={t("留空表示不限")}
                     value={channelRpmInput}
                     onChange={(e) => setChannelRpmInput(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -759,7 +760,7 @@ function ChannelFormBody({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
                 <div className="space-y-1.5 sm:col-span-6">
-                  <Label htmlFor="channel-url">接口地址 Base URL *</Label>
+                  <Label htmlFor="channel-url">{t("接口地址 Base URL *")}</Label>
                   <Input
                     id="channel-url"
                     placeholder={PROTOCOL_META[effectiveProtocol ?? protocol].defaultBaseUrl}
@@ -771,7 +772,7 @@ function ChannelFormBody({
 
                 <div className="space-y-1.5 sm:col-span-6">
                   <Label htmlFor="channel-key">
-                    上游 API Key {editingChannel ? "（留空保持原密钥不变）" : "*"}
+                    {t("上游 API Key")}{" "}{editingChannel ? t("（留空保持原密钥不变）") : "*"}
                   </Label>
                   <div className="flex gap-2">
                     <Input
@@ -780,7 +781,7 @@ function ChannelFormBody({
                       autoComplete="off"
                       placeholder={
                         editingChannel
-                          ? `当前：${editingChannel.api_key_hint}`
+                          ? t("当前：{{api_key_hint}}", { api_key_hint: editingChannel.api_key_hint })
                           : PROTOCOL_META[effectiveProtocol ?? protocol].keyPlaceholder
                       }
                       value={apiKey}
@@ -799,7 +800,7 @@ function ChannelFormBody({
                       ) : (
                         <RefreshCwIcon className="size-3.5" />
                       )}
-                      {fetchingModels ? "读取中..." : "读取可用模型"}
+                      {fetchingModels ? t("读取中...") : t("读取可用模型")}
                     </Button>
                   </div>
                 </div>
@@ -807,7 +808,7 @@ function ChannelFormBody({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="channel-description">渠道描述（可选）</Label>
+                  <Label htmlFor="channel-description">{t("渠道描述（可选）")}</Label>
                   <span className="font-mono text-[11px] text-muted-foreground">
                     {[...description.trim()].length} / {MAX_CHANNEL_DESCRIPTION_CHARS}
                   </span>
@@ -817,7 +818,7 @@ function ChannelFormBody({
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="简要说明该渠道的上游来源、稳定性或适用场景，将展示在模型广场卡片中"
+                  placeholder={t("简要说明该渠道的上游来源、稳定性或适用场景，将展示在模型广场卡片中")}
                   className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2 text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
                 />
               </div>
@@ -827,16 +828,15 @@ function ChannelFormBody({
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-foreground">2. 选择模型并设置倍率</span>
+                  <span className="text-xs font-semibold text-foreground">{t("2. 选择模型并设置倍率")}</span>
                   <Badge variant="outline" className="font-mono">
-                    已选 {selectedCount} / {rows.length}
+                    {t("已选 {{selectedCount}} / {{count}}", { selectedCount, count: rows.length })}
                   </Badge>
                   {unmappedCount > 0 && (
-                    <Badge variant="destructive">{unmappedCount} 个待选标准模型</Badge>
+                    <Badge variant="destructive">{t("{{count}} 个待选标准模型", { count: unmappedCount })}</Badge>
                   )}
                   <span className="text-[12px] text-muted-foreground">
-                    平台抽成 {formatPercentFromBps(platformFeeBps)} · 实得{" "}
-                    {formatPercentFromBps(10_000 - platformFeeBps)}
+                    {t("平台抽成 {{percent}} · 实得 {{percent2}}", { percent: formatPercentFromBps(platformFeeBps), percent2: formatPercentFromBps(10_000 - platformFeeBps) })}
                   </span>
                 </div>
 
@@ -850,7 +850,7 @@ function ChannelFormBody({
                         onClick={() => toggleAll(true)}
                       >
                         <CheckSquareIcon />
-                        全选
+                        {t("全选")}
                       </Button>
                       <Button
                         type="button"
@@ -859,13 +859,13 @@ function ChannelFormBody({
                         onClick={() => toggleAll(false)}
                       >
                         <SquareIcon />
-                        清空
+                        {t("清空")}
                       </Button>
                     </>
                   )}
                   <Button type="button" size="xs" variant="outline" onClick={handleAddManualRow}>
                     <PlusIcon />
-                    手动添加一行
+                    {t("手动添加一行")}
                   </Button>
                 </div>
               </div>
@@ -873,7 +873,7 @@ function ChannelFormBody({
               {showLongContextSurcharge && (
                 <div className="flex items-center justify-between gap-4 rounded-xl border bg-muted/30 px-3 py-2.5">
                   <div className="space-y-0.5">
-                    <div className="text-xs font-medium text-foreground">长上下文加价（双倍计费）</div>
+                    <div className="text-xs font-medium text-foreground">{t("长上下文加价（双倍计费）")}</div>
                     <p
                       className={cn(
                         "text-[12px]",
@@ -881,12 +881,12 @@ function ChannelFormBody({
                       )}
                     >
                       {longContextSurcharge
-                        ? "已开启：输入超过模型阈值后，按平台设定的倍数加价，未设置加价的模型不受影响。"
-                        : "已关闭：无论上下文多长都按原价向用户计费，上游若加价，差价由你承担。"}
+                        ? t("已开启：输入超过模型阈值后，按平台设定的倍数加价，未设置加价的模型不受影响。")
+                        : t("已关闭：无论上下文多长都按原价向用户计费，上游若加价，差价由你承担。")}
                     </p>
                   </div>
                   <Switch
-                    aria-label="长上下文加价"
+                    aria-label={t("长上下文加价")}
                     checked={longContextSurcharge}
                     onCheckedChange={setLongContextSurcharge}
                   />
@@ -896,10 +896,10 @@ function ChannelFormBody({
               {timePricedModels.length > 0 && (
                 <div className="space-y-2 rounded-xl border bg-muted/30 px-3 py-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-medium text-foreground">分时定价</div>
+                    <div className="text-xs font-medium text-foreground">{t("分时定价")}</div>
                     <div
                       role="group"
-                      aria-label="分时定价方式"
+                      aria-label={t("分时定价方式")}
                       className="inline-flex items-center rounded-xl border bg-background p-0.5"
                     >
                       {TIME_PRICE_MODES.map((mode) => (
@@ -929,8 +929,8 @@ function ChannelFormBody({
                     {TIME_PRICE_MODES.find((mode) => mode.value === timePriceMode)?.description}
                   </p>
                   <p className="text-[12px] text-muted-foreground">
-                    仅影响配置了分时规则的模型：
-                    <span className="font-mono">{timePricedModels.join("、")}</span>
+                    {t("仅影响配置了分时规则的模型：")}
+                    <span className="font-mono">{timePricedModels.join(LIST_SEPARATOR)}</span>
                   </p>
                 </div>
               )}
@@ -939,7 +939,7 @@ function ChannelFormBody({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[12px] font-medium text-muted-foreground">
-                      统一用户倍率（自动应用到全部模型）：
+                      {t("统一用户倍率（自动应用到全部模型）：")}
                     </span>
                     {MULTIPLIER_PRESETS.map((preset) => (
                       <button
@@ -966,10 +966,10 @@ function ChannelFormBody({
                     />
                     {batchPreviewBps !== null ? (
                       <span className="font-mono text-[12px] text-success">
-                        实得 {formatMultiplierFromBps(netMultiplierBps(batchPreviewBps, platformFeeBps))}
+                        {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(batchPreviewBps, platformFeeBps)) })}
                       </span>
                     ) : (
-                      <span className="text-[12px] text-destructive">须在 0.001 ~ 5.00</span>
+                      <span className="text-[12px] text-destructive">{t("须在 0.001 ~ 5.00")}</span>
                     )}
                   </div>
                   {multiplierHint && (
@@ -986,7 +986,7 @@ function ChannelFormBody({
                           onClick={() => void handleCancelMultiplierChange()}
                         >
                           {cancelling && <Loader2Icon className="animate-spin" />}
-                          {currentBps !== null && pendingBps < currentBps ? "取消调价" : "取消涨价"}
+                          {currentBps !== null && pendingBps < currentBps ? t("取消调价") : t("取消涨价")}
                         </Button>
                       )}
                     </div>
@@ -996,7 +996,7 @@ function ChannelFormBody({
 
               {bannedCount > 0 && (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 text-[12px] text-destructive">
-                  该渠道有 {bannedCount} 个报价已被平台下架，不在此处编辑，保存时会原样保留。
+                  {t("该渠道有 {{count}} 个报价已被平台下架，不在此处编辑，保存时会原样保留。", { count: bannedCount })}
                 </div>
               )}
 
@@ -1011,15 +1011,15 @@ function ChannelFormBody({
                   <Input
                     value={rowQuery}
                     onChange={(e) => setRowQuery(e.target.value)}
-                    placeholder="搜索上游模型名或标准模型..."
+                    placeholder={t("搜索上游模型名或标准模型...")}
                     className="h-8 max-w-xs text-xs"
                   />
                   <div className="flex items-center gap-1">
                     {(
                       [
-                        ["all", "全部"],
-                        ["selected", "已勾选"],
-                        ["unmapped", "待选标准模型"],
+                        ["all", t("全部")],
+                        ["selected", t("已勾选")],
+                        ["unmapped", t("待选标准模型")],
                       ] as const
                     ).map(([key, label]) => (
                       <button
@@ -1038,7 +1038,7 @@ function ChannelFormBody({
                     ))}
                   </div>
                   <span className="text-[12px] text-muted-foreground">
-                    显示 {visibleRows.length} / {rows.length}，全选 / 清空只作用于当前显示的行
+                    {t("显示 {{count}} / {{count2}}，全选 / 清空只作用于当前显示的行", { count: visibleRows.length, count2: rows.length })}
                   </span>
                 </div>
               )}
@@ -1048,11 +1048,11 @@ function ChannelFormBody({
                   <SparklesIcon className="mx-auto size-6 text-primary/70" />
                   <p className="mt-2.5 text-xs font-medium text-foreground">
                     {hasFetched
-                      ? "未读取到可用模型，请检查上游地址或点击右上角「手动添加一行」"
-                      : "填好上游地址与 API Key 后，点击「读取可用模型」"}
+                      ? t("未读取到可用模型，请检查上游地址或点击右上角「手动添加一行」")
+                      : t("填好上游地址与 API Key 后，点击「读取可用模型」")}
                   </p>
                   <p className="mt-1 text-[12px] text-muted-foreground">
-                    系统会自动识别该渠道支持的标准模型，在下方直接设置倍率即可一键上架。
+                    {t("系统会自动识别该渠道支持的标准模型，在下方直接设置倍率即可一键上架。")}
                   </p>
                 </div>
               ) : (
@@ -1061,10 +1061,10 @@ function ChannelFormBody({
                     <table className="w-full text-left text-xs">
                       <thead>
                         <tr className="border-b bg-muted/40 text-muted-foreground">
-                          <th className="w-12 px-3 py-2.5 text-center font-medium">上架</th>
-                          <th className="px-3 py-2.5 font-medium">标准模型 / 上游模型名</th>
-                          <th className="w-32 px-3 py-2.5 font-medium">用户倍率 / 商户实得</th>
-                          <th className="px-3 py-2.5 font-medium">用户价 / 预计实得 (1M)</th>
+                          <th className="w-12 px-3 py-2.5 text-center font-medium">{t("上架")}</th>
+                          <th className="px-3 py-2.5 font-medium">{t("标准模型 / 上游模型名")}</th>
+                          <th className="w-32 px-3 py-2.5 font-medium">{t("用户倍率 / 商户实得")}</th>
+                          <th className="px-3 py-2.5 font-medium">{t("用户价 / 预计实得 (1M)")}</th>
                           <th className="w-12 px-2 py-2.5 text-right font-medium" />
                         </tr>
                       </thead>
@@ -1072,7 +1072,7 @@ function ChannelFormBody({
                         {visibleRows.length === 0 && (
                           <tr>
                             <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                              没有符合条件的模型
+                              {t("没有符合条件的模型")}
                             </td>
                           </tr>
                         )}
@@ -1096,7 +1096,7 @@ function ChannelFormBody({
                                 <Switch
                                   checked={row.selected}
                                   onCheckedChange={(checked) => updateRow(row.id, { selected: checked })}
-                                  aria-label={`上架 ${row.upstream_model || row.base_model_id}`}
+                                  aria-label={t("上架 {{value}}", { value: row.upstream_model || row.base_model_id })}
                                 />
                               </td>
 
@@ -1127,12 +1127,12 @@ function ChannelFormBody({
                                         missingBase && "border-destructive text-destructive",
                                       )}
                                     >
-                                      <SelectValue placeholder="请选择标准模型" />
+                                      <SelectValue placeholder={t("请选择标准模型")} />
                                     </SelectTrigger>
                                     <SelectContent>
                                       {row.base_model_id && !baseModelMap.has(row.base_model_id) && (
                                         <SelectItem value={row.base_model_id} className="font-mono" disabled>
-                                          <span>{row.base_model_id}（已停用）</span>
+                                          <span>{t("{{base_model_id}}（已停用）", { base_model_id: row.base_model_id })}</span>
                                         </SelectItem>
                                       )}
                                       {baseModelList.map((m) => (
@@ -1149,10 +1149,10 @@ function ChannelFormBody({
                                   onChange={(e) =>
                                     updateRow(row.id, { upstream_model: e.target.value })
                                   }
-                                  placeholder="上游真实模型名"
+                                  placeholder={t("上游真实模型名")}
                                   list="channel-upstream-models"
                                   readOnly={row.source === "upstream"}
-                                  title={row.source === "upstream" ? "从上游读取的模型名" : undefined}
+                                  title={row.source === "upstream" ? t("从上游读取的模型名") : undefined}
                                   className="mt-1.5 h-7 rounded-lg px-2 font-mono text-[12px] text-muted-foreground"
                                 />
                               </td>
@@ -1163,18 +1163,18 @@ function ChannelFormBody({
                                     "inline-flex h-8 min-w-20 items-center rounded-lg border bg-muted/40 px-2.5 font-mono text-xs font-semibold",
                                     invalidMultiplier && "border-destructive text-destructive",
                                   )}
-                                  title="用上方「统一用户倍率」修改"
+                                  title={t("用上方「统一用户倍率」修改")}
                                 >
                                   {parsedBps !== null ? formatMultiplierFromBps(parsedBps) : `${row.multiplier_input}x`}
                                 </div>
                                 {invalidMultiplier && (
                                   <div className="mt-1 text-[11px] text-destructive">
-                                    须在 0.001 ~ 5.00
+                                    {t("须在 0.001 ~ 5.00")}
                                   </div>
                                 )}
                                 {parsedBps !== null && (
                                   <div className="mt-1 font-mono text-[11px] text-success">
-                                    实得 {formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps))}
+                                    {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps)) })}
                                   </div>
                                 )}
                               </td>
@@ -1200,7 +1200,7 @@ function ChannelFormBody({
                                   size="icon-xs"
                                   variant="ghost"
                                   onClick={() => removeRow(row.id)}
-                                  aria-label={`移除 ${row.base_model_id}`}
+                                  aria-label={t("移除 {{base_model_id}}", { base_model_id: row.base_model_id })}
                                 >
                                   <Trash2Icon className="text-muted-foreground" />
                                 </Button>
@@ -1219,20 +1219,20 @@ function ChannelFormBody({
           <div className="flex shrink-0 items-center justify-between gap-3 border-t bg-muted/20 px-6 py-3.5">
             <span className="text-[12px] text-muted-foreground">
               {unmappedCount > 0
-                ? `还有 ${unmappedCount} 个已勾选模型未选择标准模型`
+                ? t("还有 {{count}} 个已勾选模型未选择标准模型", { count: unmappedCount })
                 : editingChannel
-                ? `将保存 ${selectedCount} 个模型报价，未勾选的已有报价会被移除`
+                ? t("将保存 {{count}} 个模型报价，未勾选的已有报价会被移除", { count: selectedCount })
                 : selectedCount > 0
-                  ? `将随渠道保存 ${selectedCount} 个模型报价`
-                  : "请至少勾选 1 个模型并设置倍率"}
+                  ? t("将随渠道保存 {{count}} 个模型报价", { count: selectedCount })
+                  : t("请至少勾选 1 个模型并设置倍率")}
             </span>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" disabled={saving || fetchingModels}>
                 {saving && <Loader2Icon className="animate-spin" />}
-                {editingChannel ? "保存更改" : "保存渠道并上架模型"}
+                {editingChannel ? t("保存更改") : t("保存渠道并上架模型")}
               </Button>
             </div>
           </div>

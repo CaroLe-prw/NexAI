@@ -45,14 +45,14 @@ impl AuthedKey {
             return Err(GatewayError::new(
                 StatusCode::PAYMENT_REQUIRED,
                 "monthly_limit_exceeded",
-                "该 API Key 本月消费已达到限额",
+                "This API key has reached its monthly spending limit",
             ));
         }
         if self.balance_micros <= 0 {
             return Err(GatewayError::new(
                 StatusCode::PAYMENT_REQUIRED,
                 "insufficient_balance",
-                "账户余额不足，请充值后重试",
+                "Insufficient balance. Please top up and try again",
             ));
         }
         Ok(())
@@ -66,10 +66,10 @@ pub async fn authenticate(
     client_ip: IpAddr,
 ) -> Result<AuthedKey, GatewayError> {
     let raw = extract_key(headers, query_key).ok_or_else(|| {
-        unauthorized("缺少 API Key，请通过 Authorization: Bearer 或 x-api-key 传入")
+        unauthorized("Missing API key. Send it as Authorization: Bearer or x-api-key")
     })?;
     if !has_known_scheme(&raw) {
-        return Err(unauthorized("API Key 无效"));
+        return Err(unauthorized("Invalid API key"));
     }
     let hash = Sha256::digest(raw.as_bytes()).to_vec();
     let key: Option<AuthedKey> = sqlx::query_as(
@@ -102,7 +102,7 @@ pub async fn authenticate(
     .fetch_optional(db)
     .await
     .map_err(internal("load api key"))?;
-    let key = key.ok_or_else(|| unauthorized("API Key 无效"))?;
+    let key = key.ok_or_else(|| unauthorized("Invalid API key"))?;
     check_key(&key, client_ip)?;
     Ok(key)
 }
@@ -122,18 +122,18 @@ pub async fn touch_last_used(db: &PgPool, key_id: Uuid) {
 
 fn check_key(key: &AuthedKey, client_ip: IpAddr) -> Result<(), GatewayError> {
     if key.status != "active" {
-        return Err(unauthorized("API Key 已停用或已吊销"));
+        return Err(unauthorized("This API key is disabled or revoked"));
     }
     if key.expired {
-        return Err(unauthorized("API Key 已过期"));
+        return Err(unauthorized("This API key has expired"));
     }
     if key.user_status != "active" {
-        return Err(forbidden("account_disabled", "账号已被禁用"));
+        return Err(forbidden("account_disabled", "This account is disabled"));
     }
     if !ip::allowed(client_ip, &key.ip_whitelist, &key.ip_blacklist) {
         return Err(forbidden(
             "ip_not_allowed",
-            format!("来源 IP {client_ip} 不允许使用该 API Key"),
+            format!("IP address {client_ip} is not allowed to use this API key"),
         ));
     }
     Ok(())

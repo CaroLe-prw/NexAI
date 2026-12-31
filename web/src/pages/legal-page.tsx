@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 
 import { LegalContent } from "@/components/legal-content"
 import { Button } from "@/components/ui/button"
+import { language, t } from "@/lib/i18n"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
 import { getLegalDocument, LEGAL_META, type LegalDocument, type LegalKind } from "@/lib/legal"
@@ -16,13 +17,13 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
   useEffect(() => {
     window.scrollTo(0, 0)
     const controller = new AbortController()
-    getLegalDocument(kind, controller.signal)
+    getLegalDocument(kind, { language }, controller.signal)
       .then((next) => {
         setDocument(next)
         setError(null)
       })
       .catch((cause: unknown) => {
-        if (!isAbortError(cause)) setError(errorMessage(cause, "内容加载失败"))
+        if (!isAbortError(cause)) setError(errorMessage(cause, t("内容加载失败")))
       })
     return () => controller.abort()
   }, [kind, reloadToken])
@@ -33,7 +34,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
         <>
           <LegalContent text={document.content} />
           <p className="mt-8 border-t pt-4 text-xs text-muted-foreground">
-            最近更新：{formatTimestampMinutes(document.published_at_ms)}
+            {t("最近更新：{{time}}", { time: formatTimestampMinutes(document.published_at_ms) })}
           </p>
         </>
       ) : (
@@ -47,13 +48,13 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
                 className="mt-4"
                 onClick={() => setReloadToken((n) => n + 1)}
               >
-                重试
+                {t("重试")}
               </Button>
             </>
           ) : document === null ? (
             <>
               <h1 className="text-2xl font-bold text-foreground">{LEGAL_META[kind].title}</h1>
-              <p className="mt-3">内容整理中，请稍后再来查看。</p>
+              <p className="mt-3">{t("内容整理中，请稍后再来查看。")}</p>
             </>
           ) : (
             <Loader2Icon className="mx-auto size-6 animate-spin" />

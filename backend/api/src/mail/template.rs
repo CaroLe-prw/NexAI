@@ -1,9 +1,16 @@
 use serde::Serialize;
 
+use crate::language::Language;
+
 pub const DEFAULT_CODE_SUBJECT: &str = "{{site_name}} 注册验证码";
 pub const DEFAULT_CODE_BODY: &str = "<p>你的注册验证码是：</p><p style=\"font-size:24px;font-weight:600;letter-spacing:4px\">{{code}}</p><p>验证码 {{minutes}} 分钟内有效。如非本人操作请忽略本邮件。</p>";
 pub const DEFAULT_RESET_SUBJECT: &str = "{{site_name}} 重置密码";
 pub const DEFAULT_RESET_BODY: &str = "<p>你正在重置 {{site_name}} 密码，请在 {{minutes}} 分钟内点击下方链接设置新密码：</p><p><a href=\"{{reset_link}}\">{{reset_link}}</a></p><p>如非本人操作请忽略本邮件。</p>";
+
+pub const DEFAULT_CODE_SUBJECT_EN: &str = "Your {{site_name}} verification code";
+pub const DEFAULT_CODE_BODY_EN: &str = "<p>Your verification code is:</p><p style=\"font-size:24px;font-weight:600;letter-spacing:4px\">{{code}}</p><p>It expires in {{minutes}} minutes. If you didn't request this, you can ignore this email.</p>";
+pub const DEFAULT_RESET_SUBJECT_EN: &str = "Reset your {{site_name}} password";
+pub const DEFAULT_RESET_BODY_EN: &str = "<p>You asked to reset your {{site_name}} password. Use the link below within {{minutes}} minutes to set a new one:</p><p><a href=\"{{reset_link}}\">{{reset_link}}</a></p><p>If you didn't request this, you can ignore this email.</p>";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TemplateDefaults {
@@ -11,6 +18,10 @@ pub struct TemplateDefaults {
     pub code_body: &'static str,
     pub reset_subject: &'static str,
     pub reset_body: &'static str,
+    pub code_subject_en: &'static str,
+    pub code_body_en: &'static str,
+    pub reset_subject_en: &'static str,
+    pub reset_body_en: &'static str,
 }
 
 pub fn defaults() -> TemplateDefaults {
@@ -19,6 +30,10 @@ pub fn defaults() -> TemplateDefaults {
         code_body: DEFAULT_CODE_BODY,
         reset_subject: DEFAULT_RESET_SUBJECT,
         reset_body: DEFAULT_RESET_BODY,
+        code_subject_en: DEFAULT_CODE_SUBJECT_EN,
+        code_body_en: DEFAULT_CODE_BODY_EN,
+        reset_subject_en: DEFAULT_RESET_SUBJECT_EN,
+        reset_body_en: DEFAULT_RESET_BODY_EN,
     }
 }
 
@@ -32,16 +47,37 @@ pub struct MailTemplates {
 
 impl MailTemplates {
     pub fn from_row(
+        language: Language,
         code_subject: Option<String>,
         code_body: Option<String>,
         reset_subject: Option<String>,
         reset_body: Option<String>,
     ) -> Self {
+        let defaults = defaults();
+        let [
+            code_subject_default,
+            code_body_default,
+            reset_subject_default,
+            reset_body_default,
+        ] = match language {
+            Language::Zh => [
+                defaults.code_subject,
+                defaults.code_body,
+                defaults.reset_subject,
+                defaults.reset_body,
+            ],
+            Language::En => [
+                defaults.code_subject_en,
+                defaults.code_body_en,
+                defaults.reset_subject_en,
+                defaults.reset_body_en,
+            ],
+        };
         Self {
-            code_subject: code_subject.unwrap_or_else(|| DEFAULT_CODE_SUBJECT.to_owned()),
-            code_body: code_body.unwrap_or_else(|| DEFAULT_CODE_BODY.to_owned()),
-            reset_subject: reset_subject.unwrap_or_else(|| DEFAULT_RESET_SUBJECT.to_owned()),
-            reset_body: reset_body.unwrap_or_else(|| DEFAULT_RESET_BODY.to_owned()),
+            code_subject: code_subject.unwrap_or_else(|| code_subject_default.to_owned()),
+            code_body: code_body.unwrap_or_else(|| code_body_default.to_owned()),
+            reset_subject: reset_subject.unwrap_or_else(|| reset_subject_default.to_owned()),
+            reset_body: reset_body.unwrap_or_else(|| reset_body_default.to_owned()),
         }
     }
 }
@@ -127,6 +163,17 @@ mod tests {
             &[("site_name", "GoLLM"), ("code", "123456")],
         );
         assert_eq!(out, "GoLLM code 123456 {{unknown}} 123456");
+    }
+
+    #[test]
+    fn each_language_falls_back_to_its_own_template() {
+        let custom = Some("自定义".to_owned());
+        let zh = MailTemplates::from_row(Language::Zh, custom, None, None, None);
+        assert_eq!(zh.code_subject, "自定义");
+        assert_eq!(zh.reset_subject, DEFAULT_RESET_SUBJECT);
+        let en = MailTemplates::from_row(Language::En, None, None, None, None);
+        assert_eq!(en.code_subject, DEFAULT_CODE_SUBJECT_EN);
+        assert!(en.reset_body.contains("{{reset_link}}"));
     }
 
     #[test]

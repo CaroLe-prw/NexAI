@@ -1,12 +1,16 @@
 use axum::{
     Json,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{
+        Path, Query, State,
+        rejection::{JsonRejection, QueryRejection},
+    },
 };
 use common::PgPool;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::middleware::CurrentUser,
+    language::Language,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -18,6 +22,7 @@ const PLACEHOLDER_MARK: &str = "【待";
 #[derive(Serialize, sqlx::FromRow)]
 pub struct LegalDocument {
     content: String,
+    language: String,
     published_at_ms: i64,
 }
 
@@ -27,18 +32,33 @@ pub struct LegalView {
 }
 
 #[derive(Deserialize)]
+pub struct LegalParams {
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    exact: bool,
+}
+
+#[derive(Deserialize)]
 pub struct LegalInput {
     content: String,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 pub async fn get(
     State(state): State<AppState>,
     Path(kind): Path<String>,
+    params: Result<Query<LegalParams>, QueryRejection>,
 ) -> Result<ApiResponse<LegalView>, ApiError> {
     let kind = parse_kind(&kind)?;
-    Ok(ApiResponse::ok(LegalView {
-        document: load(&state.db, kind).await?,
-    }))
+    let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
+    let language = parse_language(params.language.as_deref())?;
+    let mut document = load(&state.db, kind, language).await?;
+    if document.is_none() && !params.exact && language != Language::default() {
+        document = load(&state.db, kind, Language::default()).await?;
+    }
+    Ok(ApiResponse::ok(LegalView { document }))
 }
 
 pub async fn publish(
@@ -49,26 +69,36 @@ pub async fn publish(
 ) -> Result<ApiResponse<LegalView>, ApiError> {
     let kind = parse_kind(&kind)?;
     let Json(input) = payload?;
+    let language = parse_language(input.language.as_deref())?;
     let content = clean_content(&input.content)?;
-    sqlx::query("INSERT INTO legal_documents (kind, content, published_by) VALUES ($1, $2, $3)")
-        .bind(kind)
-        .bind(content)
-        .bind(current.user_id)
-        .execute(&state.db)
-        .await
-        .map_err(internal("publish legal document"))?;
-    tracing::info!(operator = %current.user_id, kind, "legal document published");
+    sqlx::query(
+        "INSERT INTO legal_documents (kind, language, content, published_by)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(kind)
+    .bind(language.as_str())
+    .bind(content)
+    .bind(current.user_id)
+    .execute(&state.db)
+    .await
+    .map_err(internal("publish legal document"))?;
+    tracing::info!(operator = %current.user_id, kind, ?language, "legal document published");
     Ok(ApiResponse::ok(LegalView {
-        document: load(&state.db, kind).await?,
+        document: load(&state.db, kind, language).await?,
     }))
 }
 
-async fn load(db: &PgPool, kind: &str) -> Result<Option<LegalDocument>, ApiError> {
+async fn load(
+    db: &PgPool,
+    kind: &str,
+    language: Language,
+) -> Result<Option<LegalDocument>, ApiError> {
     sqlx::query_as(
-        "SELECT content, (EXTRACT(EPOCH FROM published_at) * 1000)::bigint AS published_at_ms
-         FROM legal_documents WHERE kind = $1 ORDER BY id DESC LIMIT 1",
+        "SELECT content, language, (EXTRACT(EPOCH FROM published_at) * 1000)::bigint AS published_at_ms
+         FROM legal_documents WHERE kind = $1 AND language = $2 ORDER BY id DESC LIMIT 1",
     )
     .bind(kind)
+    .bind(language.as_str())
     .fetch_optional(db)
     .await
     .map_err(internal("load legal document"))
@@ -79,6 +109,12 @@ fn parse_kind(raw: &str) -> Result<&'static str, ApiError> {
         .into_iter()
         .find(|kind| *kind == raw)
         .ok_or(ApiError::NotFound)
+}
+
+fn parse_language(raw: Option<&str>) -> Result<Language, ApiError> {
+    raw.map_or(Ok(Language::default()), |raw| {
+        Language::parse(raw).ok_or(ApiError::BadRequest)
+    })
 }
 
 fn clean_content(raw: &str) -> Result<String, ApiError> {
@@ -106,6 +142,9 @@ mod tests {
         ] {
             assert_eq!(clean_content(&bad), Err(ApiError::LegalInvalid));
         }
+        assert_eq!(parse_language(None), Ok(Language::Zh));
+        assert_eq!(parse_language(Some("en")), Ok(Language::En));
+        assert_eq!(parse_language(Some("xx")), Err(ApiError::BadRequest));
         assert_eq!(parse_kind("terms"), Ok("terms"));
         assert_eq!(parse_kind("other"), Err(ApiError::NotFound));
     }

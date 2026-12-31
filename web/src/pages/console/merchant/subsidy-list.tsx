@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Pagination } from "@/components/ui/pagination"
 import { formatMultiplierFromBps } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   formatSubsidyAmount,
   listMerchantSubsidies,
@@ -16,7 +17,7 @@ import { usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
 const KIND_OPTIONS: readonly (readonly ["all" | SubsidyKind, string])[] = [
-  ["all", "全部"],
+  ["all", t("全部")],
   ["probe", SUBSIDY_KIND_LABEL.probe],
   ["pelican", SUBSIDY_KIND_LABEL.pelican],
   ["candy", SUBSIDY_KIND_LABEL.candy],
@@ -28,7 +29,7 @@ function TokenCount({ reported, billed }: { reported: number; billed: number }) 
     <>
       {reported.toLocaleString("en-US")}
       {billed < reported && (
-        <div className="text-[11px] text-warning">计 {billed.toLocaleString("en-US")}</div>
+        <div className="text-[11px] text-warning">{t("计 {{total}}", { total: billed.toLocaleString("en-US") })}</div>
       )}
     </>
   )
@@ -48,22 +49,22 @@ export function SubsidyList() {
     },
     [kind],
   )
-  const list = usePagedList(load, true, "检测补贴加载失败")
+  const list = usePagedList(load, true, t("检测补贴加载失败"))
   return (
     <div className="rounded-2xl border bg-card shadow-2xs">
       <div className="flex flex-col gap-3 border-b px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">检测补贴</h2>
-            <Badge variant="outline">{list.total.toLocaleString("en-US")} 条</Badge>
+            <h2 className="text-sm font-semibold">{t("检测补贴")}</h2>
+            <Badge variant="outline">{t("{{total}} 条", { total: list.total.toLocaleString("en-US") })}</Badge>
             {amount !== null && (
               <Badge variant="success" className="font-mono">
-                合计 {formatSubsidyAmount(amount)}
+                {t("合计 {{subsidyAmount}}", { subsidyAmount: formatSubsidyAmount(amount) })}
               </Badge>
             )}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            平台每次检测消耗的用量按你的倍率全额补贴，一次请求一条，实时入账；明细保留 90 天
+            {t("平台每次检测消耗的用量按你的倍率全额补贴，一次请求一条，实时入账；明细保留 90 天")}
           </p>
         </div>
         <div className="inline-flex flex-wrap self-start rounded-xl border bg-muted/40 p-0.5 text-xs">
@@ -92,14 +93,14 @@ export function SubsidyList() {
             <>
               <div className="text-sm font-semibold text-destructive">{list.error}</div>
               <Button size="xs" variant="outline" className="mt-3" onClick={list.reload}>
-                重试
+                {t("重试")}
               </Button>
             </>
           ) : (
             <>
               <GiftIcon className="mx-auto size-7 text-muted-foreground/60" />
-              <div className="mt-3 text-sm font-semibold text-foreground">暂无检测补贴</div>
-              <p className="mt-1">平台检测成功后会在这里逐条显示。</p>
+              <div className="mt-3 text-sm font-semibold text-foreground">{t("暂无检测补贴")}</div>
+              <p className="mt-1">{t("平台检测成功后会在这里逐条显示。")}</p>
             </>
           )}
         </div>
@@ -109,14 +110,14 @@ export function SubsidyList() {
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">时间</th>
-                  <th className="px-4 py-3 font-medium">类型</th>
-                  <th className="px-4 py-3 font-medium">渠道</th>
-                  <th className="px-4 py-3 font-medium">模型 / 上游模型名</th>
-                  <th className="px-4 py-3 text-right font-medium">输入</th>
-                  <th className="px-4 py-3 text-right font-medium">输出</th>
-                  <th className="px-4 py-3 text-right font-medium">倍率</th>
-                  <th className="px-4 py-3 text-right font-medium">补贴</th>
+                  <th className="px-4 py-3 font-medium">{t("时间")}</th>
+                  <th className="px-4 py-3 font-medium">{t("类型")}</th>
+                  <th className="px-4 py-3 font-medium">{t("渠道")}</th>
+                  <th className="px-4 py-3 font-medium">{t("模型 / 上游模型名")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("输入")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("输出")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("倍率")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("补贴")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">

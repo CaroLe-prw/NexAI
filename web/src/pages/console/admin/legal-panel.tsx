@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
+import { LANGUAGES, type Language } from "@/lib/i18n"
 import {
   getLegalDocument,
   LEGAL_META,
@@ -22,6 +23,7 @@ import { useToast } from "@/providers/toast-context"
 
 export function LegalPanel() {
   const [kind, setKind] = useState<LegalKind>("terms")
+  const [language, setLanguage] = useState<Language>("zh")
   return (
     <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -31,6 +33,25 @@ export function LegalPanel() {
             显示在登录框和网站底部。初稿不是法律意见，发布前请逐条核对，最好请律师看一遍
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+            {LANGUAGES.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={language === key}
+                onClick={() => setLanguage(key)}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-1.5 font-medium transition-colors",
+                  language === key
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
           {(Object.keys(LEGAL_META) as LegalKind[]).map((key) => (
             <button
@@ -49,13 +70,14 @@ export function LegalPanel() {
             </button>
           ))}
         </div>
+        </div>
       </div>
-      <LegalEditor key={kind} kind={kind} />
+      <LegalEditor key={`${kind}-${language}`} kind={kind} language={language} />
     </div>
   )
 }
 
-function LegalEditor({ kind }: { kind: LegalKind }) {
+function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }) {
   const { toast } = useToast()
   const [published, setPublished] = useState<LegalDocument | null | undefined>(undefined)
   const [content, setContent] = useState("")
@@ -67,17 +89,17 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    getLegalDocument(kind, controller.signal)
+    getLegalDocument(kind, { language, exact: true }, controller.signal)
       .then((next) => {
         setPublished(next)
-        setContent(next?.content ?? LEGAL_DRAFTS[kind])
+        setContent(next?.content ?? LEGAL_DRAFTS[language][kind])
         setError(null)
       })
       .catch((cause: unknown) => {
         if (!isAbortError(cause)) setError(errorMessage(cause, "协议内容加载失败"))
       })
     return () => controller.abort()
-  }, [kind, reloadToken])
+  }, [kind, language, reloadToken])
 
   if (published === undefined) {
     return (
@@ -115,7 +137,7 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
     }
     setSaving(true)
     try {
-      const next = await publishLegalDocument(kind, content)
+      const next = await publishLegalDocument(kind, language, content)
       setPublished(next)
       if (next) setContent(next.content)
       toast.success(`${meta.title}已对外生效`, "发布成功")
@@ -138,7 +160,11 @@ function LegalEditor({ kind }: { kind: LegalKind }) {
         ) : (
           <>
             <Badge variant="warning">未发布</Badge>
-            <span>下面是初稿，用户现在看到的是“内容整理中”</span>
+            <span>
+              {language === "zh"
+                ? "下面是初稿，用户现在看到的是“内容整理中”"
+                : "下面是英文初稿，发布前英文用户看到的是中文版"}
+            </span>
           </>
         )}
         <a

@@ -1,5 +1,6 @@
 import { areAmountsHidden, HIDDEN_AMOUNT } from "./format"
 import { normalizePage, request, withQuery, type Page } from "./api"
+import { t } from "./i18n"
 
 export type UsageProtocol = "anthropic" | "openai" | "gemini"
 export type UsageRange = "24h" | "7d" | "30d" | "all"
@@ -199,7 +200,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
     Math.round((tokens * price * factor) / 1_000_000)
   const rows: UsageBreakdown["rows"] = [
     {
-      label: "未缓存输入",
+      label: t("未缓存输入"),
       field: "prompt_tokens",
       tokens: log.prompt_tokens,
       unitPriceMicros: log.input_price_micros,
@@ -207,7 +208,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
       side: "input",
     },
     {
-      label: "缓存命中读取",
+      label: t("缓存命中读取"),
       field: "cache_read_tokens",
       tokens: log.cache_read_tokens,
       unitPriceMicros: log.cache_read_price_micros,
@@ -215,7 +216,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
       side: "input",
     },
     {
-      label: "5 分钟缓存写入",
+      label: t("5 分钟缓存写入"),
       field: "cache_write_5m_tokens",
       tokens: log.cache_write_5m_tokens,
       unitPriceMicros: log.cache_write_5m_price_micros,
@@ -223,7 +224,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
       side: "input",
     },
     {
-      label: "1 小时缓存写入",
+      label: t("1 小时缓存写入"),
       field: "cache_write_1h_tokens",
       tokens: log.cache_write_1h_tokens,
       unitPriceMicros: log.cache_write_1h_price_micros,
@@ -231,7 +232,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
       side: "input",
     },
     {
-      label: "模型输出",
+      label: t("模型输出"),
       field: "completion_tokens",
       tokens: log.completion_tokens,
       unitPriceMicros: log.output_price_micros,

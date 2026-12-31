@@ -23,6 +23,7 @@ use super::{
 };
 use crate::{
     finance::referral,
+    language::Language,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -386,6 +387,8 @@ pub struct CompleteInput {
     password: Option<String>,
     #[serde(default)]
     invite_code: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 pub async fn pending(
@@ -418,11 +421,20 @@ pub async fn complete(
     if !email_verified {
         email::verify_register_code(&state, &email, &input.code).await?;
     }
+    let language = input.language.as_deref().and_then(Language::parse);
     let hash = match raw_password {
         Some(raw) => Some(password::hash(raw).await?),
         None => None,
     };
-    let user_id = create_user(&state.db, &signup, &email, hash.as_deref(), inviter_id).await?;
+    let user_id = create_user(
+        &state.db,
+        &signup,
+        &email,
+        hash.as_deref(),
+        inviter_id,
+        language,
+    )
+    .await?;
     let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
     redis::cmd("DEL")
         .arg(pending_key(ticket))
@@ -456,11 +468,13 @@ async fn create_user(
     email: &str,
     password_hash: Option<&str>,
     inviter_id: Option<Uuid>,
+    language: Option<Language>,
 ) -> Result<Uuid, ApiError> {
     let mut tx = db.begin().await.map_err(internal("begin oauth signup"))?;
     let user_id: Uuid = sqlx::query_scalar(
         "WITH new_user AS (
-             INSERT INTO users (email, display_name, password_hash) VALUES ($1, $2, $3)
+             INSERT INTO users (email, display_name, password_hash, language)
+             VALUES ($1, $2, $3, $5)
              ON CONFLICT (lower(email)) DO NOTHING RETURNING id
          ), new_wallet AS (
              INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user
@@ -474,6 +488,7 @@ async fn create_user(
     .bind(signup.display_name.as_deref())
     .bind(password_hash)
     .bind(inviter_id)
+    .bind(language.map(Language::as_str))
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal("create oauth user"))?

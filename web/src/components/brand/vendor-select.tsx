@@ -3,6 +3,8 @@ import { useMemo } from "react"
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
 
+import { t } from "@/lib/i18n"
+
 const VENDOR_PRESETS = [
   "Anthropic",
   "OpenAI",
@@ -21,7 +23,7 @@ export function VendorSelect({
   id,
   value,
   onValueChange,
-  placeholder = "选择或输入模型厂商",
+  placeholder = t("选择或输入模型厂商"),
 }: {
   id?: string
   value: string
@@ -57,13 +59,13 @@ export function VendorSelect({
       onValueChange={onValueChange}
       options={options}
       placeholder={placeholder}
-      searchPlaceholder="搜索或输入新厂商…"
-      emptyText="输入厂商名以自定义"
+      searchPlaceholder={t("搜索或输入新厂商…")}
+      emptyText={t("输入厂商名以自定义")}
       allowCustom
       renderCustomOption={(q) => (
         <>
           <ProviderIcon provider={q} className="size-4 shrink-0" />
-          <span className="truncate text-primary">使用自定义厂商「{q}」</span>
+          <span className="truncate text-primary">{t("使用自定义厂商「{{q}}」", { q })}</span>
         </>
       )}
     />

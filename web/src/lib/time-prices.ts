@@ -1,5 +1,7 @@
 import { request } from "./api"
 
+import { LIST_SEPARATOR, t } from "@/lib/i18n"
+
 export type TimeWindow = {
   start_time: string
   end_time: string
@@ -62,19 +64,19 @@ function timePricePath(id: string) {
 }
 
 export const WEEKDAYS = [
-  { value: 1, label: "一" },
-  { value: 2, label: "二" },
-  { value: 3, label: "三" },
-  { value: 4, label: "四" },
-  { value: 5, label: "五" },
-  { value: 6, label: "六" },
-  { value: 7, label: "日" },
+  { value: 1, label: t("一") },
+  { value: 2, label: t("二") },
+  { value: 3, label: t("三") },
+  { value: 4, label: t("四") },
+  { value: 5, label: t("五") },
+  { value: 6, label: t("六") },
+  { value: 7, label: t("日") },
 ] as const
 
 export const WEEKDAY_PRESETS = [
-  { label: "每天", days: [1, 2, 3, 4, 5, 6, 7] },
-  { label: "周一至周五", days: [1, 2, 3, 4, 5] },
-  { label: "周末", days: [6, 7] },
+  { label: t("每天"), days: [1, 2, 3, 4, 5, 6, 7] },
+  { label: t("周一至周五"), days: [1, 2, 3, 4, 5] },
+  { label: t("周末"), days: [6, 7] },
 ] as const
 
 export function sameWeekdays(a: readonly number[], b: readonly number[]): boolean {
@@ -84,9 +86,9 @@ export function sameWeekdays(a: readonly number[], b: readonly number[]): boolea
 export function formatWeekdays(days: readonly number[]): string {
   const preset = WEEKDAY_PRESETS.find((item) => sameWeekdays(item.days, days))
   if (preset) return preset.label
-  return `周${WEEKDAYS.filter((day) => days.includes(day.value))
+  return t("周{{list}}", { list: WEEKDAYS.filter((day) => days.includes(day.value))
     .map((day) => day.label)
-    .join("、")}`
+    .join(LIST_SEPARATOR) })
 }
 
 export const MAX_TIME_WINDOWS = 8
@@ -125,16 +127,16 @@ export function formatTimeWindow(window: TimeWindow): string {
 }
 
 export function formatTimeWindows(windows: readonly TimeWindow[]): string {
-  return windows.map(formatTimeWindow).join("、")
+  return windows.map(formatTimeWindow).join(LIST_SEPARATOR)
 }
 
 export function validateTimeWindows(windows: readonly TimeWindow[]): string | null {
-  if (windows.length === 0) return "请至少添加一个时间段"
-  if (windows.length > MAX_TIME_WINDOWS) return `最多添加 ${MAX_TIME_WINDOWS} 个时间段`
+  if (windows.length === 0) return t("请至少添加一个时间段")
+  if (windows.length > MAX_TIME_WINDOWS) return t("最多添加 {{MAX_TIME_WINDOWS}} 个时间段", { MAX_TIME_WINDOWS })
   for (const [i, window] of windows.entries()) {
-    if (window.start_time === window.end_time) return `第 ${i + 1} 个时间段的开始与结束时间不能相同`
+    if (window.start_time === window.end_time) return t("第 {{value}} 个时间段的开始与结束时间不能相同", { value: i + 1 })
     const overlap = windows.slice(0, i).findIndex((other) => windowsOverlap(window, other))
-    if (overlap >= 0) return `第 ${overlap + 1} 个与第 ${i + 1} 个时间段重叠`
+    if (overlap >= 0) return t("第 {{value}} 个与第 {{value2}} 个时间段重叠", { value: overlap + 1, value2: i + 1 })
   }
   return null
 }

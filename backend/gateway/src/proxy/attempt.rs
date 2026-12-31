@@ -6,7 +6,10 @@ use common::{
     sse::{SseDecoder, SseEvent},
     upstream::{self, Protocol, authorize},
 };
-use reqwest::{Response, header::CONTENT_TYPE};
+use reqwest::{
+    Response,
+    header::{CONTENT_TYPE, USER_AGENT},
+};
 use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
 
@@ -56,17 +59,17 @@ impl Failure {
             FailureKind::RateLimited => GatewayError::new(
                 StatusCode::TOO_MANY_REQUESTS,
                 "upstream_rate_limited",
-                "上游线路限流，请稍后重试",
+                "The upstream is rate limited. Please try again later",
             ),
             FailureKind::Timeout => GatewayError::new(
                 StatusCode::GATEWAY_TIMEOUT,
                 "upstream_timeout",
-                "上游线路响应超时，请稍后重试",
+                "The upstream timed out. Please try again later",
             ),
             FailureKind::Upstream => GatewayError::new(
                 StatusCode::BAD_GATEWAY,
                 "upstream_error",
-                "上游线路请求失败，请稍后重试",
+                "The upstream request failed. Please try again later",
             ),
         }
     }
@@ -140,6 +143,9 @@ pub async fn attempt(
         .post(url)
         .header(CONTENT_TYPE, "application/json")
         .body(payload);
+    if let Some(user_agent) = &call.user_agent {
+        request = request.header(USER_AGENT, user_agent);
+    }
     if call.stream {
         request = request.header("accept", "text/event-stream");
     }

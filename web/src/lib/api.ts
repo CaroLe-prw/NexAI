@@ -1,6 +1,8 @@
 import { clearToken, getToken } from "./auth-token"
 import { send, type TransportResponse } from "./secure-transport"
 
+import { serverMessage, t } from "@/lib/i18n"
+
 export type ApiResult<T> = {
   code: number
   message: string
@@ -67,12 +69,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error
-    throw new ApiError(NETWORK_ERROR_CODE, "无法连接服务器，请检查网络后重试")
+    throw new ApiError(NETWORK_ERROR_CODE, t("无法连接服务器，请检查网络后重试"))
   }
 
   const result = response.body
   if (!isApiResult(result)) {
-    throw new ApiError(NETWORK_ERROR_CODE, `服务器异常（HTTP ${response.status}），请稍后重试`)
+    throw new ApiError(NETWORK_ERROR_CODE, t("服务器异常（HTTP {{status}}），请稍后重试", { status: response.status }))
   }
   if (result.code === UNAUTHORIZED_CODE && token && token === getToken()) {
     clearToken()
@@ -82,12 +84,12 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     forbiddenListeners.forEach((listener) => listener())
   }
   if (result.code !== 0) {
-    throw new ApiError(result.code, result.message || "请求失败，请重试")
+    throw new ApiError(result.code, (result.message && serverMessage(result.code, result.message)) || t("请求失败，请重试"))
   }
   return result.data as T
 }
 
-export function errorMessage(error: unknown, fallback = "操作失败，请重试"): string {
+export function errorMessage(error: unknown, fallback = t("操作失败，请重试")): string {
   return error instanceof ApiError ? error.message : fallback
 }
 

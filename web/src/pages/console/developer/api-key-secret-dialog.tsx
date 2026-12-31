@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useToast } from "@/providers/toast-context"
+import { t } from "@/lib/i18n"
 
 export function ApiKeySecretDialog({
   open,
@@ -23,10 +24,10 @@ export function ApiKeySecretDialog({
     try {
       await navigator.clipboard.writeText(plaintextKey)
       setCopiedKey(true)
-      toast.success("完整 API Key 已复制到剪贴板")
+      toast.success(t("完整 API Key 已复制到剪贴板"))
       window.setTimeout(() => setCopiedKey(false), 2000)
     } catch {
-      toast.error("复制失败，请手动选中密钥文本复制")
+      toast.error(t("复制失败，请手动选中密钥文本复制"))
     }
   }
 
@@ -38,17 +39,17 @@ export function ApiKeySecretDialog({
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
               <KeyRoundIcon className="size-4" />
             </span>
-            <DialogTitle>API Key 已创建</DialogTitle>
+            <DialogTitle>{t("API Key 已创建")}</DialogTitle>
           </div>
           <DialogDescription>
-            密钥名称：<span className="font-medium text-foreground">{keyName}</span>
+            {t("密钥名称：")}<span className="font-medium text-foreground">{keyName}</span>
           </DialogDescription>
         </div>
 
         <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs leading-relaxed">
           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="text-foreground">
-            持有此密钥的人可以直接消费你的余额，请妥善保管。密钥已加密保存，之后可在密钥列表中随时复制，吊销后不可再复制。
+            {t("持有此密钥的人可以直接消费你的余额，请妥善保管。密钥已加密保存，之后可在密钥列表中随时复制，吊销后不可再复制。")}
           </div>
         </div>
 
@@ -59,13 +60,13 @@ export function ApiKeySecretDialog({
             </code>
             <Button size="sm" variant={copiedKey ? "secondary" : "default"} onClick={() => void handleCopyKey()}>
               {copiedKey ? <CheckIcon /> : <CopyIcon />}
-              {copiedKey ? "已复制" : "复制密钥"}
+              {copiedKey ? t("已复制") : t("复制密钥")}
             </Button>
           </div>
         </div>
 
         <div className="flex justify-end pt-1">
-          <Button onClick={() => onOpenChange(false)}>完成</Button>
+          <Button onClick={() => onOpenChange(false)}>{t("完成")}</Button>
         </div>
       </DialogContent>
     </Dialog>

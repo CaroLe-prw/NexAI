@@ -3,6 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use reqwest::{RequestBuilder, Response, Url};
 
 pub const ANTHROPIC_VERSION: &str = "2023-06-01";
+pub const CHECK_USER_AGENT: &str = "Mozilla/5.0 (compatible; HealthCheck/1.0)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {

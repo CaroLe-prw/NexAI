@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { t } from "@/lib/i18n";
 import { errorMessage } from "@/lib/api";
 import {
   forgotPassword,
@@ -32,19 +33,19 @@ import { InviteCodeField } from "./invite-code-field";
 
 const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
   login: {
-    title: "欢迎回到 GoLLM",
-    sub: "登录以管理你的 API Key 或商户模型倍率",
-    submit: "立即登录",
+    title: t("欢迎回到 GoLLM"),
+    sub: t("登录以管理你的 API Key 或商户模型倍率"),
+    submit: t("立即登录"),
   },
   register: {
-    title: "创建 GoLLM 账号",
-    sub: "使用邮箱注册，或用第三方账号一键注册",
-    submit: "创建账号",
+    title: t("创建 GoLLM 账号"),
+    sub: t("使用邮箱注册，或用第三方账号一键注册"),
+    submit: t("创建账号"),
   },
   forgot: {
-    title: "找回密码",
-    sub: "输入注册邮箱，我们将发送重置密码链接",
-    submit: "发送重置链接",
+    title: t("找回密码"),
+    sub: t("输入注册邮箱，我们将发送重置密码链接"),
+    submit: t("发送重置链接"),
   },
 };
 
@@ -86,16 +87,16 @@ export function AuthDialog() {
     if (sendingCode || codeCountdown > 0) return;
     const trimmedEmail = email.trim();
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      toast.error("请输入有效的邮箱地址", "邮箱格式有误");
+      toast.error(t("请输入有效的邮箱地址"), t("邮箱格式有误"));
       return;
     }
     setSendingCode(true);
     try {
       await sendRegisterCode(trimmedEmail);
       setCodeCountdown(CODE_COOLDOWN_SECONDS);
-      toast.success("验证码已发送，请查收邮箱", "发送成功");
+      toast.success(t("验证码已发送，请查收邮箱"), t("发送成功"));
     } catch (error) {
-      toast.error(errorMessage(error, "验证码发送失败，请重试"), "发送失败");
+      toast.error(errorMessage(error, t("验证码发送失败，请重试")), t("发送失败"));
     } finally {
       setSendingCode(false);
     }
@@ -106,11 +107,11 @@ export function AuthDialog() {
     if (submitting) return;
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
-      toast.error("请输入邮箱地址", isLogin ? "无法登录" : isForgot ? "无法找回密码" : "无法注册");
+      toast.error(t("请输入邮箱地址"), isLogin ? t("无法登录") : isForgot ? t("无法找回密码") : t("无法注册"));
       return;
     }
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      toast.error("请输入有效的邮箱地址", "邮箱格式有误");
+      toast.error(t("请输入有效的邮箱地址"), t("邮箱格式有误"));
       return;
     }
     if (isForgot) {
@@ -118,26 +119,26 @@ export function AuthDialog() {
       try {
         await forgotPassword(trimmedEmail);
         setDialogMode("login");
-        toast.success("若该邮箱已注册，重置链接已发送，请查收邮箱", "邮件已发送");
+        toast.success(t("若该邮箱已注册，重置链接已发送，请查收邮箱"), t("邮件已发送"));
       } catch (error) {
-        toast.error(errorMessage(error, "发送失败，请稍后重试"), "发送失败");
+        toast.error(errorMessage(error, t("发送失败，请稍后重试")), t("发送失败"));
       } finally {
         setSubmitting(false);
       }
       return;
     }
     if (!password) {
-      toast.error("请输入密码", isLogin ? "无法登录" : "无法注册");
+      toast.error(t("请输入密码"), isLogin ? t("无法登录") : t("无法注册"));
       return;
     }
     if (isRegister) {
       if (!featuresLoaded || !emailEnabled) {
-        toast.error("暂未开放注册", "注册不可用");
+        toast.error(t("暂未开放注册"), t("注册不可用"));
         return;
       }
       const trimmedCode = code.trim();
       if (!/^\d{6}$/.test(trimmedCode)) {
-        toast.error("请输入 6 位邮箱验证码", "无法注册");
+        toast.error(t("请输入 6 位邮箱验证码"), t("无法注册"));
         return;
       }
       setSubmitting(true);
@@ -154,9 +155,9 @@ export function AuthDialog() {
         setCode("");
         setShowPwd(false);
         setDialogMode("login");
-        toast.success("账号已创建，请使用邮箱和密码登录", "注册成功");
+        toast.success(t("账号已创建，请使用邮箱和密码登录"), t("注册成功"));
       } catch (error) {
-        toast.error(errorMessage(error, "注册失败，请重试"), "注册失败");
+        toast.error(errorMessage(error, t("注册失败，请重试")), t("注册失败"));
       } finally {
         setSubmitting(false);
       }
@@ -165,12 +166,12 @@ export function AuthDialog() {
     setSubmitting(true);
     try {
       await login(trimmedEmail, password);
-      toast.success("登录成功");
+      toast.success(t("登录成功"));
       if (!location.pathname.startsWith("/console")) {
         navigate(takeLoginRedirect());
       }
     } catch (error) {
-      toast.error(errorMessage(error, "登录失败，请重试"), "登录失败");
+      toast.error(errorMessage(error, t("登录失败，请重试")), t("登录失败"));
     } finally {
       setSubmitting(false);
     }
@@ -223,7 +224,7 @@ export function AuthDialog() {
           <div>
             <DialogTitle>{copy.title}</DialogTitle>
             <DialogDescription className="mt-0.5">{isRegister && oauthProviders.length === 0
-                ? "使用邮箱注册，验证码将通过邮件发送"
+                ? t("使用邮箱注册，验证码将通过邮件发送")
                 : copy.sub}</DialogDescription>
           </div>
         </div>
@@ -235,7 +236,7 @@ export function AuthDialog() {
             onClick={() => setDialogMode("login")}
             className="w-full text-left text-xs text-primary hover:underline"
           >
-            ← 返回登录
+            {t("← 返回登录")}
           </button>
         ) : (
           <div className="grid grid-cols-2 rounded-xl border bg-muted p-1 text-xs font-medium">
@@ -253,7 +254,7 @@ export function AuthDialog() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                {mode === "login" ? "登录" : "注册新账号"}
+                {mode === "login" ? t("登录") : t("注册新账号")}
               </button>
             ))}
           </div>
@@ -262,7 +263,7 @@ export function AuthDialog() {
         <form noValidate onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="auth-email">邮箱地址</Label>
+              <Label htmlFor="auth-email">{t("邮箱地址")}</Label>
               <Input
                 id="auth-email"
                 required
@@ -278,14 +279,14 @@ export function AuthDialog() {
             {!isForgot && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="auth-password">密码</Label>
+                  <Label htmlFor="auth-password">{t("密码")}</Label>
                   {isLogin && emailEnabled && (
                     <button
                       type="button"
                       onClick={() => setDialogMode("forgot")}
                       className="text-xs text-primary hover:underline"
                     >
-                      忘记密码？
+                      {t("忘记密码？")}
                     </button>
                   )}
                 </div>
@@ -296,7 +297,7 @@ export function AuthDialog() {
                     disabled={submitting}
                     type={showPwd ? "text" : "password"}
                     autoComplete={isLogin ? "current-password" : "new-password"}
-                    placeholder="至少 8 位字符"
+                    placeholder={t("至少 8 位字符")}
                     value={password}
                     onValueChange={setPassword}
                     className="pr-11"
@@ -304,7 +305,7 @@ export function AuthDialog() {
                   <button
                     type="button"
                     onClick={() => setShowPwd((v) => !v)}
-                    aria-label={showPwd ? "隐藏密码" : "显示密码"}
+                    aria-label={showPwd ? t("隐藏密码") : t("显示密码")}
                     className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
                   >
                     {showPwd ? (
@@ -319,7 +320,7 @@ export function AuthDialog() {
 
             {isRegister && !registerClosed && (
               <div className="space-y-1.5">
-                <Label htmlFor="auth-code">邮箱验证码</Label>
+                <Label htmlFor="auth-code">{t("邮箱验证码")}</Label>
                 <div className="flex gap-2">
                   <Input
                     id="auth-code"
@@ -328,7 +329,7 @@ export function AuthDialog() {
                     inputMode="numeric"
                     autoComplete="one-time-code"
                     maxLength={6}
-                    placeholder="6 位验证码"
+                    placeholder={t("6 位验证码")}
                     value={code}
                     onValueChange={setCode}
                     className="font-mono"
@@ -341,10 +342,10 @@ export function AuthDialog() {
                     className="shrink-0 rounded-xl px-3 text-xs"
                   >
                     {sendingCode
-                      ? "发送中…"
+                      ? t("发送中…")
                       : codeCountdown > 0
-                        ? `${codeCountdown}s 后重发`
-                        : "发送验证码"}
+                        ? t("{{codeCountdown}}s 后重发", { codeCountdown })
+                        : t("发送验证码")}
                   </Button>
                 </div>
               </div>
@@ -361,7 +362,7 @@ export function AuthDialog() {
 
             {registerClosed && (
               <p className="text-xs text-muted-foreground">
-                管理员尚未开启邮件服务，暂不开放注册。
+                {t("管理员尚未开启邮件服务，暂不开放注册。")}
               </p>
             )}
           </div>
@@ -373,10 +374,10 @@ export function AuthDialog() {
           >
             {submitting
               ? isForgot
-                ? "正在发送…"
+                ? t("正在发送…")
                 : isLogin
-                  ? "正在登录…"
-                  : "正在创建账号…"
+                  ? t("正在登录…")
+                  : t("正在创建账号…")
               : copy.submit}
           </Button>
         </form>
@@ -385,7 +386,7 @@ export function AuthDialog() {
           <>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
               <div className="h-px flex-1 bg-border" />
-              <span>{isLogin ? "或使用其他方式登录" : "或使用第三方账号注册"}</span>
+              <span>{isLogin ? t("或使用其他方式登录") : t("或使用第三方账号注册")}</span>
               <div className="h-px flex-1 bg-border" />
             </div>
 
@@ -416,23 +417,22 @@ export function AuthDialog() {
         )}
 
         <p className="text-center text-xs text-muted-foreground">
-          继续即表示同意{" "}
+          {t("继续即表示同意")}{" "}
           <a
             href={LEGAL_META.terms.path}
             target="_blank"
             rel="noopener noreferrer"
             className="underline hover:text-foreground"
           >
-            服务条款
-          </a>{" "}
-          与{" "}
+            {t("服务条款")}
+          </a>{" "}{t("与")}{" "}
           <a
             href={LEGAL_META.privacy.path}
             target="_blank"
             rel="noopener noreferrer"
             className="underline hover:text-foreground"
           >
-            隐私政策
+            {t("隐私政策")}
           </a>
         </p>
       </DialogContent>

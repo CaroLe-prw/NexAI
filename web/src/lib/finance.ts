@@ -1,5 +1,6 @@
 import { areAmountsHidden, HIDDEN_AMOUNT } from "./format"
 import { normalizePage, request, withQuery, type Page } from "./api"
+import { t } from "./i18n"
 import type { AccountFieldDef } from "./withdrawal-methods"
 
 export type WithdrawalStatus = "pending" | "approved" | "rejected" | "paid"
@@ -273,10 +274,10 @@ export const WITHDRAWAL_STATUS_META: Record<
   WithdrawalStatus,
   { label: string; variant: "warning" | "default" | "destructive" | "success" }
 > = {
-  pending: { label: "待审核", variant: "warning" },
-  approved: { label: "待打款", variant: "default" },
-  paid: { label: "已打款", variant: "success" },
-  rejected: { label: "已驳回", variant: "destructive" },
+  pending: { label: t("待审核"), variant: "warning" },
+  approved: { label: t("待打款"), variant: "default" },
+  paid: { label: t("已打款"), variant: "success" },
+  rejected: { label: t("已驳回"), variant: "destructive" },
 }
 
 export const RECHARGE_STATUS_META: Record<
@@ -286,11 +287,11 @@ export const RECHARGE_STATUS_META: Record<
     variant: "warning" | "success" | "destructive" | "secondary" | "outline"
   }
 > = {
-  pending: { label: "待支付", variant: "warning" },
-  paid: { label: "已支付", variant: "success" },
-  failed: { label: "失败", variant: "destructive" },
-  closed: { label: "已关闭", variant: "secondary" },
-  refunded: { label: "已退款", variant: "outline" },
+  pending: { label: t("待支付"), variant: "warning" },
+  paid: { label: t("已支付"), variant: "success" },
+  failed: { label: t("失败"), variant: "destructive" },
+  closed: { label: t("已关闭"), variant: "secondary" },
+  refunded: { label: t("已退款"), variant: "outline" },
 }
 
 export function formatMoneyByCurrency(micros: number, currency: string, digits = 2): string {

@@ -2,6 +2,7 @@ import { CircleCheckIcon, CircleXIcon, InfoIcon, XIcon } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 import { ToastContext, type ToastFn, type ToastType } from "./toast-context"
@@ -92,7 +93,7 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: numbe
       </div>
       <button
         type="button"
-        aria-label="关闭提示"
+        aria-label={t("关闭提示")}
         onClick={() => onDismiss(item.id)}
         className="-mt-0.5 -mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >

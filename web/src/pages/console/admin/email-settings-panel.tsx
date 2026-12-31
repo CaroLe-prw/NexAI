@@ -21,6 +21,8 @@ import {
   type EmailSettings,
   type EmailSettingsInput,
 } from "@/lib/email"
+import { LANGUAGES, type Language } from "@/lib/i18n"
+import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 const TLS_LABELS: Record<EmailSettingsInput["tls_mode"], string> = {
@@ -44,6 +46,32 @@ const EMPTY_INPUT: EmailSettingsInput = {
   code_body: null,
   reset_subject: null,
   reset_body: null,
+  code_subject_en: null,
+  code_body_en: null,
+  reset_subject_en: null,
+  reset_body_en: null,
+}
+
+const TEMPLATE_KEYS = [
+  "code_subject",
+  "code_body",
+  "reset_subject",
+  "reset_body",
+  "code_subject_en",
+  "code_body_en",
+  "reset_subject_en",
+  "reset_body_en",
+] as const
+
+type TemplateKey = (typeof TEMPLATE_KEYS)[number]
+type Templates = Record<TemplateKey, string>
+
+function fillTemplates(value: (key: TemplateKey) => string): Templates {
+  return Object.fromEntries(TEMPLATE_KEYS.map((key) => [key, value(key)])) as Templates
+}
+
+function shownTemplates(settings: EmailSettings): Templates {
+  return fillTemplates((key) => settings[key] ?? settings.defaults?.[key] ?? "")
 }
 
 function toInput(settings: EmailSettings): EmailSettingsInput {
@@ -62,6 +90,10 @@ function toInput(settings: EmailSettings): EmailSettingsInput {
     code_body: settings.code_body,
     reset_subject: settings.reset_subject,
     reset_body: settings.reset_body,
+    code_subject_en: settings.code_subject_en ?? null,
+    code_body_en: settings.code_body_en ?? null,
+    reset_subject_en: settings.reset_subject_en ?? null,
+    reset_body_en: settings.reset_body_en ?? null,
   }
 }
 
@@ -70,10 +102,8 @@ export function EmailSettingsPanel() {
   const [settings, setSettings] = useState<EmailSettings | null>(null)
   const [form, setForm] = useState<EmailSettingsInput>(EMPTY_INPUT)
   const [password, setPassword] = useState("")
-  const [codeSubject, setCodeSubject] = useState("")
-  const [codeBody, setCodeBody] = useState("")
-  const [resetSubject, setResetSubject] = useState("")
-  const [resetBody, setResetBody] = useState("")
+  const [templates, setTemplates] = useState<Templates>(() => fillTemplates(() => ""))
+  const [templateLanguage, setTemplateLanguage] = useState<Language>("zh")
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
@@ -89,10 +119,7 @@ export function EmailSettingsPanel() {
         setSettings(data)
         setForm(toInput(data))
         setPassword("")
-        setCodeSubject(data.code_subject ?? data.defaults?.code_subject ?? "")
-        setCodeBody(data.code_body ?? data.defaults?.code_body ?? "")
-        setResetSubject(data.reset_subject ?? data.defaults?.reset_subject ?? "")
-        setResetBody(data.reset_body ?? data.defaults?.reset_body ?? "")
+        setTemplates(shownTemplates(data))
         setError(null)
       })
       .catch((cause: unknown) => {
@@ -120,19 +147,13 @@ export function EmailSettingsPanel() {
         from_name: form.from_name?.trim() || null,
         from_address: form.from_address.trim(),
         site_url: form.site_url.trim(),
-        code_subject: codeSubject.trim() || null,
-        code_body: codeBody.trim() || null,
-        reset_subject: resetSubject.trim() || null,
-        reset_body: resetBody.trim() || null,
+        ...Object.fromEntries(TEMPLATE_KEYS.map((key) => [key, templateInput(key)])),
         password: password.trim() || null,
       })
       setSettings(saved)
       setForm(toInput(saved))
       setPassword("")
-      setCodeSubject(saved.code_subject ?? saved.defaults?.code_subject ?? "")
-      setCodeBody(saved.code_body ?? saved.defaults?.code_body ?? "")
-      setResetSubject(saved.reset_subject ?? saved.defaults?.reset_subject ?? "")
-      setResetBody(saved.reset_body ?? saved.defaults?.reset_body ?? "")
+      setTemplates(shownTemplates(saved))
       toast.success("邮件配置已保存", "已保存")
     } catch (cause) {
       toast.error(errorMessage(cause), "保存失败")
@@ -178,12 +199,23 @@ export function EmailSettingsPanel() {
     patch("site_url", window.location.origin)
   }
 
-  function restoreTemplates() {
-    setCodeSubject(settings?.defaults?.code_subject ?? "")
-    setCodeBody(settings?.defaults?.code_body ?? "")
-    setResetSubject(settings?.defaults?.reset_subject ?? "")
-    setResetBody(settings?.defaults?.reset_body ?? "")
+  function templateInput(key: TemplateKey): string | null {
+    const text = templates[key].trim()
+    return text && text !== settings?.defaults?.[key] ? text : null
   }
+
+  function restoreTemplates() {
+    setTemplates((prev) =>
+      fillTemplates((key) =>
+        key.endsWith("_en") === (templateLanguage === "en")
+          ? (settings?.defaults?.[key] ?? "")
+          : prev[key],
+      ),
+    )
+  }
+
+  const templateKey = (base: "code_subject" | "code_body" | "reset_subject" | "reset_body") =>
+    templateLanguage === "en" ? (`${base}_en` as const) : base
 
   if (loading) {
     return (
@@ -385,12 +417,32 @@ export function EmailSettingsPanel() {
           <div>
             <h2 className="text-base font-semibold">邮件模板</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              正文为 HTML，留空则使用默认模板；保存时与 SMTP 配置一起提交
+              按用户的语言发送对应模板。正文为 HTML，留空则使用默认模板；保存时与 SMTP 配置一起提交
             </p>
           </div>
-          <Button type="button" size="xs" variant="outline" onClick={restoreTemplates}>
-            恢复默认模板
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+              {LANGUAGES.map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={templateLanguage === key}
+                  onClick={() => setTemplateLanguage(key)}
+                  className={cn(
+                    "cursor-pointer rounded-lg px-2.5 py-1 font-medium transition-colors",
+                    templateLanguage === key
+                      ? "bg-card text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <Button type="button" size="xs" variant="outline" onClick={restoreTemplates}>
+              恢复默认模板
+            </Button>
+          </div>
         </div>
 
         <div className="space-y-4">
@@ -398,9 +450,12 @@ export function EmailSettingsPanel() {
             <Label htmlFor="mail-code-subject">注册验证码 · 邮件标题</Label>
             <Input
               id="mail-code-subject"
-              value={codeSubject}
-              onChange={(e) => setCodeSubject(e.target.value)}
-              placeholder={settings?.defaults?.code_subject ?? ""}
+              value={templates[templateKey("code_subject")]}
+              onChange={(e) => {
+                const text = e.target.value
+                setTemplates((prev) => ({ ...prev, [templateKey("code_subject")]: text }))
+              }}
+              placeholder={settings?.defaults?.[templateKey("code_subject")] ?? ""}
               className="font-mono text-xs"
             />
           </div>
@@ -409,9 +464,12 @@ export function EmailSettingsPanel() {
             <textarea
               id="mail-code-body"
               rows={5}
-              value={codeBody}
-              onChange={(e) => setCodeBody(e.target.value)}
-              placeholder={settings?.defaults?.code_body ?? ""}
+              value={templates[templateKey("code_body")]}
+              onChange={(e) => {
+                const text = e.target.value
+                setTemplates((prev) => ({ ...prev, [templateKey("code_body")]: text }))
+              }}
+              placeholder={settings?.defaults?.[templateKey("code_body")] ?? ""}
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
             <p className="text-[12px] text-muted-foreground">
@@ -422,9 +480,12 @@ export function EmailSettingsPanel() {
             <Label htmlFor="mail-reset-subject">重置密码 · 邮件标题</Label>
             <Input
               id="mail-reset-subject"
-              value={resetSubject}
-              onChange={(e) => setResetSubject(e.target.value)}
-              placeholder={settings?.defaults?.reset_subject ?? ""}
+              value={templates[templateKey("reset_subject")]}
+              onChange={(e) => {
+                const text = e.target.value
+                setTemplates((prev) => ({ ...prev, [templateKey("reset_subject")]: text }))
+              }}
+              placeholder={settings?.defaults?.[templateKey("reset_subject")] ?? ""}
               className="font-mono text-xs"
             />
           </div>
@@ -433,9 +494,12 @@ export function EmailSettingsPanel() {
             <textarea
               id="mail-reset-body"
               rows={5}
-              value={resetBody}
-              onChange={(e) => setResetBody(e.target.value)}
-              placeholder={settings?.defaults?.reset_body ?? ""}
+              value={templates[templateKey("reset_body")]}
+              onChange={(e) => {
+                const text = e.target.value
+                setTemplates((prev) => ({ ...prev, [templateKey("reset_body")]: text }))
+              }}
+              placeholder={settings?.defaults?.[templateKey("reset_body")] ?? ""}
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
             <p className="text-[12px] text-muted-foreground">

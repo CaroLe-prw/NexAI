@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
+import {
+  adoptLanguage,
+  hasUnsyncedLanguage,
+  language,
+  markLanguageSynced,
+  t,
+} from "@/lib/i18n"
+import { saveAccountLanguage } from "@/lib/account"
 import { onForbidden, onUnauthorized, request } from "@/lib/api"
 import { clearToken, getToken, setToken } from "@/lib/auth-token"
 import { setAmountsHidden } from "@/lib/format"
@@ -34,6 +42,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     userRef.current = user
   }, [user])
 
+  const userId = user?.id
+  const savedLanguage = user?.language
+  const readOnly = user?.read_only
+
+  useEffect(() => {
+    if (!userId || readOnly || savedLanguage === undefined) return
+    if (savedLanguage === null || (hasUnsyncedLanguage() && savedLanguage !== language)) {
+      saveAccountLanguage(language).then(markLanguageSynced, () => undefined)
+      return
+    }
+    markLanguageSynced()
+    adoptLanguage(savedLanguage)
+  }, [userId, readOnly, savedLanguage])
+
   const openAuthDialog = useCallback((mode: AuthMode = "login", redirectTo?: string) => {
     setLoginRedirect(redirectTo ?? null)
     setDialogMode(mode)
@@ -62,10 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null)
         if (!previous) return
         if (previous.read_only) {
-          toast.error("链接已过期或已被作废", "只读访问已结束")
+          toast.error(t("链接已过期或已被作废"), t("只读访问已结束"))
           return
         }
-        toast.error("请重新登录", "登录已过期")
+        toast.error(t("请重新登录"), t("登录已过期"))
         openAuthDialog("login")
       }),
     [toast, openAuthDialog, setUser],

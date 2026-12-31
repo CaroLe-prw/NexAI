@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { errorMessage, type Page } from "./api"
 
+import { t } from "@/lib/i18n"
+
 export type PageRequest = { page: number; limit: number }
 
 export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
@@ -28,7 +30,7 @@ export function useDebounced<T>(value: T, delayMs: number): T {
 export function usePagedList<T extends { id: string | number }>(
   load: (request: PageRequest, signal?: AbortSignal) => Promise<Page<T>>,
   enabled = true,
-  fallbackError = "列表加载失败",
+  fallbackError = t("列表加载失败"),
 ) {
   const [state, setState] = useState<PagedState<T>>({ items: [], total: 0, error: null })
   const [position, setPosition] = useState({ load, page: 1 })

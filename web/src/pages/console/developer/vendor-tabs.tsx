@@ -1,6 +1,7 @@
 import { CheckCircle2Icon } from "lucide-react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
+import { t } from "@/lib/i18n"
 import type { VendorCategory } from "@/lib/market"
 import { cn } from "@/lib/utils"
 
@@ -14,7 +15,7 @@ export function VendorTabs({
   onValueChange: (value: string) => void
 }) {
   return (
-    <div role="group" aria-label="按厂商分类" className="flex gap-3 overflow-x-auto pb-2">
+    <div role="group" aria-label={t("按厂商分类")} className="flex gap-3 overflow-x-auto pb-2">
       {categories.map((category) => {
         const selected = category.key === value
         return (
@@ -39,7 +40,7 @@ export function VendorTabs({
                     category.available > 0 ? "text-success" : "text-muted-foreground/50",
                   )}
                 />
-                {category.available}可用/共{category.total}
+                {t("{{available}}可用/共{{total}}", { available: category.available, total: category.total })}
               </span>
             </span>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full border bg-background">

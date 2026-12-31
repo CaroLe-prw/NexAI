@@ -26,6 +26,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+import { CLAUSE_SEPARATOR, LIST_SEPARATOR, t } from "@/lib/i18n"
+import { localizeReason } from "@/lib/quality-reasons"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
@@ -68,12 +70,12 @@ type ViewMode = "grid" | "table"
 type SortMode = "recommended" | "multiplier" | "success" | "ttft" | "cache" | "tps"
 
 const SORT_LABELS: Record<SortMode, string> = {
-  recommended: "综合推荐",
-  multiplier: "最低倍率优先",
-  success: "最高成功率",
-  ttft: "最低首字延迟",
-  cache: "最高缓存命中",
-  tps: "最高输出速度",
+  recommended: t("综合推荐"),
+  multiplier: t("最低倍率优先"),
+  success: t("最高成功率"),
+  ttft: t("最低首字延迟"),
+  cache: t("最高缓存命中"),
+  tps: t("最高输出速度"),
 }
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
@@ -104,7 +106,7 @@ function SlotMark({
 }) {
   const startMs = anchor.startMs + index * anchor.slotMs
   const rate =
-    slot.total > 0 ? `${((slot.passed / slot.total) * 100).toFixed(1)}%` : "暂无探测"
+    slot.total > 0 ? `${((slot.passed / slot.total) * 100).toFixed(1)}%` : t("暂无探测")
   return (
     <Tooltip>
       <TooltipTrigger
@@ -119,7 +121,7 @@ function SlotMark({
         )}
         {slot.failed_models.length > 0 && (
           <div className="mt-1 max-w-72 break-words text-destructive">
-            失败：{slot.failed_models.join("、")}
+            {t("失败：{{list}}", { list: slot.failed_models.join(LIST_SEPARATOR) })}
           </div>
         )}
       </TooltipContent>
@@ -128,9 +130,9 @@ function SlotMark({
 }
 
 const PELICAN_VERDICT_META: Record<MarketQualityVerdict, { label: string; dotClass: string }> = {
-  passed: { label: "通过", dotClass: "bg-success" },
-  failed: { label: "未通过", dotClass: "bg-destructive" },
-  error: { label: "未完成", dotClass: "bg-muted-foreground/40" },
+  passed: { label: t("通过"), dotClass: "bg-success" },
+  failed: { label: t("未通过"), dotClass: "bg-destructive" },
+  error: { label: t("未完成"), dotClass: "bg-muted-foreground/40" },
 }
 
 function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
@@ -156,7 +158,7 @@ function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
                 <div className="mt-1 text-muted-foreground">{probe.base_model_id}</div>
                 {probe.reasons.length > 0 && (
                   <div className="mt-1 max-w-72 break-words text-destructive">
-                    {probe.reasons.join("；")}
+                    {probe.reasons.map(localizeReason).join(CLAUSE_SEPARATOR)}
                   </div>
                 )}
               </TooltipContent>
@@ -165,7 +167,7 @@ function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
         })}
       </div>
       <div className="font-mono text-[11px] text-muted-foreground">
-        {probes.length > 0 ? `最近 ${probes.length} 次 · ${passed} 通过` : "暂无绘图检测"}
+        {probes.length > 0 ? t("最近 {{count}} 次 · {{passed}} 通过", { count: probes.length, passed }) : t("暂无绘图检测")}
       </div>
     </div>
   )
@@ -197,7 +199,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
             render={
               <button
                 type="button"
-                aria-label={`查看 ${merchantCode(merchant)} ${merchant.channel_label} 的绘图历史`}
+                aria-label={t("查看 {{merchantCode}} {{channel_label}} 的绘图历史", { merchantCode: merchantCode(merchant), channel_label: merchant.channel_label })}
                 onClick={() => (requireLogin ? requireLogin(merchant.id) : setOpen(true))}
                 className={cn(
                   "size-12 shrink-0 cursor-pointer overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50",
@@ -206,7 +208,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
               >
                 <img
                   src={svgDataUrl(latest.svg)}
-                  alt={`${merchantCode(merchant)} 最新绘图检测`}
+                  alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
                   className="size-full object-cover"
                   loading="lazy"
                 />
@@ -214,7 +216,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
             }
           />
           <TooltipContent className="text-xs">
-            {requireLogin ? "登录后查看绘图历史" : "点击查看绘图历史"} · 最新一次{latest.verdict === "passed" ? "通过" : "未通过"} ·{" "}
+            {requireLogin ? t("登录后查看绘图历史") : t("点击查看绘图历史")}{" "}{t("· 最新一次")}{latest.verdict === "passed" ? t("通过") : t("未通过")} ·{" "}
             {formatSlotTime(latest.created_at_ms)} · {latest.base_model_id}
           </TooltipContent>
         </Tooltip>
@@ -224,7 +226,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
           {probes.length > 0 ? `${passed}/${probes.length}` : "—"}
         </div>
         <div className="text-[11px] text-muted-foreground">
-          {probes.length > 0 ? "通过" : "暂无绘图"}
+          {probes.length > 0 ? t("通过") : t("暂无绘图")}
         </div>
       </div>
     </div>
@@ -299,7 +301,7 @@ export function MarketPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setLoadError(errorMessage(error, "加载商户广场失败，请稍后重试"))
+        setLoadError(errorMessage(error, t("加载商户广场失败，请稍后重试")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -483,7 +485,7 @@ export function MarketPage() {
                 </div>
               </div>
               <div>
-                <div className="text-[12px] text-muted-foreground">当前渠道健康</div>
+                <div className="text-[12px] text-muted-foreground">{t("当前渠道健康")}</div>
                 <div className="font-mono text-sm font-bold text-foreground">
                   {stats.healthy}/{stats.total}
                 </div>
@@ -493,7 +495,7 @@ export function MarketPage() {
             <div className="h-6 w-px bg-border" />
 
             <div>
-              <div className="text-[12px] text-muted-foreground">最近一轮探测通过</div>
+              <div className="text-[12px] text-muted-foreground">{t("最近一轮探测通过")}</div>
               <div className="font-mono text-sm font-bold text-foreground">
                 {stats.passedProbes}/{stats.totalProbes}
               </div>
@@ -501,27 +503,27 @@ export function MarketPage() {
 
             <Badge variant="outline" className="gap-1.5">
               <SparklesIcon className="size-3 text-primary" />
-              商户广场与实时比价
+              {t("商户广场与实时比价")}
             </Badge>
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <span className="size-2 rounded-full bg-success" />
-              正常 <strong className="font-mono text-foreground">{stats.healthy}</strong>
+              {t("正常")}{" "}<strong className="font-mono text-foreground">{stats.healthy}</strong>
             </span>
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <span className="size-2 rounded-full bg-warning" />
-              偶发波动 <strong className="font-mono text-foreground">{stats.fluctuating}</strong>
+              {t("偶发波动")}{" "}<strong className="font-mono text-foreground">{stats.fluctuating}</strong>
             </span>
             <span className="inline-flex items-center gap-1.5 text-muted-foreground">
               <span className="size-2 rounded-full bg-destructive" />
-              需要关注 <strong className="font-mono text-foreground">{stats.degraded}</strong>
+              {t("需要关注")}{" "}<strong className="font-mono text-foreground">{stats.degraded}</strong>
             </span>
             {stats.unknown > 0 && (
               <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                 <span className="size-2 rounded-full bg-muted-foreground/40" />
-                暂无数据 <strong className="font-mono text-foreground">{stats.unknown}</strong>
+                {t("暂无数据")}{" "}<strong className="font-mono text-foreground">{stats.unknown}</strong>
               </span>
             )}
             <Tooltip>
@@ -529,7 +531,7 @@ export function MarketPage() {
                 render={
                   <span className="inline-flex cursor-default items-center gap-1.5 text-muted-foreground">
                     <span className="size-2 rounded-full bg-destructive ring-2 ring-destructive/25" />
-                    异常线路{" "}
+                    {t("异常线路")}{" "}
                     <strong
                       className={cn(
                         "font-mono",
@@ -542,7 +544,7 @@ export function MarketPage() {
                 }
               />
               <TooltipContent className="max-w-64 text-xs">
-                探测成功率过低的线路会被自动熔断停用并从广场下架，商户检查后手动重新启用才会恢复
+                {t("探测成功率过低的线路会被自动熔断停用并从广场下架，商户检查后手动重新启用才会恢复")}
               </TooltipContent>
             </Tooltip>
             <span className="font-mono text-[12px] text-muted-foreground">
@@ -591,7 +593,7 @@ export function MarketPage() {
                   }}
                 >
                   <SelectTrigger className="h-8 rounded-xl text-xs">
-                    <SelectValue>{(val: SortMode | null) => (val ? SORT_LABELS[val] : "排序")}</SelectValue>
+                    <SelectValue>{(val: SortMode | null) => (val ? SORT_LABELS[val] : t("排序"))}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {(Object.keys(SORT_LABELS) as SortMode[]).map((mode) => (
@@ -614,20 +616,20 @@ export function MarketPage() {
                   <SelectTrigger className="h-8 rounded-xl text-xs">
                     <SelectValue>
                       {(val: string | null) => {
-                        if (!val || val === "all") return "按模型筛选..."
+                        if (!val || val === "all") return t("按模型筛选...")
                         return modelNameMap.get(val) ?? val
                       }}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">全部在售模型</SelectItem>
+                    <SelectItem value="all">{t("全部在售模型")}</SelectItem>
                     {modelOptions.map((m) => (
                       <SelectItem key={m.id} value={m.id}>
                         <span className="flex min-w-0 items-center gap-1.5">
                           <ProviderIcon provider={m.vendor} className="size-3.5 shrink-0" />
                           <span className="truncate">{m.display_name}</span>
                           <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-                            {m.merchantCount}家
+                            {t("{{merchantCount}}家", { merchantCount: m.merchantCount })}
                           </span>
                         </span>
                       </SelectItem>
@@ -642,7 +644,7 @@ export function MarketPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={isGuest ? "搜索渠道类型或模型..." : "搜索商户编号、渠道类型或模型..."}
+                  placeholder={isGuest ? t("搜索渠道类型或模型...") : t("搜索商户编号、渠道类型或模型...")}
                   className="h-8 rounded-xl pl-8 text-xs"
                 />
               </div>
@@ -659,7 +661,7 @@ export function MarketPage() {
                 disabled={loading}
               >
                 <RefreshCwIcon className={cn(loading && "animate-spin")} />
-                刷新
+                {t("刷新")}
               </Button>
 
               <div className="inline-flex items-center rounded-xl border bg-background p-0.5">
@@ -668,7 +670,7 @@ export function MarketPage() {
                     render={
                       <button
                         type="button"
-                        aria-label="竖排卡片视图"
+                        aria-label={t("竖排卡片视图")}
                         onClick={() => setViewMode("grid")}
                         className={cn(
                           "flex size-7 items-center justify-center rounded-lg transition-colors",
@@ -681,7 +683,7 @@ export function MarketPage() {
                       </button>
                     }
                   />
-                  <TooltipContent>竖排卡片视图</TooltipContent>
+                  <TooltipContent>{t("竖排卡片视图")}</TooltipContent>
                 </Tooltip>
 
                 <Tooltip>
@@ -689,7 +691,7 @@ export function MarketPage() {
                     render={
                       <button
                         type="button"
-                        aria-label="横排列表视图"
+                        aria-label={t("横排列表视图")}
                         onClick={() => setViewMode("table")}
                         className={cn(
                           "flex size-7 items-center justify-center rounded-lg transition-colors",
@@ -702,7 +704,7 @@ export function MarketPage() {
                       </button>
                     }
                   />
-                  <TooltipContent>横排列表视图</TooltipContent>
+                  <TooltipContent>{t("横排列表视图")}</TooltipContent>
                 </Tooltip>
               </div>
             </div>
@@ -717,20 +719,20 @@ export function MarketPage() {
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                <span>智能聚合路由</span>
+                <span>{t("智能聚合路由")}</span>
                 {modelFilter !== "all" && (
                   <Badge variant="default" className="font-mono text-[12px]">
-                    已筛选模型：{modelFilter}
+                    {t("已筛选模型：{{modelFilter}}", { modelFilter })}
                   </Badge>
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
                 {isGuest ? (
-                  "一个 API 密钥就能调用全部模型，按价格或延迟自动选择商户，也可以指定商户。"
+                  t("一个 API 密钥就能调用全部模型，按价格或延迟自动选择商户，也可以指定商户。")
                 ) : (
                   <>
-                    直接请求标准模型 ID 按价格或延迟自动选路；也可点击任意商户复制{" "}
-                    <code className="font-mono text-foreground">slug/model</code> 锁定专线直连。
+                    {t("直接请求标准模型 ID 按价格或延迟自动选路；也可点击任意商户复制")}{" "}
+                    <code className="font-mono text-foreground">slug/model</code>{" "}{t("锁定专线直连。")}
                   </>
                 )}
               </p>
@@ -740,7 +742,7 @@ export function MarketPage() {
           {requireLogin ? (
             <Button size="sm" className="shrink-0" onClick={() => requireLogin()}>
               <KeyRoundIcon />
-              登录后创建 API 密钥
+              {t("登录后创建 API 密钥")}
             </Button>
           ) : (
             <Link
@@ -748,7 +750,7 @@ export function MarketPage() {
               className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
             >
               <KeyRoundIcon className="size-3.5" />
-              创建 API 密钥
+              {t("创建 API 密钥")}
             </Link>
           )}
         </div>
@@ -759,11 +761,11 @@ export function MarketPage() {
             <div className="flex gap-2">
               {requireLogin && (
                 <Button size="xs" onClick={() => requireLogin()}>
-                  登录查看
+                  {t("登录查看")}
                 </Button>
               )}
               <Button size="xs" variant="outline" onClick={handleRefresh}>
-                重新加载
+                {t("重新加载")}
               </Button>
             </div>
           </div>
@@ -772,25 +774,25 @@ export function MarketPage() {
         {loading && !market ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-sm text-muted-foreground">
             <Loader2Icon className="size-4 animate-spin" />
-            正在加载商户实时探测数据…
+            {t("正在加载商户实时探测数据…")}
           </div>
         ) : market && merchants.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
             <SearchIcon className="mx-auto size-7 text-muted-foreground/60" />
-            <div className="mt-3 text-sm font-semibold">暂无在售商户</div>
+            <div className="mt-3 text-sm font-semibold">{t("暂无在售商户")}</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              商户上架模型并通过检测后会出现在这里。
+              {t("商户上架模型并通过检测后会出现在这里。")}
             </p>
           </div>
         ) : filteredMerchants.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
             <SearchIcon className="mx-auto size-7 text-muted-foreground/60" />
-            <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的认证商户</div>
+            <div className="mt-3 text-sm font-semibold">{t("没有匹配当前筛选条件的认证商户")}</div>
             <p className="mt-1 text-xs text-muted-foreground">
-              当前只在所选厂商内查找，可尝试清空搜索词，或切换厂商分类与筛选模型。
+              {t("当前只在所选厂商内查找，可尝试清空搜索词，或切换厂商分类与筛选模型。")}
             </p>
             <Button className="mt-4" variant="outline" onClick={resetAllFilters}>
-              清空全部筛选
+              {t("清空全部筛选")}
             </Button>
           </div>
         ) : (
@@ -821,14 +823,14 @@ export function MarketPage() {
             )}
             <Pagination
               list={merchantPages}
-              unit="家"
+              unit={t("家")}
               className="rounded-2xl border bg-card shadow-2xs"
             />
           </div>
         )}
 
         <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-          成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。
+          {t("成功率、TPS 来自平台每 5 分钟一次的主动探测；首字与总耗时合并探测与真实调用；缓存命中仅统计真实调用。")}
         </div>
 
         {/* 商户在售模型与调用示例弹窗 */}
@@ -883,7 +885,7 @@ function MerchantGridCard({
               </Badge>
             </div>
             <p className="truncate text-[12px] text-muted-foreground">
-              {merchant.description || "该渠道暂未填写描述"}
+              {merchant.description || t("该渠道暂未填写描述")}
             </p>
           </div>
 
@@ -894,22 +896,22 @@ function MerchantGridCard({
             {(modelFilter !== "all" || avgBps !== displayBps) && (
               <div className="mt-1 font-mono text-[11px] text-muted-foreground">
                 {modelFilter !== "all"
-                  ? "当前模型报价"
-                  : `均价 ${formatMultiplierFromBps(avgBps)}`}
+                  ? t("当前模型报价")
+                  : t("均价 {{multiplier}}", { multiplier: formatMultiplierFromBps(avgBps) })}
               </div>
             )}
-            <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
-              {merchant.multiplier_change && (
-                <MultiplierChangeBadge
-                  fromBps={displayBps}
-                  toBps={merchant.multiplier_change.to_bps}
-                  effectiveAtMs={merchant.multiplier_change.effective_at_ms}
-                />
-              )}
-              <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
-              <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
-            </div>
           </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5 empty:hidden">
+          {merchant.multiplier_change && (
+            <MultiplierChangeBadge
+              fromBps={displayBps}
+              toBps={merchant.multiplier_change.to_bps}
+              effectiveAtMs={merchant.multiplier_change.effective_at_ms}
+            />
+          )}
+          <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
+          <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
         </div>
 
         {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
@@ -927,7 +929,7 @@ function MerchantGridCard({
                   >
                     <img
                       src={svgDataUrl(merchant.latest_pelican.svg)}
-                      alt={`${merchantCode(merchant)} 最新绘图检测`}
+                      alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
                       className="size-full object-cover"
                       loading="lazy"
                     />
@@ -939,21 +941,19 @@ function MerchantGridCard({
                           : "bg-destructive/90 text-white",
                       )}
                     >
-                      {merchant.latest_pelican.verdict === "passed" ? "上次成功" : "上次未通过"}
+                      {merchant.latest_pelican.verdict === "passed" ? t("上次成功") : t("上次未通过")}
                     </span>
                   </button>
                 }
               />
               <TooltipContent className="text-xs">
-                {requireLogin ? "登录后查看绘图历史" : "点击查看绘图历史"} · 最新{" "}
-                {formatSlotTime(merchant.latest_pelican.created_at_ms)} ·{" "}
-                {merchant.latest_pelican.base_model_id}
+                {requireLogin ? t("登录后查看绘图历史") : t("点击查看绘图历史")}{" "}{t("· 最新 {{slotTime}} · {{base_model_id}}", { slotTime: formatSlotTime(merchant.latest_pelican.created_at_ms), base_model_id: merchant.latest_pelican.base_model_id })}
               </TooltipContent>
             </Tooltip>
           ) : (
             <div className="flex h-[120px] w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card">
               <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
-              <span className="text-[11px] text-muted-foreground">暂无绘图</span>
+              <span className="text-[11px] text-muted-foreground">{t("暂无绘图")}</span>
             </div>
           )}
 
@@ -961,20 +961,20 @@ function MerchantGridCard({
 
           <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">状态</span>
+              <span className="text-muted-foreground">{t("状态")}</span>
               <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
                 <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
                 {healthMeta.label}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">成功率</span>
+              <span className="text-muted-foreground">{t("成功率")}</span>
               <span className="font-mono font-semibold text-foreground">
                 {formatPct(merchant.success_rate_pct)}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">糖果题</span>
+              <span className="text-muted-foreground">{t("糖果题")}</span>
               <span className="font-mono font-semibold text-foreground">
                 {candyScore(merchant)}
               </span>
@@ -987,19 +987,19 @@ function MerchantGridCard({
         {/* 四格核心指标条 */}
         <div className="grid grid-cols-4 divide-x rounded-xl border bg-background/70 py-2 text-center">
           <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">缓存命中</div>
+            <div className="text-[11px] text-muted-foreground">{t("缓存命中")}</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-success">
               {formatPct(merchant.cache_hit_pct)}
             </div>
           </div>
           <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">总耗时</div>
+            <div className="text-[11px] text-muted-foreground">{t("总耗时")}</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
               {formatDurationMs(merchant.avg_total_latency_ms)}
             </div>
           </div>
           <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">平均首字</div>
+            <div className="text-[11px] text-muted-foreground">{t("平均首字")}</div>
             <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
               {formatDurationMs(merchant.avg_ttft_ms)}
             </div>
@@ -1037,7 +1037,7 @@ function MerchantGridCard({
       <div className="flex items-center justify-between gap-2 border-t pt-3">
         <div className="flex items-center gap-1.5">
           <Button size="xs" variant="outline" onClick={onOpenDetail}>
-            模型 ({merchant.listings.length})
+            {t("模型 ({{count}})", { count: merchant.listings.length })}
           </Button>
         </div>
 
@@ -1045,7 +1045,7 @@ function MerchantGridCard({
           size="xs"
           onClick={() => (requireLogin ? requireLogin(merchant.id) : onOpenDetail())}
         >
-          使用此商户
+          {t("使用此商户")}
         </Button>
       </div>
     </div>
@@ -1056,10 +1056,10 @@ function AvailabilityText({ merchant }: { merchant: MarketMerchant }) {
   const failed = merchant.listings.filter((l) => l.available === false).length
   return failed > 0 ? (
     <span className="text-destructive">
-      {failed} 个模型不可用 / 共 {merchant.listings.length} 个
+      {t("{{failed}} 个模型不可用 / 共 {{count}} 个", { failed, count: merchant.listings.length })}
     </span>
   ) : (
-    <>{merchant.listings.length} 个模型在售</>
+    <>{t("{{count}} 个模型在售", { count: merchant.listings.length })}</>
   )
 }
 
@@ -1080,8 +1080,7 @@ function ModelAvailability({ merchant }: { merchant: MarketMerchant }) {
           <CheckCircle2Icon className="size-3.5 shrink-0 text-success" />
         )}
         <span className="truncate">
-          <AvailabilityText merchant={merchant} /> ·{" "}
-          {PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol} 协议
+          <AvailabilityText merchant={merchant} />{" "}{t("· {{value}} 协议", { value: PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol })}
         </span>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -1126,26 +1125,26 @@ function MerchantTableView({
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
       <div className="border-b bg-muted/20 px-4 py-2 text-[12px] text-muted-foreground">
-        左右滚动查看全部商户探测指标与操作（当前时间窗：<span className="font-mono">{timeWindow}</span>）
+        {t("左右滚动查看全部商户探测指标与操作（当前时间窗：")}<span className="font-mono">{timeWindow}</span>{t("）")}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[1380px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
-              <th className="px-3 py-3">商户与渠道类型</th>
-              <th className="px-3 py-3">倍率</th>
-              <th className="px-3 py-3">状态与探测</th>
-              <th className="px-3 py-3 text-right">探测成功率</th>
-              <th className="px-3 py-3 text-right">缓存命中</th>
-              <th className="px-3 py-3 text-right">总耗时</th>
-              <th className="px-3 py-3 text-right">平均首字</th>
+              <th className="px-3 py-3">{t("商户与渠道类型")}</th>
+              <th className="px-3 py-3">{t("倍率")}</th>
+              <th className="px-3 py-3">{t("状态与探测")}</th>
+              <th className="px-3 py-3 text-right">{t("探测成功率")}</th>
+              <th className="px-3 py-3 text-right">{t("缓存命中")}</th>
+              <th className="px-3 py-3 text-right">{t("总耗时")}</th>
+              <th className="px-3 py-3 text-right">{t("平均首字")}</th>
               <th className="px-3 py-3 text-right">TPS</th>
-              <th className="px-3 py-3">在售模型</th>
-              <th className="px-3 py-3">分时趋势</th>
-              <th className="px-3 py-3 text-right">注入</th>
-              <th className="px-3 py-3 text-right">糖果题</th>
-              <th className="px-3 py-3">绘图</th>
-              <th className="px-4 py-3 text-right">操作</th>
+              <th className="px-3 py-3">{t("在售模型")}</th>
+              <th className="px-3 py-3">{t("分时趋势")}</th>
+              <th className="px-3 py-3 text-right">{t("注入")}</th>
+              <th className="px-3 py-3 text-right">{t("糖果题")}</th>
+              <th className="px-3 py-3">{t("绘图")}</th>
+              <th className="px-4 py-3 text-right">{t("操作")}</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -1167,7 +1166,7 @@ function MerchantTableView({
                           </Badge>
                         </div>
                         <div className="mt-0.5 max-w-[240px] truncate text-[12px] text-muted-foreground">
-                          {merchant.description || "该渠道暂未填写描述"}
+                          {merchant.description || t("该渠道暂未填写描述")}
                         </div>
                       </div>
                     </div>
@@ -1180,8 +1179,8 @@ function MerchantTableView({
                     {(modelFilter !== "all" || avgBps !== displayBps) && (
                       <div className="text-[12px] text-muted-foreground">
                         {modelFilter !== "all"
-                          ? "当前模型"
-                          : `均价 ${formatMultiplierFromBps(avgBps)}`}
+                          ? t("当前模型")
+                          : t("均价 {{multiplier}}", { multiplier: formatMultiplierFromBps(avgBps) })}
                       </div>
                     )}
                     <div className="flex flex-col items-start gap-1">
@@ -1203,7 +1202,7 @@ function MerchantTableView({
                       {healthMeta.label}
                     </div>
                     <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
-                      {merchant.probe_passed}/{merchant.probe_total} · 近 {timeWindow}
+                      {t("{{probe_passed}}/{{probe_total}} · 近 {{timeWindow}}", { probe_passed: merchant.probe_passed, probe_total: merchant.probe_total, timeWindow })}
                     </div>
                   </td>
 
@@ -1229,7 +1228,7 @@ function MerchantTableView({
 
                   <td className="px-3 py-3.5">
                     <Button size="xs" variant="outline" onClick={() => onOpenDetail(merchant)}>
-                      查看模型 ({merchant.listings.length})
+                      {t("查看模型 ({{count}})", { count: merchant.listings.length })}
                     </Button>
                   </td>
 
@@ -1271,7 +1270,7 @@ function MerchantTableView({
                         requireLogin ? requireLogin(merchant.id) : onOpenDetail(merchant)
                       }
                     >
-                      使用此商户
+                      {t("使用此商户")}
                     </Button>
                   </td>
                 </tr>

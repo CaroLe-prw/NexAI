@@ -42,6 +42,7 @@ import {
   updateApiKey,
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import { getMarket, merchantCode, type MarketMerchant } from "@/lib/market"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
@@ -73,9 +74,9 @@ const STATUS_META: Record<
   ApiKeyStatus,
   { label: string; variant: "success" | "warning" | "destructive" }
 > = {
-  active: { label: "启用中", variant: "success" },
-  disabled: { label: "已禁用", variant: "warning" },
-  revoked: { label: "已吊销", variant: "destructive" },
+  active: { label: t("启用中"), variant: "success" },
+  disabled: { label: t("已禁用"), variant: "warning" },
+  revoked: { label: t("已吊销"), variant: "destructive" },
 }
 
 function getExpiryBadge(
@@ -85,13 +86,13 @@ function getExpiryBadge(
   if (expiresAtMs === null) return null
   const remaining = expiresAtMs - nowMs
   if (remaining <= 0) {
-    return { label: "已过期", variant: "destructive" }
+    return { label: t("已过期"), variant: "destructive" }
   }
   const daysLeft = Math.ceil(remaining / DAY_MS)
   if (daysLeft <= 7) {
-    return { label: `${daysLeft} 天后过期`, variant: "warning" }
+    return { label: t("{{daysLeft}} 天后过期", { daysLeft }), variant: "warning" }
   }
-  return { label: `有效期至 ${formatExpiryDate(expiresAtMs)}`, variant: "outline" }
+  return { label: t("有效期至 {{expiryDate}}", { expiryDate: formatExpiryDate(expiresAtMs) }), variant: "outline" }
 }
 
 export function ApiKeysPage() {
@@ -146,7 +147,7 @@ export function ApiKeysPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setLoadError(errorMessage(error, "加载 API 密钥失败，请稍后重试"))
+        setLoadError(errorMessage(error, t("加载 API 密钥失败，请稍后重试")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -263,7 +264,7 @@ export function ApiKeysPage() {
       if (editingKey) {
         replaceKey(await updateApiKey(editingKey.id, draft))
         handleFormOpenChange(false)
-        toast.success(`已更新「${draft.name}」配置`, "保存成功")
+        toast.success(t("已更新「{{name}}」配置", { name: draft.name }), t("保存成功"))
         return
       }
       const { key, plaintext } = await createApiKey(draft)
@@ -272,7 +273,7 @@ export function ApiKeysPage() {
       handleFormOpenChange(false)
       setRevealedSecret({ name: key.name, plaintext })
     } catch (error) {
-      toast.error(errorMessage(error), editingKey ? "保存失败" : "创建失败")
+      toast.error(errorMessage(error), editingKey ? t("保存失败") : t("创建失败"))
     }
   }
 
@@ -281,9 +282,9 @@ export function ApiKeysPage() {
     const nextStatus: ApiKeyStatus = enabled ? "active" : "disabled"
     try {
       replaceKey(await setApiKeyStatus(key.id, nextStatus))
-      toast.success(`已${enabled ? "启用" : "禁用"}「${key.name}」`)
+      toast.success(enabled ? t("已启用「{{name}}」", { name: key.name }) : t("已禁用「{{name}}」", { name: key.name }))
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     }
   }
 
@@ -293,9 +294,9 @@ export function ApiKeysPage() {
     setRevokingKey(null)
     try {
       replaceKey(await revokeApiKey(target.id))
-      toast.success(`已永久吊销「${target.name}」`)
+      toast.success(t("已永久吊销「{{name}}」", { name: target.name }))
     } catch (error) {
-      toast.error(errorMessage(error), "吊销失败")
+      toast.error(errorMessage(error), t("吊销失败"))
     }
   }
 
@@ -304,9 +305,9 @@ export function ApiKeysPage() {
     try {
       await deleteApiKey(key.id)
       setKeys((prev) => prev.filter((item) => item.id !== key.id))
-      toast.success(`已删除已吊销的密钥「${key.name}」`)
+      toast.success(t("已删除已吊销的密钥「{{name}}」", { name: key.name }))
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
@@ -316,7 +317,7 @@ export function ApiKeysPage() {
       onDone()
       toast.success(successMsg)
     } catch {
-      toast.error("复制失败，请手动复制")
+      toast.error(t("复制失败，请手动复制"))
     }
   }
 
@@ -332,13 +333,13 @@ export function ApiKeysPage() {
       }
       setCopiedKeyId(key.id)
       window.setTimeout(() => setCopiedKeyId((prev) => (prev === key.id ? null : prev)), 1600)
-      toast.success(`「${key.name}」的完整密钥已复制`)
+      toast.success(t("「{{name}}」的完整密钥已复制", { name: key.name }))
     } catch {
       const reason = await pending.then(
-        () => "浏览器拒绝写入剪贴板，请检查权限后重试",
+        () => t("浏览器拒绝写入剪贴板，请检查权限后重试"),
         (error: unknown) => errorMessage(error),
       )
-      toast.error(reason, "复制失败")
+      toast.error(reason, t("复制失败"))
     } finally {
       setCopyingKeyId(null)
     }
@@ -359,24 +360,24 @@ export function ApiKeysPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold tracking-tight">API 密钥管理</h1>
+              <h1 className="text-xl font-bold tracking-tight">{t("API 密钥管理")}</h1>
               <Badge variant="outline" className="font-mono">
                 sk-*
               </Badge>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整密钥加密保存，可随时复制。
+              {t("创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整密钥加密保存，可随时复制。")}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => setGuideOpen((v) => !v)}>
               <TerminalIcon />
-              {guideOpen ? "收起接入指南" : "快速接入指南"}
+              {guideOpen ? t("收起接入指南") : t("快速接入指南")}
             </Button>
             <Button onClick={openCreateDialog}>
               <PlusIcon />
-              创建 API Key
+              {t("创建 API Key")}
             </Button>
           </div>
         </div>
@@ -386,12 +387,12 @@ export function ApiKeysPage() {
           <div className="space-y-3 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-foreground">统一网关 Base URL</span>
+                <span className="text-xs font-semibold text-foreground">{t("统一网关 Base URL")}</span>
                 <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs text-foreground">
                   <span>{GATEWAY_BASE_URL}</span>
                   <button
                     type="button"
-                    aria-label="复制网关地址"
+                    aria-label={t("复制网关地址")}
                     onClick={() =>
                       void handleCopyText(
                         GATEWAY_BASE_URL,
@@ -399,7 +400,7 @@ export function ApiKeysPage() {
                           setCopiedBaseUrl(true)
                           window.setTimeout(() => setCopiedBaseUrl(false), 1800)
                         },
-                        "网关地址已复制",
+                        t("网关地址已复制"),
                       )
                     }
                     className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
@@ -454,12 +455,12 @@ export function ApiKeysPage() {
                       setCopiedGuideSnippet(true)
                       window.setTimeout(() => setCopiedGuideSnippet(false), 1800)
                     },
-                    "接入代码示例已复制",
+                    t("接入代码示例已复制"),
                   )
                 }
               >
                 {copiedGuideSnippet ? <CheckIcon /> : <CopyIcon />}
-                {copiedGuideSnippet ? "已复制" : "复制代码"}
+                {copiedGuideSnippet ? t("已复制") : t("复制代码")}
               </Button>
             </div>
           </div>
@@ -469,51 +470,51 @@ export function ApiKeysPage() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>API 密钥总数</span>
+              <span>{t("API 密钥总数")}</span>
               <KeyRoundIcon className="size-3.5" />
             </div>
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">{stats.total}</div>
             <div className="mt-0.5 text-[12px] text-muted-foreground">
-              启用 {stats.active} · 禁用 {stats.disabled} · 吊销 {stats.revoked}
+              {t("启用 {{active}} · 禁用 {{disabled}} · 吊销 {{revoked}}", { active: stats.active, disabled: stats.disabled, revoked: stats.revoked })}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>本月累计消耗</span>
+              <span>{t("本月累计消耗")}</span>
               <CoinsIcon className="size-3.5" />
             </div>
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {formatUsdFromMicros(stats.monthlySpentMicros)}
             </div>
             <div className="mt-0.5 text-[12px] text-muted-foreground">
-              按单 Key 统计月度支出（微美元精度）
+              {t("按单 Key 统计月度支出（微美元精度）")}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>本月请求次数</span>
+              <span>{t("本月请求次数")}</span>
               <ActivityIcon className="size-3.5" />
             </div>
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {stats.monthlyRequests.toLocaleString("en-US")}
             </div>
             <div className="mt-0.5 text-[12px] text-muted-foreground">
-              最近一次调用：{stats.latestUsedText}
+              {t("最近一次调用：{{latestUsedText}}", { latestUsedText: stats.latestUsedText })}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>限额与白名单保护</span>
+              <span>{t("限额与白名单保护")}</span>
               <ShieldCheckIcon className="size-3.5" />
             </div>
             <div className="mt-2 font-mono text-2xl font-bold tracking-tight">
               {stats.restrictedCount}
             </div>
             <div className="mt-0.5 text-[12px] text-muted-foreground">
-              {stats.limitedCount} 个设月上限 · {stats.whitelistedCount} 个设模型白名单
+              {t("{{limitedCount}} 个设月上限 · {{whitelistedCount}} 个设模型白名单", { limitedCount: stats.limitedCount, whitelistedCount: stats.whitelistedCount })}
             </div>
           </div>
         </div>
@@ -525,7 +526,7 @@ export function ApiKeysPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索 Key 名称、前缀 sk-... 或白名单模型..."
+              placeholder={t("搜索 Key 名称、前缀 sk-... 或白名单模型...")}
               className="h-9 pl-8 text-xs"
             />
           </div>
@@ -534,10 +535,10 @@ export function ApiKeysPage() {
             <div className="flex flex-wrap items-center gap-1">
               {(
                 [
-                  ["all", "全部状态"],
-                  ["active", "启用中"],
-                  ["disabled", "已禁用"],
-                  ["revoked", "已吊销"],
+                  ["all", t("全部状态")],
+                  ["active", t("启用中")],
+                  ["disabled", t("已禁用")],
+                  ["revoked", t("已吊销")],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -561,9 +562,9 @@ export function ApiKeysPage() {
             <div className="flex flex-wrap items-center gap-1">
               {(
                 [
-                  ["all", "全部权限"],
-                  ["limited", "已设月限额"],
-                  ["whitelist", "限定白名单"],
+                  ["all", t("全部权限")],
+                  ["limited", t("已设月限额")],
+                  ["whitelist", t("限定白名单")],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -588,7 +589,7 @@ export function ApiKeysPage() {
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
             <span>{loadError}</span>
             <Button size="xs" variant="outline" onClick={handleReload}>
-              重新加载
+              {t("重新加载")}
             </Button>
           </div>
         )}
@@ -597,24 +598,24 @@ export function ApiKeysPage() {
         {loading && keys.length === 0 ? (
           <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-sm text-muted-foreground">
             <Loader2Icon className="size-4 animate-spin" />
-            正在加载 API 密钥…
+            {t("正在加载 API 密钥…")}
           </div>
         ) : filteredKeys.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
             <KeyRoundIcon className="mx-auto size-7 text-muted-foreground/60" />
             <div className="mt-3 text-sm font-semibold">
-              {keys.length === 0 ? "还没有创建任何 API Key" : "没有匹配当前筛选条件的密钥"}
+              {keys.length === 0 ? t("还没有创建任何 API Key") : t("没有匹配当前筛选条件的密钥")}
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               {keys.length === 0
-                ? "点击右上方「创建 API Key」，即可生成 sk- 前缀网关调用密钥。"
-                : "尝试清空搜索关键词或切换状态/权限筛选。"}
+                ? t("点击右上方「创建 API Key」，即可生成 sk- 前缀网关调用密钥。")
+                : t("尝试清空搜索关键词或切换状态/权限筛选。")}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
               {keys.length === 0 ? (
                 <Button onClick={openCreateDialog}>
                   <PlusIcon />
-                  创建第一个 API Key
+                  {t("创建第一个 API Key")}
                 </Button>
               ) : (
                 <Button
@@ -625,7 +626,7 @@ export function ApiKeysPage() {
                     setPolicyFilter("all")
                   }}
                 >
-                  清空筛选条件
+                  {t("清空筛选条件")}
                 </Button>
               )}
             </div>
@@ -681,7 +682,7 @@ export function ApiKeysPage() {
                               item.can_reveal ? (
                                 <button
                                   type="button"
-                                  aria-label={`复制「${item.name}」的完整密钥`}
+                                  aria-label={t("复制「{{name}}」的完整密钥", { name: item.name })}
                                   disabled={copyingKeyId === item.id}
                                   onClick={() => void handleCopyKey(item)}
                                   className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/60 px-2 py-0.5 font-mono text-[12px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
@@ -704,10 +705,10 @@ export function ApiKeysPage() {
                           />
                           <TooltipContent>
                             {item.can_reveal
-                              ? "点击复制完整密钥"
+                              ? t("点击复制完整密钥")
                               : item.status === "revoked"
-                                ? "密钥已吊销，无法复制"
-                                : "该密钥创建时未保存完整内容，无法复制，请新建密钥替换"}
+                                ? t("密钥已吊销，无法复制")
+                                : t("该密钥创建时未保存完整内容，无法复制，请新建密钥替换")}
                           </TooltipContent>
                         </Tooltip>
 
@@ -726,13 +727,13 @@ export function ApiKeysPage() {
                               render={
                                 <Badge variant="success" className="cursor-default">
                                   <ShieldCheckIcon />
-                                  IP 白名单 {item.ip_whitelist.length}
+                                  {t("IP 白名单 {{count}}", { count: item.ip_whitelist.length })}
                                 </Badge>
                               }
                             />
                             <TooltipContent className="max-w-xs">
                               <div className="space-y-1">
-                                <div className="font-semibold">仅允许以下 IP / 网段调用</div>
+                                <div className="font-semibold">{t("仅允许以下 IP / 网段调用")}</div>
                                 <div className="flex flex-wrap gap-1">
                                   {item.ip_whitelist.map((rule) => (
                                     <code
@@ -754,13 +755,13 @@ export function ApiKeysPage() {
                               render={
                                 <Badge variant="destructive" className="cursor-default">
                                   <ShieldBanIcon />
-                                  IP 黑名单 {item.ip_blacklist.length}
+                                  {t("IP 黑名单 {{count}}", { count: item.ip_blacklist.length })}
                                 </Badge>
                               }
                             />
                             <TooltipContent className="max-w-xs">
                               <div className="space-y-1">
-                                <div className="font-semibold">禁止以下 IP / 网段调用</div>
+                                <div className="font-semibold">{t("禁止以下 IP / 网段调用")}</div>
                                 <div className="flex flex-wrap gap-1">
                                   {item.ip_blacklist.map((rule) => (
                                     <code
@@ -783,12 +784,12 @@ export function ApiKeysPage() {
                         <>
                           <div className="flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1">
                             <span className="text-[12px] text-muted-foreground">
-                              {item.status === "active" ? "已启用" : "已暂停"}
+                              {item.status === "active" ? t("已启用") : t("已暂停")}
                             </span>
                             <Switch
                               checked={item.status === "active"}
                               disabled={isExpired}
-                              aria-label={`切换 ${item.name} 启用状态`}
+                              aria-label={t("切换 {{name}} 启用状态", { name: item.name })}
                               onCheckedChange={(checked) => handleToggleStatus(item, checked)}
                             />
                           </div>
@@ -799,7 +800,7 @@ export function ApiKeysPage() {
                             onClick={() => openEditDialog(item)}
                           >
                             <PencilIcon />
-                            编辑
+                            {t("编辑")}
                           </Button>
 
                           <Button
@@ -809,13 +810,13 @@ export function ApiKeysPage() {
                             onClick={() => setRevokingKey(item)}
                           >
                             <BanIcon />
-                            吊销
+                            {t("吊销")}
                           </Button>
                         </>
                       ) : (
                         <>
                           <span className="text-[12px] text-muted-foreground">
-                            已吊销 · 不可恢复
+                            {t("已吊销 · 不可恢复")}
                           </span>
                           <Button
                             size="xs"
@@ -824,7 +825,7 @@ export function ApiKeysPage() {
                             onClick={() => handleRemoveRevoked(item)}
                           >
                             <Trash2Icon />
-                            移除
+                            {t("移除")}
                           </Button>
                         </>
                       )}
@@ -836,9 +837,9 @@ export function ApiKeysPage() {
                     {/* 路由策略与绑定商户 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-                        <span>路由策略</span>
+                        <span>{t("路由策略")}</span>
                         <Badge variant="outline" className="text-[11px]">
-                          {item.routing.mode === "smart" ? "智能路由" : "商户广场"}
+                          {item.routing.mode === "smart" ? t("智能路由") : t("商户广场")}
                         </Badge>
                       </div>
 
@@ -848,15 +849,13 @@ export function ApiKeysPage() {
                             <SparklesIcon className="size-3.5 shrink-0 text-primary" />
                             <span>
                               {item.routing.smart.preset === "custom"
-                                ? "自定义条件区间"
+                                ? t("自定义条件区间")
                                 : SMART_PRESETS[item.routing.smart.preset].label}
                             </span>
                           </div>
                           <div className="font-mono text-[12px] text-muted-foreground">
-                            {item.routing.smart.min_multiplier ?? 0}x~
-                            {item.routing.smart.max_multiplier ?? "不限"}x · 成功率≥
-                            {item.routing.smart.min_success_rate_pct ?? 0}%
-                            {item.routing.merchants.auto_fallback ? " · 开启兜底" : ""}
+                            {t("{{range}} · 成功率≥{{value3}}%", { range: item.routing.smart.max_multiplier === null ? `≥${item.routing.smart.min_multiplier ?? 0}x` : `${item.routing.smart.min_multiplier ?? 0}x~${item.routing.smart.max_multiplier}x`, value3: item.routing.smart.min_success_rate_pct ?? 0 })}
+                            {item.routing.merchants.auto_fallback ? t(" · 开启兜底") : ""}
                           </div>
                         </div>
                       ) : (
@@ -870,9 +869,9 @@ export function ApiKeysPage() {
                                       const channel = merchantMap.get(b.channel_id)
                                       const name = channel
                                         ? `${merchantCode(channel)} · ${channel.channel_label}`
-                                        : "线路暂不可用"
+                                        : t("线路暂不可用")
                                       return item.routing.merchants.dispatch_strategy === "load_balance"
-                                        ? `${name} (权重 ${b.weight})`
+                                        ? t("{{name}} (权重 {{weight}})", { name, weight: b.weight })
                                         : name
                                     })
                                     .join(
@@ -880,17 +879,17 @@ export function ApiKeysPage() {
                                         ? " · "
                                         : " → ",
                                     )
-                                : "仅自动兜底"}
+                                : t("仅自动兜底")}
                             </span>
                           </div>
                           <div className="text-[12px] text-muted-foreground">
                             {item.routing.merchants.dispatch_strategy === "session_first"
-                              ? "会话优先"
-                              : "负载均衡"}
+                              ? t("会话优先")
+                              : t("负载均衡")}
                             {item.routing.merchants.auto_fallback
                               ? item.routing.merchants.fallback_min_multiplier !== null
-                                ? ` · 开启兜底 (≥${item.routing.merchants.fallback_min_multiplier}x)`
-                                : " · 开启兜底"
+                                ? t(" · 开启兜底 (≥{{fallback_min_multiplier}}x)", { fallback_min_multiplier: item.routing.merchants.fallback_min_multiplier })
+                                : t(" · 开启兜底")
                               : ""}
                           </div>
                         </div>
@@ -899,7 +898,7 @@ export function ApiKeysPage() {
                     {/* 月度限额与用量 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-                        <span>本月消费 / 月度上限</span>
+                        <span>{t("本月消费 / 月度上限")}</span>
                         <span className="flex items-center gap-2">
                           {usagePct !== null && (
                             <span
@@ -921,7 +920,7 @@ export function ApiKeysPage() {
                               onClick={() => openEditDialog(item, true)}
                               className="font-sans font-medium text-primary hover:underline"
                             >
-                              修改
+                              {t("修改")}
                             </button>
                           )}
                         </span>
@@ -935,7 +934,7 @@ export function ApiKeysPage() {
                           /{" "}
                           {limitMicros !== null
                             ? formatUsdFromMicros(limitMicros)
-                            : "不限额度"}
+                            : t("不限额度")}
                         </span>
                       </div>
 
@@ -955,7 +954,7 @@ export function ApiKeysPage() {
                         </div>
                       ) : (
                         <div className="text-[12px] text-muted-foreground">
-                          仅受消费钱包可用余额约束
+                          {t("仅受消费钱包可用余额约束")}
                         </div>
                       )}
                     </div>
@@ -963,16 +962,16 @@ export function ApiKeysPage() {
                     {/* 模型白名单 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
                       <div className="flex items-center justify-between text-[12px] text-muted-foreground">
-                        <span>允许调用的模型</span>
+                        <span>{t("允许调用的模型")}</span>
                         <span className="flex items-center gap-2 font-mono">
-                          {whitelist.length === 0 ? "全部" : `${whitelist.length} 个`}
+                          {whitelist.length === 0 ? t("全部") : t("{{count}} 个", { count: whitelist.length })}
                           {!isRevoked && (
                             <button
                               type="button"
                               onClick={() => openEditDialog(item, true)}
                               className="font-sans font-medium text-primary hover:underline"
                             >
-                              修改
+                              {t("修改")}
                             </button>
                           )}
                         </span>
@@ -981,7 +980,7 @@ export function ApiKeysPage() {
                       {whitelist.length === 0 ? (
                         <div className="flex items-center gap-1.5 pt-0.5 text-xs font-medium text-foreground">
                           <GlobeIcon className="size-3.5 text-primary" />
-                          <span>全部开放模型（不限制）</span>
+                          <span>{t("全部开放模型（不限制）")}</span>
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center gap-1">
@@ -1011,7 +1010,7 @@ export function ApiKeysPage() {
                               />
                               <TooltipContent className="max-w-xs">
                                 <div className="space-y-1">
-                                  <div className="font-semibold">其余白名单模型</div>
+                                  <div className="font-semibold">{t("其余白名单模型")}</div>
                                   <div className="flex flex-wrap gap-1">
                                     {overflowModels.map((id) => (
                                       <code
@@ -1032,21 +1031,21 @@ export function ApiKeysPage() {
 
                     {/* 调用与生命周期 */}
                     <div className="space-y-1.5 rounded-xl border bg-background/70 px-3 py-2.5">
-                      <div className="text-[12px] text-muted-foreground">调用活跃度与时间</div>
+                      <div className="text-[12px] text-muted-foreground">{t("调用活跃度与时间")}</div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-mono font-semibold text-foreground">
-                          {item.monthly_requests.toLocaleString("en-US")} 次调用
+                          {t("{{total}} 次调用", { total: item.monthly_requests.toLocaleString("en-US") })}
                         </span>
                         <span className="text-[12px] text-muted-foreground">
-                          最后使用：{formatRelativeTime(item.last_used_at_ms, nowMs)}
+                          {t("最后使用：{{relativeTime}}", { relativeTime: formatRelativeTime(item.last_used_at_ms, nowMs) })}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                        <span>创建于 {formatExpiryDate(item.created_at_ms)}</span>
+                        <span>{t("创建于 {{expiryDate}}", { expiryDate: formatExpiryDate(item.created_at_ms) })}</span>
                         <span>
                           {item.expires_at_ms !== null
-                            ? `到期 ${formatExpiryDate(item.expires_at_ms)}`
-                            : "永不过期"}
+                            ? t("到期 {{expiryDate}}", { expiryDate: formatExpiryDate(item.expires_at_ms) })
+                            : t("永不过期")}
                         </span>
                       </div>
                     </div>
@@ -1056,7 +1055,7 @@ export function ApiKeysPage() {
             })}
             <Pagination
               list={keyPages}
-              unit="个"
+              unit={t("个")}
               className="rounded-2xl border bg-card shadow-2xs"
             />
           </div>
@@ -1064,11 +1063,11 @@ export function ApiKeysPage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
           <span>
-            完整密钥加密保存，点击密钥即可复制，请勿泄露给他人；本月花费与请求数来自网关调用日志。
+            {t("完整密钥加密保存，点击密钥即可复制，请勿泄露给他人；本月花费与请求数来自网关调用日志。")}
           </span>
           <Button size="xs" variant="ghost" onClick={handleReload} disabled={loading}>
             <RefreshCwIcon className={cn(loading && "animate-spin")} />
-            刷新
+            {t("刷新")}
           </Button>
         </div>
 
@@ -1104,13 +1103,13 @@ export function ApiKeysPage() {
           onOpenChange={(open) => {
             if (!open) setRevokingKey(null)
           }}
-          title="永久吊销 API Key？"
+          title={t("永久吊销 API Key？")}
           description={
             revokingKey
-              ? `吊销「${revokingKey.name}」（${revokingKey.key_prefix}••••）后，该密钥将立即失效且不可恢复。任何仍在使用此密钥的应用请求都会被网关拒绝。`
+              ? t("吊销「{{name}}」（{{key_prefix}}••••）后，该密钥将立即失效且不可恢复。任何仍在使用此密钥的应用请求都会被网关拒绝。", { name: revokingKey.name, key_prefix: revokingKey.key_prefix })
               : ""
           }
-          confirmLabel="确认永久吊销"
+          confirmLabel={t("确认永久吊销")}
           tone="destructive"
           onConfirm={handleConfirmRevoke}
         />

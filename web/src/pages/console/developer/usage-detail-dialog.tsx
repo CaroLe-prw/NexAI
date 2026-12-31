@@ -23,6 +23,8 @@ import {
   formatUnitPrice,
   formatMicrosExact,
 } from "@/lib/format"
+import { t } from "@/lib/i18n"
+import { localizeCallError } from "@/lib/server-text"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -63,19 +65,19 @@ export function UsageLogDetailDialog({
     try {
       await navigator.clipboard.writeText(requestId)
       setCopiedReqId(true)
-      toast.success(`已复制请求 ID ${requestId}`)
+      toast.success(t("已复制请求 ID {{requestId}}", { requestId }))
       window.setTimeout(() => setCopiedReqId(false), 1600)
     } catch {
-      toast.error("复制失败，请手动选中复制")
+      toast.error(t("复制失败，请手动选中复制"))
     }
   }
 
   const tokenRows = breakdown?.rows ?? [
-    { label: "未缓存输入", field: "prompt_tokens", tokens: log.prompt_tokens },
-    { label: "缓存命中读取", field: "cache_read_tokens", tokens: log.cache_read_tokens },
-    { label: "5 分钟缓存写入", field: "cache_write_5m_tokens", tokens: log.cache_write_5m_tokens },
-    { label: "1 小时缓存写入", field: "cache_write_1h_tokens", tokens: log.cache_write_1h_tokens },
-    { label: "模型输出", field: "completion_tokens", tokens: log.completion_tokens },
+    { label: t("未缓存输入"), field: "prompt_tokens", tokens: log.prompt_tokens },
+    { label: t("缓存命中读取"), field: "cache_read_tokens", tokens: log.cache_read_tokens },
+    { label: t("5 分钟缓存写入"), field: "cache_write_5m_tokens", tokens: log.cache_write_5m_tokens },
+    { label: t("1 小时缓存写入"), field: "cache_write_1h_tokens", tokens: log.cache_write_1h_tokens },
+    { label: t("模型输出"), field: "completion_tokens", tokens: log.completion_tokens },
   ].map((row) => ({ ...row, unitPriceMicros: null, costMicros: null }))
 
   return (
@@ -90,7 +92,7 @@ export function UsageLogDetailDialog({
               HTTP {log.status_code}
             </Badge>
             <Badge variant="outline" className="text-[12px]">
-              {protocolLabel(log.protocol)} · {log.stream ? "SSE 流式" : "同步"}
+              {protocolLabel(log.protocol)} · {log.stream ? t("SSE 流式") : t("同步")}
             </Badge>
           </div>
           <DialogDescription className="flex flex-wrap items-center gap-2">
@@ -117,10 +119,10 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <KeyRoundIcon className="size-3" />
-                <span>使用密钥</span>
+                <span>{t("使用密钥")}</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
-                {log.api_key_name ?? "已删除的密钥"}
+                {log.api_key_name ?? t("已删除的密钥")}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                 {log.api_key_prefix ? `${log.api_key_prefix}••••` : "—"}
@@ -130,7 +132,7 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <NetworkIcon className="size-3" />
-                <span>承接商户与线路</span>
+                <span>{t("承接商户与线路")}</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
                 {log.merchant_slug ?? "—"}
@@ -143,13 +145,13 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ActivityIcon className="size-3" />
-                <span>来源客户端 IP</span>
+                <span>{t("来源客户端 IP")}</span>
               </div>
               <div className="mt-1 font-mono text-xs font-semibold text-foreground">
                 {log.client_ip ?? "—"}
               </div>
               <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                日志 ID #{log.id}
+                {t("日志 ID #{{id}}", { id: log.id })}
               </div>
             </div>
           </div>
@@ -159,13 +161,13 @@ export function UsageLogDetailDialog({
             <div className="flex items-start gap-2.5 rounded-xl border border-destructive/35 bg-destructive/8 p-3.5 text-xs">
               <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
               <div className="min-w-0 space-y-1">
-                <div className="font-semibold text-destructive">请求未成功 · 报错详情</div>
+                <div className="font-semibold text-destructive">{t("请求未成功 · 报错详情")}</div>
                 <p className="font-mono text-[12px] leading-relaxed break-all text-foreground">
-                  {log.error_message}
+                  {localizeCallError(log.error_message)}
                 </p>
                 <p className="text-[12px] text-muted-foreground">
-                  本次失败请求实付 {formatMicroUsdSmart(log.cost_micros)}，可携带{" "}
-                  <code className="font-mono text-foreground">{log.request_id}</code> 联系技术支持排查。
+                  {t("本次失败请求实付 {{microUsdSmart}}，可携带", { microUsdSmart: formatMicroUsdSmart(log.cost_micros) })}{" "}
+                  <code className="font-mono text-foreground">{log.request_id}</code>{" "}{t("联系技术支持排查。")}
                 </p>
               </div>
             </div>
@@ -176,7 +178,7 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-muted/25 px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ClockIcon className="size-3" />
-                <span>首字延迟 TTFT</span>
+                <span>{t("首字延迟 TTFT")}</span>
               </div>
               <div className="mt-1 font-mono text-sm font-bold text-foreground">
                 {formatDurationMs(log.ttft_ms)}
@@ -185,7 +187,7 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-muted/25 px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <ClockIcon className="size-3" />
-                <span>请求总耗时</span>
+                <span>{t("请求总耗时")}</span>
               </div>
               <div className="mt-1 font-mono text-sm font-bold text-foreground">
                 {formatDurationMs(log.latency_ms)}
@@ -194,7 +196,7 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-muted/25 px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <GaugeIcon className="size-3" />
-                <span>输出吞吐</span>
+                <span>{t("输出吞吐")}</span>
               </div>
               <div className="mt-1 font-mono text-sm font-bold text-foreground">
                 {tps !== null ? `${tps.toFixed(1)} tok/s` : "—"}
@@ -207,18 +209,18 @@ export function UsageLogDetailDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <CoinsIcon className="size-3.5 text-primary" />
-                <span>五类 Token 明细与计费拆解</span>
+                <span>{t("五类 Token 明细与计费拆解")}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  总输入 {formatTokens(totalInputTokens(log))}
+                  {t("总输入 {{tokens}}", { tokens: formatTokens(totalInputTokens(log)) })}
                 </Badge>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  总计 {formatTokens(totalTokens(log))}
+                  {t("总计 {{tokens}}", { tokens: formatTokens(totalTokens(log)) })}
                 </Badge>
                 {hitPct !== null && hitPct > 0 && (
                   <Badge variant="success" className="font-mono text-[11px]">
-                    缓存命中 {hitPct.toFixed(1)}%
+                    {t("缓存命中 {{value}}%", { value: hitPct.toFixed(1) })}
                   </Badge>
                 )}
               </div>
@@ -228,10 +230,10 @@ export function UsageLogDetailDialog({
               <table className="w-full text-left text-xs">
                 <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Token 类别</th>
-                    <th className="px-3 py-2 text-right font-medium">数量</th>
-                    <th className="px-3 py-2 text-right font-medium">基准单价 (/1M)</th>
-                    <th className="px-3 py-2 text-right font-medium">折后实付</th>
+                    <th className="px-3 py-2 font-medium">{t("Token 类别")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("数量")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/1M)")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("折后实付")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -278,17 +280,17 @@ export function UsageLogDetailDialog({
             </div>
             {!breakdown && (
               <p className="text-[12px] text-muted-foreground">
-                该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。
+                {t("该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。")}
               </p>
             )}
 
             {/* 倍率快照与最终实付算式 */}
             <div className="space-y-2 rounded-xl border bg-muted/25 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-muted-foreground">生效倍率快照</span>
+                <span className="text-muted-foreground">{t("生效倍率快照")}</span>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
                   <span className="rounded-md border bg-background px-2 py-0.5">
-                    商户 {formatMultiplierFromBps(log.multiplier_bps)}
+                    {t("商户 {{multiplier}}", { multiplier: formatMultiplierFromBps(log.multiplier_bps) })}
                   </span>
                   <span
                     className={cn(
@@ -298,12 +300,12 @@ export function UsageLogDetailDialog({
                         : "bg-background text-muted-foreground",
                     )}
                   >
-                    长上下文{" "}
+                    {t("长上下文")}{" "}
                     {log.long_context && log.long_context_input_bps !== null
-                      ? `入 ${formatMultiplierFromBps(log.long_context_input_bps)} / 出 ${formatMultiplierFromBps(log.long_context_output_bps ?? 10_000)}`
+                      ? t("入 {{multiplier}} / 出 {{multiplier2}}", { multiplier: formatMultiplierFromBps(log.long_context_input_bps), multiplier2: formatMultiplierFromBps(log.long_context_output_bps ?? 10_000) })
                       : log.long_context
-                        ? "已触发"
-                        : "未触发"}
+                        ? t("已触发")
+                        : t("未触发")}
                   </span>
                   <span
                     className={cn(
@@ -316,18 +318,18 @@ export function UsageLogDetailDialog({
                     {log.time_price_name
                       ? `${log.time_price_name}${
                           log.time_input_bps !== null
-                            ? ` 入 ${formatMultiplierFromBps(log.time_input_bps)} / 出 ${formatMultiplierFromBps(log.time_output_bps ?? 10_000)}`
+                            ? t(" 入 {{multiplier}} / 出 {{multiplier2}}", { multiplier: formatMultiplierFromBps(log.time_input_bps), multiplier2: formatMultiplierFromBps(log.time_output_bps ?? 10_000) })
                             : ""
                         }`
-                      : "分时 未命中"}
+                      : t("分时 未命中")}
                   </span>
                 </div>
               </div>
               {breakdown && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                  <span className="text-muted-foreground">综合倍数</span>
+                  <span className="text-muted-foreground">{t("综合倍数")}</span>
                   <span className="font-mono">
-                    输入侧 <strong>{breakdown.inputFactor.toFixed(3)}x</strong> · 输出侧{" "}
+                    {t("输入侧")}{" "}<strong>{breakdown.inputFactor.toFixed(3)}x</strong>{" "}{t("· 输出侧")}{" "}
                     <strong>{breakdown.outputFactor.toFixed(3)}x</strong>
                   </span>
                 </div>
@@ -335,11 +337,11 @@ export function UsageLogDetailDialog({
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-semibold text-foreground">本次实付金额（cost_micros）</span>
+                  <span className="font-semibold text-foreground">{t("本次实付金额（cost_micros）")}</span>
                   {savedMicros > 0 && !isError && (
                     <Badge variant="success" className="font-mono text-[11px]">
                       <SparklesIcon />
-                      缓存节省 {formatMicroUsdSmart(savedMicros)}
+                      {t("缓存节省 {{microUsdSmart}}", { microUsdSmart: formatMicroUsdSmart(savedMicros) })}
                     </Badge>
                   )}
                 </div>
@@ -358,7 +360,7 @@ export function UsageLogDetailDialog({
 
         <div className="flex shrink-0 items-center justify-end border-t bg-muted/15 px-6 py-3">
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("关闭")}
           </Button>
         </div>
       </DialogContent>

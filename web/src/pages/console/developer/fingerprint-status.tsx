@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { t } from "@/lib/i18n"
 import type { FingerprintVerdict, MarketFingerprint, MarketListing } from "@/lib/market"
 import { cn } from "@/lib/utils"
 
@@ -13,21 +14,21 @@ const VERDICT_META: Record<
     variant: "success" | "warning" | "destructive" | "secondary" | "outline"
   }
 > = {
-  mismatch: { label: "不符", textClass: "text-destructive", variant: "destructive" },
-  doubtful: { label: "存疑", textClass: "text-muted-foreground", variant: "secondary" },
-  near: { label: "相近", textClass: "text-warning", variant: "warning" },
-  match: { label: "符合", textClass: "text-success", variant: "success" },
-  failed: { label: "未完成", textClass: "text-muted-foreground", variant: "outline" },
-  unsupported: { label: "未收录", textClass: "text-muted-foreground", variant: "outline" },
+  mismatch: { label: t("不符"), textClass: "text-destructive", variant: "destructive" },
+  doubtful: { label: t("存疑"), textClass: "text-muted-foreground", variant: "secondary" },
+  near: { label: t("相近"), textClass: "text-warning", variant: "warning" },
+  match: { label: t("符合"), textClass: "text-success", variant: "success" },
+  failed: { label: t("未完成"), textClass: "text-muted-foreground", variant: "outline" },
+  unsupported: { label: t("未收录"), textClass: "text-muted-foreground", variant: "outline" },
 }
 
 const CONCLUSIVE: readonly FingerprintVerdict[] = ["mismatch", "doubtful", "near", "match"]
 
 function evidence(fingerprint: MarketFingerprint | null) {
-  if (!fingerprint) return "等待首轮检测"
-  if (fingerprint.verdict === "unsupported") return "参考库没有收录该型号，不检测"
-  if (fingerprint.verdict === "failed") return fingerprint.error ?? "检测未完成，稍后自动重试"
-  return `最像 ${fingerprint.top_model}（${Math.round((fingerprint.top_probability ?? 0) * 100)}%） · 所售型号排第 ${fingerprint.latest_rank} · ${fingerprint.rounds} 轮里 ${fingerprint.first_count} 轮排第一`
+  if (!fingerprint) return t("等待首轮检测")
+  if (fingerprint.verdict === "unsupported") return t("参考库没有收录该型号，不检测")
+  if (fingerprint.verdict === "failed") return fingerprint.error ?? t("检测未完成，稍后自动重试")
+  return t("最像 {{top_model}}（{{percent}}%） · 所售型号排第 {{latest_rank}} · {{rounds}} 轮里 {{first_count}} 轮排第一", { top_model: fingerprint.top_model, percent: Math.round((fingerprint.top_probability ?? 0) * 100), latest_rank: fingerprint.latest_rank, rounds: fingerprint.rounds, first_count: fingerprint.first_count })
 }
 
 function summarize(listings: MarketListing[]) {
@@ -53,7 +54,7 @@ export function FingerprintRow({ listings }: { listings: MarketListing[] }) {
   const summary = summarize(listings)
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-muted-foreground">指纹</span>
+      <span className="text-muted-foreground">{t("指纹")}</span>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -69,7 +70,8 @@ export function FingerprintRow({ listings }: { listings: MarketListing[] }) {
           {listings.map((listing) => (
             <div key={listing.id}>
               <span className="font-mono">{listing.base_model_id}</span>
-              {listing.fingerprint && `【${VERDICT_META[listing.fingerprint.verdict].label}】`}{" "}
+              {listing.fingerprint &&
+                t("【{{verdict}}】", { verdict: VERDICT_META[listing.fingerprint.verdict].label })}{" "}
               <span className="text-muted-foreground">{evidence(listing.fingerprint)}</span>
             </div>
           ))}
@@ -88,7 +90,7 @@ export function FingerprintSection({
 }) {
   return (
     <section className="space-y-2.5">
-      <h3 className="text-xs font-semibold text-foreground">模型指纹（最近 3 轮）</h3>
+      <h3 className="text-xs font-semibold text-foreground">{t("模型指纹（最近 3 轮）")}</h3>
       <div className="divide-y rounded-xl border bg-card">
         {listings.map((listing) => {
           const fingerprint = listing.fingerprint
@@ -100,11 +102,11 @@ export function FingerprintSection({
                   {listing.base_model_id}
                 </span>
                 <Badge variant={meta?.variant ?? "outline"} className="text-[11px]">
-                  {meta?.label ?? "等待检测"}
+                  {meta?.label ?? t("等待检测")}
                 </Badge>
                 {fingerprint && (
                   <span className="ml-auto font-mono text-[11px] text-muted-foreground">
-                    最新一轮 {formatTime(fingerprint.checked_at_ms)}
+                    {t("最新一轮 {{time}}", { time: formatTime(fingerprint.checked_at_ms) })}
                   </span>
                 )}
               </div>
@@ -114,10 +116,10 @@ export function FingerprintSection({
         })}
       </div>
       <details className="text-[12px] text-muted-foreground">
-        <summary className="cursor-pointer">怎么判定</summary>
+        <summary className="cursor-pointer">{t("怎么判定")}</summary>
         <div className="mt-1.5 space-y-1 leading-relaxed">
           <p>
-            每轮让模型写三段约 300 个数字，用开源的{" "}
+            {t("每轮让模型写三段约 300 个数字，用开源的")}{" "}
             <a
               href={DUBIAS_URL}
               target="_blank"
@@ -125,14 +127,13 @@ export function FingerprintSection({
               className="text-primary hover:underline"
             >
               Dubias
-            </a>{" "}
-            方法和参考库比对排名，结论看最近 3 轮。
+            </a>{" "}{t("方法和参考库比对排名，结论看最近 3 轮。")}
           </p>
-          <p>符合：最新一轮排第 1，且多数轮次排第 1。</p>
-          <p>相近：最新一轮排第 2 或第 3，同系列的相近版本常互换名次。</p>
-          <p>存疑：最新一轮排在第 3 名以后，或各轮结果不一致。</p>
-          <p>不符：连续 3 轮都认成同一个别的型号，且置信度都不低于 75%。</p>
-          <p>排名只认得参考库里的型号，结果是证据而不是定论；gpt-6.1-sol 与 gpt-6-astra 无法区分。</p>
+          <p>{t("符合：最新一轮排第 1，且多数轮次排第 1。")}</p>
+          <p>{t("相近：最新一轮排第 2 或第 3，同系列的相近版本常互换名次。")}</p>
+          <p>{t("存疑：最新一轮排在第 3 名以后，或各轮结果不一致。")}</p>
+          <p>{t("不符：连续 3 轮都认成同一个别的型号，且置信度都不低于 75%。")}</p>
+          <p>{t("排名只认得参考库里的型号，结果是证据而不是定论；gpt-6.1-sol 与 gpt-6-astra 无法区分。")}</p>
         </div>
       </details>
     </section>

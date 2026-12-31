@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Pagination } from "@/components/ui/pagination"
 import { formatPercentFromBps, formatTimestampMinutes } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   formatReferralAmount,
   REFERRAL_SOURCE_LABEL,
@@ -36,7 +37,7 @@ export function ReferralRewardTable({
     <div className="rounded-2xl border bg-card shadow-2xs">
       <div className="flex flex-col gap-3 border-b px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold">返利明细</h2>
+          <h2 className="text-sm font-semibold">{t("返利明细")}</h2>
           <Badge variant="outline">{list.total}</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -68,14 +69,14 @@ export function ReferralRewardTable({
             <>
               <div className="text-sm font-semibold text-destructive">{list.error}</div>
               <Button size="xs" variant="outline" className="mt-3" onClick={list.reload}>
-                重试
+                {t("重试")}
               </Button>
             </>
           ) : (
             <>
               <UsersRoundIcon className="mx-auto size-7 text-muted-foreground/60" />
-              <div className="mt-3 text-sm font-semibold text-foreground">暂无返利记录</div>
-              <p className="mt-1">被邀请的用户充值到账后会在这里显示。</p>
+              <div className="mt-3 text-sm font-semibold text-foreground">{t("暂无返利记录")}</div>
+              <p className="mt-1">{t("被邀请的用户充值到账后会在这里显示。")}</p>
             </>
           )}
         </div>
@@ -85,14 +86,14 @@ export function ReferralRewardTable({
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">时间</th>
-                  {showInviter && <th className="px-4 py-3 font-medium">邀请人</th>}
-                  <th className="px-4 py-3 font-medium">被邀请人</th>
-                  <th className="px-4 py-3 font-medium">来源</th>
-                  <th className="px-4 py-3 text-right font-medium">到账金额</th>
-                  <th className="px-4 py-3 text-right font-medium">比例</th>
-                  <th className="px-4 py-3 text-right font-medium">返利</th>
-                  <th className="px-4 py-3 font-medium">状态</th>
+                  <th className="px-4 py-3 font-medium">{t("时间")}</th>
+                  {showInviter && <th className="px-4 py-3 font-medium">{t("邀请人")}</th>}
+                  <th className="px-4 py-3 font-medium">{t("被邀请人")}</th>
+                  <th className="px-4 py-3 font-medium">{t("来源")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("到账金额")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("比例")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("返利")}</th>
+                  <th className="px-4 py-3 font-medium">{t("状态")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -130,7 +131,7 @@ export function ReferralRewardTable({
                         </Badge>
                         {reward.status === "frozen" && (
                           <div className="mt-1 text-[11px] text-muted-foreground">
-                            {formatTimestampMinutes(reward.available_at_ms)} 解冻
+                            {t("{{time}} 解冻", { time: formatTimestampMinutes(reward.available_at_ms) })}
                           </div>
                         )}
                       </td>
