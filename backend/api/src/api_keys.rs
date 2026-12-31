@@ -32,6 +32,7 @@ const MAX_BINDINGS: usize = 20;
 const MULTIPLIER_RANGE: std::ops::RangeInclusive<i32> = 10..=50_000;
 const PCT_BPS_RANGE: std::ops::RangeInclusive<i32> = 0..=10_000;
 const TTFT_MS_RANGE: std::ops::RangeInclusive<i32> = 1..=600_000;
+const IMAGE_PRICE_RANGE: std::ops::RangeInclusive<i64> = 1..=1_000_000_000;
 const WEIGHT_RANGE: std::ops::RangeInclusive<i32> = 1..=1000;
 const MONTH_TIMEZONE: &str = "Asia/Shanghai";
 
@@ -58,7 +59,7 @@ macro_rules! select_keys {
                     COALESCE(r.dispatch_strategy, 'session_first') AS dispatch_strategy,
                     r.max_acceptable_multiplier_bps,
                     COALESCE(r.auto_fallback, false) AS auto_fallback,
-                    r.fallback_min_multiplier_bps
+                    r.fallback_min_multiplier_bps, r.max_image_price_micros
              FROM api_keys k
              CROSS JOIN month
              LEFT JOIN api_key_routing r ON r.api_key_id = k.id
@@ -103,6 +104,7 @@ struct KeyRow {
     max_acceptable_multiplier_bps: Option<i32>,
     auto_fallback: bool,
     fallback_min_multiplier_bps: Option<i32>,
+    max_image_price_micros: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +150,8 @@ pub struct Routing {
     mode: String,
     smart: SmartRouting,
     channels: ChannelRouting,
+    #[serde(default)]
+    max_image_price_micros: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -620,8 +624,8 @@ async fn save_routing(
              smart_min_cache_hit_bps, smart_min_success_rate_bps, smart_max_ttft_ms,
              smart_session_cache_margin_bps, smart_session_success_margin_bps,
              dispatch_strategy, max_acceptable_multiplier_bps, auto_fallback,
-             fallback_min_multiplier_bps)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             fallback_min_multiplier_bps, max_image_price_micros)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
          ON CONFLICT (api_key_id) DO UPDATE SET
              mode = EXCLUDED.mode,
              smart_preset = EXCLUDED.smart_preset,
@@ -635,7 +639,8 @@ async fn save_routing(
              dispatch_strategy = EXCLUDED.dispatch_strategy,
              max_acceptable_multiplier_bps = EXCLUDED.max_acceptable_multiplier_bps,
              auto_fallback = EXCLUDED.auto_fallback,
-             fallback_min_multiplier_bps = EXCLUDED.fallback_min_multiplier_bps",
+             fallback_min_multiplier_bps = EXCLUDED.fallback_min_multiplier_bps,
+             max_image_price_micros = EXCLUDED.max_image_price_micros",
     )
     .bind(id)
     .bind(&routing.mode)
@@ -651,6 +656,7 @@ async fn save_routing(
     .bind(channels.max_acceptable_multiplier_bps)
     .bind(channels.auto_fallback)
     .bind(channels.fallback_min_multiplier_bps)
+    .bind(routing.max_image_price_micros)
     .execute(&mut *conn)
     .await
     .map_err(internal("save api key routing"))?;
@@ -711,6 +717,7 @@ fn to_view(row: KeyRow, bindings: Vec<Binding>) -> ApiKeyView {
                 fallback_min_multiplier_bps: row.fallback_min_multiplier_bps,
                 bindings,
             },
+            max_image_price_micros: row.max_image_price_micros,
         },
         last_used_at_ms: row.last_used_at_ms,
         expires_at_ms: row.expires_at_ms,
@@ -842,6 +849,12 @@ fn validate_routing(routing: Routing) -> Result<Routing, ApiError> {
         "channels" => "channels",
         _ => return Err(ApiError::ApiKeyInvalid),
     };
+    if routing
+        .max_image_price_micros
+        .is_some_and(|price| !IMAGE_PRICE_RANGE.contains(&price))
+    {
+        return Err(ApiError::ApiKeyInvalid);
+    }
     let smart = routing.smart;
     let preset = match smart.preset.trim() {
         p @ ("recommended" | "cheapest" | "cache" | "fastest" | "custom") => p.to_owned(),
@@ -900,6 +913,7 @@ fn validate_routing(routing: Routing) -> Result<Routing, ApiError> {
             dispatch_strategy: dispatch,
             ..channels
         },
+        max_image_price_micros: routing.max_image_price_micros,
     })
 }
 
@@ -963,6 +977,7 @@ mod tests {
                     weight: 1,
                 }],
             },
+            max_image_price_micros: Some(50_000),
         }
     }
 

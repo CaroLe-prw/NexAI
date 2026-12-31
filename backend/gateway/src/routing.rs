@@ -2,7 +2,7 @@ use std::{cmp::Reverse, collections::HashSet};
 
 use uuid::Uuid;
 
-use common::billing::TimePriceMode;
+use common::billing::{ImagePrices, ImageSize, TimePriceMode};
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RoutingPolicy {
@@ -19,6 +19,7 @@ pub struct RoutingPolicy {
     pub max_acceptable_multiplier_bps: Option<i32>,
     pub auto_fallback: bool,
     pub fallback_min_multiplier_bps: Option<i32>,
+    pub max_image_price_micros: Option<i64>,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -34,6 +35,9 @@ pub struct Candidate {
     pub api_key_nonce: Vec<u8>,
     pub multiplier_bps: i32,
     pub fee_bps: i32,
+    pub image_prices: Option<ImagePrices>,
+    #[sqlx(skip)]
+    pub image_size: Option<ImageSize>,
     pub long_context_surcharge: bool,
     pub time_price_mode: TimePriceMode,
     #[sqlx(skip)]
@@ -49,7 +53,27 @@ pub struct Candidate {
 
 impl Candidate {
     fn price(&self) -> i64 {
-        i64::from(self.multiplier_bps) * self.time_bps
+        match &self.image_prices {
+            Some(prices) => prices.expected(self.image_size).unwrap_or(i64::MAX),
+            None => i64::from(self.multiplier_bps) * self.time_bps,
+        }
+    }
+
+    fn within(&self, min: Option<i32>, max: Option<i32>) -> bool {
+        self.image_prices.is_some()
+            || (min.is_none_or(|min| self.multiplier_bps >= min)
+                && max.is_none_or(|max| self.multiplier_bps <= max))
+    }
+
+    fn within_image_cap(&self, max: Option<i64>) -> bool {
+        self.image_prices
+            .as_ref()
+            .zip(max)
+            .is_none_or(|(prices, max)| {
+                prices
+                    .highest(self.image_size)
+                    .is_some_and(|price| price <= max)
+            })
     }
 }
 
@@ -71,6 +95,7 @@ pub fn select(
     mut candidates: Vec<Candidate>,
     selection: &Selection<'_>,
 ) -> Vec<Route> {
+    candidates.retain(|c| c.within_image_cap(policy.max_image_price_micros));
     let mut rng = Rng(selection.seed);
     shuffle(&mut candidates, &mut rng);
     let (primary, fallback) = if policy.mode == "channels" {
@@ -102,7 +127,7 @@ fn select_channels(
 ) -> (Vec<Candidate>, Vec<Candidate>) {
     let affordable: Vec<Candidate> = candidates
         .into_iter()
-        .filter(|c| within(c.multiplier_bps, None, policy.max_acceptable_multiplier_bps))
+        .filter(|c| c.within(None, policy.max_acceptable_multiplier_bps))
         .collect();
     if selection.merchant_locked {
         let mut locked = affordable;
@@ -119,7 +144,7 @@ fn select_channels(
         promote(&mut bound, selection.sticky);
     }
     if policy.auto_fallback {
-        rest.retain(|c| within(c.multiplier_bps, policy.fallback_min_multiplier_bps, None));
+        rest.retain(|c| c.within(policy.fallback_min_multiplier_bps, None));
         rest.sort_by_key(cheapest_key);
     } else {
         rest.clear();
@@ -135,8 +160,7 @@ fn select_smart(
     let mut priced: Vec<Candidate> = candidates
         .into_iter()
         .filter(|c| {
-            within(
-                c.multiplier_bps,
+            c.within(
                 policy.smart_min_multiplier_bps,
                 policy.smart_max_multiplier_bps,
             )
@@ -158,10 +182,6 @@ fn select_smart(
         Vec::new()
     };
     (matched, rest)
-}
-
-fn within(value: i32, min: Option<i32>, max: Option<i32>) -> bool {
-    min.is_none_or(|min| value >= min) && max.is_none_or(|max| value <= max)
 }
 
 fn meets_quality(policy: &RoutingPolicy, c: &Candidate, in_session: bool) -> bool {
@@ -285,6 +305,7 @@ mod tests {
             max_acceptable_multiplier_bps: None,
             auto_fallback: false,
             fallback_min_multiplier_bps: None,
+            max_image_price_micros: None,
         }
     }
 
@@ -301,6 +322,8 @@ mod tests {
             api_key_nonce: Vec::new(),
             multiplier_bps: multiplier,
             fee_bps: 1000,
+            image_prices: None,
+            image_size: None,
             long_context_surcharge: true,
             time_price_mode: TimePriceMode::Platform,
             time_bps: 10_000,
@@ -466,6 +489,40 @@ mod tests {
         always_peak.time_bps = 20_000;
         let list = vec![always_peak, candidate(2, 1000), candidate(3, 1100)];
         assert_eq!(run(&p, list, None, &[]), [(2, true), (1, true)]);
+    }
+
+    #[test]
+    fn images_compare_the_requested_size_and_ignore_multiplier_limits() {
+        let image = |id, prices: [Option<i64>; 4], size| Candidate {
+            image_prices: Some(ImagePrices(prices.to_vec())),
+            image_size: size,
+            ..candidate(id, 10_000)
+        };
+        let list = |size| {
+            vec![
+                image(1, [Some(10), Some(90), Some(80), None], size),
+                image(2, [Some(20), Some(30), Some(40), None], size),
+            ]
+        };
+        for mode in ["smart", "channels"] {
+            let mut p = policy(mode);
+            p.auto_fallback = true;
+            p.smart_max_multiplier_bps = Some(5000);
+            p.max_acceptable_multiplier_bps = Some(5000);
+            p.fallback_min_multiplier_bps = Some(20_000);
+            let ids = |p: &RoutingPolicy, size| -> Vec<u128> {
+                run(p, list(size), None, &[])
+                    .into_iter()
+                    .map(|(id, _)| id)
+                    .collect()
+            };
+            assert_eq!(ids(&p, None), [1, 2]);
+            assert_eq!(ids(&p, Some(ImageSize::K4)), [2, 1]);
+            p.max_image_price_micros = Some(80);
+            assert_eq!(ids(&p, Some(ImageSize::K4)), [2]);
+            assert_eq!(ids(&p, None), [2]);
+            assert_eq!(ids(&p, Some(ImageSize::K1)), [1, 2]);
+        }
     }
 
     #[test]

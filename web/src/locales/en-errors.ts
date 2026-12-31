@@ -81,6 +81,9 @@ export const serverErrors: Record<number, string> = {
   36004: "This model is already listed on this channel",
   36005: "The platform has taken this listing down, so it can't be changed",
   36006: "This listing hasn't been taken down",
+  36007: "Enter at least one price per image for each image model. Prices must be above 0 and at most $1000",
+  36008: "Your last image price increase hasn't taken effect yet. Until then you can only lower prices",
+  36009: "Channel types in the Image group only accept image models, and other channel types only accept non-image models",
   37001: "This vendor already has a channel type with that name",
   37002: "The channel type doesn't exist or has been deleted",
   37003:

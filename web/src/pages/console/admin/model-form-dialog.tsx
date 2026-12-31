@@ -13,7 +13,6 @@ import {
   usdInputToMicros,
 } from "@/lib/format"
 import { LIST_SEPARATOR, localized, t } from "@/lib/i18n"
-import { IMAGE_SIZES, parseImagePrices } from "@/lib/image-prices"
 import {
   featuresToTagIds,
   formatDateTime,
@@ -129,13 +128,10 @@ function ModelFormBody({
   const [displayName, setDisplayName] = useState(() => editing?.display_name ?? "")
   const [vendor, setVendor] = useState(() => editing?.vendor ?? "Anthropic")
   const [contextLength, setContextLength] = useState(() =>
-    editing && !editing.image_prices_micros ? String(editing.context_length) : "",
+    editing && !editing.is_image ? String(editing.context_length) : "",
   )
   const [description, setDescription] = useState(() => editing?.description ?? "")
-  const [perImage, setPerImage] = useState(() => Boolean(editing?.image_prices_micros))
-  const [imagePrices, setImagePrices] = useState<string[]>(() =>
-    IMAGE_SIZES.map((_, index) => microsToUsdInput(editing?.image_prices_micros?.[index] ?? null)),
-  )
+  const [perImage, setPerImage] = useState(() => editing?.is_image ?? false)
   const [inputPrice, setInputPrice] = useState(() =>
     editing ? microsToUsdInput(editing.input_price_micros) : "",
   )
@@ -265,11 +261,6 @@ function ModelFormBody({
     }
 
     if (perImage) {
-      const prices = parseImagePrices(imagePrices)
-      if (!prices) {
-        toast.error(t("请至少填写一个尺寸的每张价格，且必须是非负数字"), t("价格格式错误"))
-        return
-      }
       onSave({
         id: cleanId,
         display_name: displayName.trim(),
@@ -288,7 +279,7 @@ function ModelFormBody({
         tag_ids: selectedTags,
         is_active: isActive,
         price_source_key: null,
-        image_prices_micros: prices,
+        is_image: true,
       })
       return
     }
@@ -356,7 +347,7 @@ function ModelFormBody({
       tag_ids: selectedTags,
       is_active: isActive,
       price_source_key: priceSourceKey,
-      image_prices_micros: null,
+      is_image: false,
     })
   }
 
@@ -488,35 +479,10 @@ function ModelFormBody({
       </div>
 
       {perImage ? (
-        <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
-          <div>
-            <div className="text-xs font-semibold">{t("每张价格（USD）")}</div>
-            <div className="text-[12px] text-muted-foreground">
-              {t("按生成的图片尺寸收费，留空表示不开放该尺寸。用户实付再乘以商户倍率")}
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {IMAGE_SIZES.map((size, index) => (
-              <div key={size} className="space-y-1">
-                <Label htmlFor={`bm-image-${size}`}>{size}</Label>
-                <Input
-                  id={`bm-image-${size}`}
-                  inputMode="decimal"
-                  value={imagePrices[index]}
-                  onChange={(e) =>
-                    setImagePrices((prev) =>
-                      prev.map((price, at) => (at === index ? e.target.value : price)),
-                    )
-                  }
-                  placeholder={t("不开放")}
-                  className="h-9 font-mono text-xs"
-                />
-              </div>
-            ))}
-          </div>
-          <div className="text-[12px] text-muted-foreground">
-            {t("生图模型不做探测，状态按真实请求统计；商户保存后直接上架。")}
-          </div>
+        <div className="space-y-1 rounded-xl border bg-muted/30 p-3.5 text-[12px] text-muted-foreground">
+          <div className="text-xs font-semibold text-foreground">{t("价格由商户填写")}</div>
+          <div>{t("无需配置基准价，商户上架时按 1K / 2K / 4K / 8K 填写每张价格。")}</div>
+          <div>{t("生图模型不做探测，状态按真实请求统计；商户保存后直接上架。")}</div>
         </div>
       ) : (
         <>

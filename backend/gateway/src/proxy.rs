@@ -34,7 +34,7 @@ use crate::{
     state::AppState,
     traffic,
 };
-use common::billing::{ImageSize, ModelPricing, TimePriceMode, TokenUsage, bill, bill_images};
+use common::billing::{ImagePrices, ModelPricing, TimePriceMode, TokenUsage, bill, bill_images};
 
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 500;
@@ -295,6 +295,7 @@ async fn prepare(
             .await?;
     for candidate in &mut candidates {
         candidate.time_bps = pricing.time_price(candidate.time_price_mode).average_bps();
+        candidate.image_size = image.and_then(|request| request.size);
     }
     let prompt = matches!(api, Api::Images(_)).then(|| json!({ "input": body.get("prompt") }));
     let session = session::fingerprint(
@@ -350,7 +351,7 @@ fn image_request(
     body: &Value,
 ) -> Result<Option<ImageRequest>, GatewayError> {
     let model = &pricing.id;
-    let request = match (api, pricing.is_image()) {
+    let request = match (api, pricing.is_image) {
         (Api::Images(_), true) => image::openai_request(body)?,
         (Api::Gemini(_), true) => image::gemini_request(body)?,
         (Api::Images(_), false) => {
@@ -365,14 +366,6 @@ fn image_request(
         }
         (_, false) => return Ok(None),
     };
-    if let Some(size) = request.size
-        && pricing.image_price(size).is_none()
-    {
-        return Err(GatewayError::invalid(format!(
-            "Model {model} does not support {} images",
-            size.as_str().to_uppercase()
-        )));
-    }
     Ok(Some(request))
 }
 
@@ -407,9 +400,12 @@ async fn run(
 
 async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(), GatewayError> {
     let config = &state.config;
-    let estimate = |multiplier: i32, long_context_surcharge: bool, time_price_mode| {
+    let estimate = |multiplier: i32,
+                    long_context_surcharge: bool,
+                    time_price_mode,
+                    image_prices: Option<&ImagePrices>| {
         if let Some(image) = &call.image {
-            return image_hold_micros(&call.pricing, image, multiplier, time_price_mode);
+            return image_hold_micros(image, image_prices);
         }
         hold::estimate_micros(
             &call.pricing,
@@ -428,10 +424,11 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
                 route.candidate.multiplier_bps,
                 route.candidate.long_context_surcharge,
                 route.candidate.time_price_mode,
+                route.candidate.image_prices.as_ref(),
             )
         })
         .max()
-        .unwrap_or_else(|| estimate(UNROUTED_MULTIPLIER_BPS, true, TimePriceMode::Platform));
+        .unwrap_or_else(|| estimate(UNROUTED_MULTIPLIER_BPS, true, TimePriceMode::Platform, None));
     let request = HoldRequest {
         request_id: &call.request_id,
         user_id: call.key.user_id,
@@ -443,17 +440,11 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
     hold::place(&state.db, &state.redis, &request).await
 }
 
-fn image_hold_micros(
-    pricing: &ModelPricing,
-    request: &ImageRequest,
-    multiplier_bps: i32,
-    time_price_mode: TimePriceMode,
-) -> i64 {
-    let size = request.size.unwrap_or(ImageSize::K1);
-    pricing
-        .image_usage(size, request.count)
-        .and_then(|images| bill_images(pricing, multiplier_bps, 0, time_price_mode, &images))
-        .map_or(i64::MAX / 4, |bill| bill.cost_micros)
+fn image_hold_micros(request: &ImageRequest, prices: Option<&ImagePrices>) -> i64 {
+    prices
+        .and_then(|prices| prices.highest(request.size))
+        .and_then(|price| price.checked_mul(i64::from(request.count)))
+        .unwrap_or(i64::MAX / 4)
 }
 
 async fn forward(
@@ -570,6 +561,26 @@ async fn plan(
             (None, false) => format!("Model {model} has no available provider"),
         }));
     }
+    let candidates = match call.image.and_then(|image| image.size) {
+        Some(size) => {
+            let supported: Vec<Candidate> = candidates
+                .into_iter()
+                .filter(|c| {
+                    c.image_prices
+                        .as_ref()
+                        .is_some_and(|prices| prices.get(size).is_some())
+                })
+                .collect();
+            if supported.is_empty() {
+                return Err(GatewayError::invalid(format!(
+                    "No available provider of model {model} supports {} images",
+                    size.as_str().to_uppercase()
+                )));
+            }
+            supported
+        }
+        None => candidates,
+    };
     let (sticky, cooling) = tokio::join!(
         traffic::sticky_listing(
             &state.redis,
@@ -591,7 +602,7 @@ async fn plan(
     );
     if routes.is_empty() {
         return Err(unavailable(format!(
-            "No provider of model {model} matches the routing rules of this API key. Check its multiplier limit, selected providers and quality requirements"
+            "No provider of model {model} matches the routing rules of this API key. Check its multiplier limit, image price limit, selected providers and quality requirements"
         )));
     }
     Ok(routes)
@@ -638,7 +649,11 @@ pub async fn record(
         (UNROUTED_MULTIPLIER_BPS, 0, true, TimePriceMode::Platform),
         |c| {
             (
-                c.multiplier_bps,
+                if call.image.is_some() {
+                    UNROUTED_MULTIPLIER_BPS
+                } else {
+                    c.multiplier_bps
+                },
                 c.fee_bps,
                 c.long_context_surcharge,
                 c.time_price_mode,
@@ -647,10 +662,11 @@ pub async fn record(
     );
     let images = outcome
         .images
-        .and_then(|images| call.pricing.image_usage(images.size, images.count));
+        .zip(candidate.and_then(|c| c.image_prices.as_ref()))
+        .and_then(|(images, prices)| prices.usage(images.size, images.count));
     let price = |usage: &TokenUsage| {
         if let Some(images) = &images {
-            return bill_images(&call.pricing, multiplier, fee, time_price_mode, images);
+            return bill_images(fee, images);
         }
         bill(
             &call.pricing,

@@ -50,7 +50,10 @@ export type ChannelListing = {
   tested_at_ms: number | null
   input_price_micros: number
   output_price_micros: number
+  is_image?: boolean
   image_prices_micros?: ImagePrices | null
+  pending_image_prices_micros?: ImagePrices | null
+  image_prices_effective_at_ms?: number | null
 }
 
 export type MerchantChannel = {
@@ -85,7 +88,7 @@ export type BaseModelOption = {
   vendor: string
   input_price_micros: number
   output_price_micros: number
-  image_prices_micros?: ImagePrices | null
+  is_image?: boolean
   has_time_price?: boolean
   time_low_input_bps?: number
   time_low_output_bps?: number
@@ -107,6 +110,7 @@ export type ListingInput = {
   base_model_id: string
   upstream_model: string
   multiplier_bps: number
+  image_prices_micros?: ImagePrices | null
   rpm_limit: number | null
   status: "active" | "paused"
 }

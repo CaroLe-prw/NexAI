@@ -43,7 +43,7 @@ import {
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
 import { localized, t } from "@/lib/i18n"
-import { getMarket, merchantCode, type MarketMerchant } from "@/lib/market"
+import { getMarket, merchantCode, type MarketMerchant, type MarketVendorOrder } from "@/lib/market"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -109,6 +109,7 @@ export function ApiKeysPage() {
   const [reloadToken, setReloadToken] = useState(0)
   const [models, setModels] = useState<SelectableModelOption[]>([])
   const [channels, setChannels] = useState<MarketMerchant[]>([])
+  const [vendorOrders, setVendorOrders] = useState<MarketVendorOrder[]>([])
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [policyFilter, setPolicyFilter] = useState<PolicyFilter>("all")
@@ -161,7 +162,10 @@ export function ApiKeysPage() {
       .then(setModels)
       .catch(() => {})
     getMarket("24h", controller.signal)
-      .then((view) => setChannels(view.merchants))
+      .then((view) => {
+        setChannels(view.merchants)
+        setVendorOrders(view.vendor_orders)
+      })
       .catch(() => {})
     return () => controller.abort()
   }, [])
@@ -1081,6 +1085,7 @@ export function ApiKeysPage() {
           initialMerchantId={initialDialogMerchantId}
           models={selectableModels}
           channels={channels}
+          vendorOrders={vendorOrders}
           onSubmit={handleSaveForm}
         />
 

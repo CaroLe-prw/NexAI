@@ -261,7 +261,6 @@ export const consoleMessages = {
     "Requests go to the best provider that meets your rules.",
   "直接勾选并编排商户广场中的优质算力来源，支持会话优先与自动兜底。":
     "Choose and order the providers you want, with session priority and automatic fallback.",
-  "全部商户": "All providers",
   "密钥名称": "Key name",
   "例如：生产环境主力 Key / Claude Code CLI": "e.g. Production / Claude Code CLI",
   "资金来源": "Paid from",

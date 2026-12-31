@@ -6,6 +6,7 @@ use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
 };
+use common::billing::{ImagePrices, ImageSize};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -27,7 +28,9 @@ const MAX_LAST_ERROR_CHARS: usize = 300;
 const MAX_DESCRIPTION_CHARS: usize = 200;
 const MAX_BASE_MODEL_ID_CHARS: usize = 128;
 const MAX_UPSTREAM_MODEL_CHARS: usize = 128;
-const MULTIPLIER_NOTICE_MINUTES: i32 = 10;
+const PRICE_NOTICE_MINUTES: i32 = 10;
+const DEFAULT_MULTIPLIER_BPS: i32 = 10_000;
+const MAX_IMAGE_PRICE_MICROS: i64 = 1_000_000_000;
 pub(super) const MIN_MULTIPLIER_BPS: i32 = 10;
 pub(super) const MAX_MULTIPLIER_BPS: i32 = 50_000;
 const LISTING_UNIQUE: &str = "listings_channel_id_base_model_id_key";
@@ -89,7 +92,15 @@ macro_rules! select_listings {
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
                 l.test_status, l.test_error,
                 (EXTRACT(EPOCH FROM l.tested_at) * 1000)::bigint AS tested_at_ms,
-                b.input_price_micros, b.output_price_micros, b.image_prices_micros
+                b.input_price_micros, b.output_price_micros, b.is_image,
+                CASE WHEN b.is_image THEN effective_image_prices(l.image_prices_micros,
+                    l.pending_image_prices_micros, l.image_prices_effective_at)
+                    END AS image_prices_micros,
+                CASE WHEN b.is_image AND l.image_prices_effective_at > now()
+                     THEN l.pending_image_prices_micros END AS pending_image_prices_micros,
+                CASE WHEN b.is_image AND l.image_prices_effective_at > now()
+                     THEN (EXTRACT(EPOCH FROM l.image_prices_effective_at) * 1000)::bigint
+                     END AS image_prices_effective_at_ms
              FROM listings l
              JOIN channels c ON c.id = l.channel_id
              JOIN base_models b ON b.id = l.base_model_id ",
@@ -152,7 +163,10 @@ pub struct ListingView {
     tested_at_ms: Option<i64>,
     input_price_micros: i64,
     output_price_micros: i64,
-    image_prices_micros: Option<Vec<Option<i64>>>,
+    is_image: bool,
+    image_prices_micros: Option<ImagePrices>,
+    pending_image_prices_micros: Option<ImagePrices>,
+    image_prices_effective_at_ms: Option<i64>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -162,7 +176,7 @@ pub struct BaseModelOption {
     vendor: String,
     input_price_micros: i64,
     output_price_micros: i64,
-    image_prices_micros: Option<Vec<Option<i64>>>,
+    is_image: bool,
     has_time_price: bool,
     time_low_input_bps: i32,
     time_low_output_bps: i32,
@@ -212,11 +226,18 @@ pub struct ChannelInput {
 pub struct ListingInput {
     base_model_id: String,
     upstream_model: String,
+    #[serde(default = "default_multiplier")]
     multiplier_bps: i32,
+    #[serde(default)]
+    image_prices_micros: Option<ImagePrices>,
     #[serde(default)]
     rpm_limit: Option<i32>,
     #[serde(default)]
     status: Option<String>,
+}
+
+fn default_multiplier() -> i32 {
+    DEFAULT_MULTIPLIER_BPS
 }
 
 #[derive(Deserialize)]
@@ -251,6 +272,8 @@ struct ListingFields {
     base_model_id: String,
     upstream_model: String,
     multiplier_bps: i32,
+    is_image: bool,
+    image_prices: Option<ImagePrices>,
     rpm_limit: Option<i32>,
     status: &'static str,
     test_mark: TestMark,
@@ -285,6 +308,9 @@ struct PriorListing {
     id: Uuid,
     upstream_model: String,
     multiplier_bps: i32,
+    is_image: bool,
+    image_prices: Option<ImagePrices>,
+    pending_image_prices: Option<ImagePrices>,
     status: String,
     test_pending: bool,
 }
@@ -346,6 +372,7 @@ fn plan_multiplier(
     prior: &[PriorListing],
     waiting: bool,
 ) -> Result<MultiplierPlan, ApiError> {
+    let prior: Vec<&PriorListing> = prior.iter().filter(|listing| !listing.is_image).collect();
     let current = prior
         .iter()
         .find(|listing| listing.status != "banned")
@@ -370,9 +397,57 @@ fn plan_multiplier(
 }
 
 fn same_multiplier(models: &[ListingFields]) -> bool {
-    models
-        .windows(2)
-        .all(|pair| pair[0].multiplier_bps == pair[1].multiplier_bps)
+    let mut multipliers = models
+        .iter()
+        .filter(|model| !model.is_image)
+        .map(|model| model.multiplier_bps);
+    let first = multipliers.next();
+    multipliers.all(|bps| Some(bps) == first)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ImagePriceChange {
+    Keep,
+    Apply(ImagePrices),
+    Raise {
+        now: ImagePrices,
+        later: ImagePrices,
+    },
+}
+
+fn plan_image_prices(
+    requested: Option<&ImagePrices>,
+    prior: &PriorListing,
+) -> Result<ImagePriceChange, ApiError> {
+    let Some(current) = &prior.image_prices else {
+        return requested
+            .map(|prices| ImagePriceChange::Apply(prices.clone()))
+            .ok_or(ApiError::ListingImagePriceInvalid);
+    };
+    let Some(requested) = requested
+        .filter(|new| *new != current && prior.pending_image_prices.as_ref() != Some(*new))
+    else {
+        return Ok(ImagePriceChange::Keep);
+    };
+    let now = ImagePrices(
+        ImageSize::ALL
+            .into_iter()
+            .map(|size| match (current.get(size), requested.get(size)) {
+                (Some(old), Some(new)) => Some(old.min(new)),
+                (_, new) => new,
+            })
+            .collect(),
+    );
+    if now == *requested {
+        return Ok(ImagePriceChange::Apply(now));
+    }
+    if prior.pending_image_prices.is_some() {
+        return Err(ApiError::ListingImagePricePending);
+    }
+    Ok(ImagePriceChange::Raise {
+        now,
+        later: requested.clone(),
+    })
 }
 
 struct SealedKey {
@@ -388,8 +463,8 @@ pub async fn base_models(
     OwnedMerchant::load(&state.db, current.user_id).await?;
     let models: Vec<BaseModelOption> = sqlx::query_as(
         "SELECT b.id, b.display_name, b.vendor, b.input_price_micros, b.output_price_micros,
-            b.image_prices_micros,
-            EXISTS (SELECT 1 FROM base_model_time_prices t
+            b.is_image,
+            NOT b.is_image AND EXISTS (SELECT 1 FROM base_model_time_prices t
                     WHERE t.base_model_id = b.id AND t.is_active) AS has_time_price,
             COALESCE(low.input_multiplier_bps, 10000) AS time_low_input_bps,
             COALESCE(low.output_multiplier_bps, 10000) AS time_low_output_bps,
@@ -453,7 +528,7 @@ pub async fn create(
         .await?
         .writable()?;
     let mut fields = validate_channel(input)?;
-    if fields.models.is_empty() || !same_multiplier(&fields.models) {
+    if fields.models.is_empty() {
         return Err(ApiError::ListingInvalid);
     }
     let api_key = fields
@@ -470,7 +545,17 @@ pub async fn create(
         .begin()
         .await
         .map_err(internal("begin create channel"))?;
-    ensure_models_available(&mut tx, &fields.models, &HashSet::new()).await?;
+    resolve_models(
+        &mut tx,
+        &fields.tier_id,
+        &mut fields.models,
+        &HashSet::new(),
+        true,
+    )
+    .await?;
+    if !same_multiplier(&fields.models) {
+        return Err(ApiError::ListingInvalid);
+    }
     let (name, tier_seq) = assign_tier(&mut tx, merchant.id, &fields.tier_id).await?;
     let channel_id: Uuid = sqlx::query_scalar(
         "INSERT INTO channels
@@ -581,11 +666,16 @@ pub async fn update(
     .map_err(write_error("update channel"))?;
 
     let waiting = settle_multiplier(&mut tx, channel_id).await?;
+    settle_image_prices(&mut tx, channel_id).await?;
     let existing: Vec<(String, PriorListing)> = sqlx::query_as::<_, PriorRow>(
-        "SELECT id, base_model_id, upstream_model, multiplier_bps, status,
-                test_status IS NOT DISTINCT FROM 'pending' AS test_pending
-         FROM listings WHERE channel_id = $1
-         ORDER BY created_at, base_model_id",
+        "SELECT l.id, l.base_model_id, l.upstream_model, l.multiplier_bps, l.status, b.is_image,
+                l.image_prices_micros AS image_prices,
+                l.pending_image_prices_micros AS pending_image_prices,
+                l.test_status IS NOT DISTINCT FROM 'pending' AS test_pending
+         FROM listings l
+         JOIN base_models b ON b.id = l.base_model_id
+         WHERE l.channel_id = $1
+         ORDER BY l.created_at, l.base_model_id",
     )
     .bind(channel_id)
     .fetch_all(&mut *tx)
@@ -595,8 +685,17 @@ pub async fn update(
     .map(|row| (row.base_model_id, row.listing))
     .collect();
     let (names, prior): (Vec<String>, Vec<PriorListing>) = existing.into_iter().unzip();
+    let known: HashSet<String> = names.iter().cloned().collect();
+    resolve_models(
+        &mut tx,
+        &fields.tier_id,
+        &mut fields.models,
+        &known,
+        retier.is_some(),
+    )
+    .await?;
     let plan = plan_multiplier(fields.multiplier_bps, &prior, waiting)?;
-    if prior.is_empty() {
+    if prior.iter().all(|listing| listing.is_image) {
         if !same_multiplier(&fields.models) {
             return Err(ApiError::ListingInvalid);
         }
@@ -608,8 +707,6 @@ pub async fn update(
         MultiplierChange::Raise(bps) => schedule_multiplier(&mut tx, channel_id, bps).await?,
     }
     let existing: HashMap<String, PriorListing> = names.into_iter().zip(prior).collect();
-    let known: HashSet<String> = existing.keys().cloned().collect();
-    ensure_models_available(&mut tx, &fields.models, &known).await?;
 
     let wanted: HashSet<&str> = fields
         .models
@@ -626,7 +723,7 @@ pub async fn update(
     for model in &mut fields.models {
         let prior = existing.get(&model.base_model_id);
         model.plan_test(prior, channel_changed);
-        if let Some(bps) = plan.added_bps {
+        if let Some(bps) = plan.added_bps.filter(|_| !model.is_image) {
             model.multiplier_bps = bps;
         }
     }
@@ -648,6 +745,13 @@ pub async fn update(
             .map_err(internal("delete removed listings"))?;
     }
     update_listings(&mut tx, &changed).await?;
+    for (listing_id, model) in changed.iter().filter(|(_, model)| model.is_image) {
+        let Some(prior) = existing.get(&model.base_model_id) else {
+            continue;
+        };
+        let change = plan_image_prices(model.image_prices.as_ref(), prior)?;
+        change_image_prices(&mut tx, *listing_id, &change).await?;
+    }
     insert_listings(&mut tx, merchant.id, channel_id, &added).await?;
     skip_image_tests(&mut tx, channel_id).await?;
     tx.commit()
@@ -702,17 +806,34 @@ pub async fn cancel_multiplier_change(
     let merchant = OwnedMerchant::load(&state.db, current.user_id)
         .await?
         .writable()?;
-    let result = sqlx::query(
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin cancel price change"))?;
+    let multiplier = sqlx::query(
         "UPDATE channels SET pending_multiplier_bps = NULL, multiplier_effective_at = NULL
          WHERE id = $1 AND merchant_id = $2 AND multiplier_effective_at > now()",
     )
     .bind(channel_id)
     .bind(merchant.id)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await
     .map_err(internal("cancel multiplier change"))?;
+    let images = sqlx::query(
+        "UPDATE listings SET pending_image_prices_micros = NULL, image_prices_effective_at = NULL
+         WHERE channel_id = $1 AND merchant_id = $2 AND image_prices_effective_at > now()",
+    )
+    .bind(channel_id)
+    .bind(merchant.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(internal("cancel image price change"))?;
+    tx.commit()
+        .await
+        .map_err(internal("commit cancel price change"))?;
     let view = fetch_view(&state.db, merchant.id, channel_id).await?;
-    if result.rows_affected() == 0 {
+    if multiplier.rows_affected() + images.rows_affected() == 0 {
         return Err(ApiError::ChannelMultiplierNotPending);
     }
     Ok(ApiResponse::ok(view))
@@ -921,30 +1042,51 @@ async fn load_channel_secret(
     Ok((protocol, base_url, api_key))
 }
 
-async fn ensure_models_available(
+async fn resolve_models(
     conn: &mut PgConnection,
-    models: &[ListingFields],
+    tier_id: &str,
+    models: &mut [ListingFields],
     known: &HashSet<String>,
+    tier_changed: bool,
 ) -> Result<(), ApiError> {
-    let ids: Vec<&str> = models
-        .iter()
-        .map(|m| m.base_model_id.as_str())
-        .filter(|id| !known.contains(*id))
-        .collect();
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let available: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM base_models WHERE id = ANY($1) AND is_active")
-            .bind(&ids)
-            .fetch_one(conn)
+    let ids: Vec<&str> = models.iter().map(|m| m.base_model_id.as_str()).collect();
+    let found: HashMap<String, (bool, bool)> = sqlx::query_as::<_, (String, bool, bool)>(
+        "SELECT id, is_active, is_image FROM base_models WHERE id = ANY($1)",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(internal("check base models"))?
+    .into_iter()
+    .map(|(id, is_active, is_image)| (id, (is_active, is_image)))
+    .collect();
+    let tier_is_image: bool =
+        sqlx::query_scalar("SELECT is_image FROM channel_tiers WHERE id = $1")
+            .bind(tier_id)
+            .fetch_optional(conn)
             .await
-            .map_err(internal("check base models"))?;
-    if available == ids.len() as i64 {
-        Ok(())
-    } else {
-        Err(ApiError::ListingModelUnavailable)
+            .map_err(internal("fetch channel tier kind"))?
+            .ok_or(ApiError::ChannelTierUnavailable)?;
+    for model in models {
+        let is_known = known.contains(&model.base_model_id);
+        let Some(&(is_active, is_image)) = found.get(&model.base_model_id) else {
+            return Err(ApiError::ListingModelUnavailable);
+        };
+        if !is_active && !is_known {
+            return Err(ApiError::ListingModelUnavailable);
+        }
+        if is_image != tier_is_image && (tier_changed || !is_known) {
+            return Err(ApiError::ListingTierMismatch);
+        }
+        if is_image && !is_known && model.image_prices.is_none() {
+            return Err(ApiError::ListingImagePriceInvalid);
+        }
+        model.is_image = is_image;
+        if !is_image {
+            model.image_prices = None;
+        }
     }
+    Ok(())
 }
 
 async fn insert_listings(
@@ -965,14 +1107,24 @@ async fn insert_listings(
         .iter()
         .map(|m| m.test_mark == TestMark::Pending)
         .collect();
+    let is_image: Vec<bool> = models.iter().map(|m| m.is_image).collect();
+    let prices = |size: ImageSize| -> Vec<Option<i64>> {
+        models
+            .iter()
+            .map(|m| m.image_prices.as_ref()?.get(size))
+            .collect()
+    };
     sqlx::query(
         "INSERT INTO listings
             (merchant_id, channel_id, base_model_id, upstream_model, multiplier_bps, rpm_limit, status,
-             test_status)
+             test_status, image_prices_micros)
          SELECT $1, $2, v.base_model_id, v.upstream_model, v.multiplier_bps, v.rpm_limit, v.status,
-                CASE WHEN v.pending THEN 'pending' END
-         FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[], $8::bool[])
-              AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status, pending)",
+                CASE WHEN v.pending THEN 'pending' END,
+                CASE WHEN v.is_image THEN ARRAY[v.price_1k, v.price_2k, v.price_4k, v.price_8k] END
+         FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[], $8::bool[],
+                     $9::bool[], $10::bigint[], $11::bigint[], $12::bigint[], $13::bigint[])
+              AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status, pending,
+                   is_image, price_1k, price_2k, price_4k, price_8k)",
     )
     .bind(merchant_id)
     .bind(channel_id)
@@ -982,6 +1134,11 @@ async fn insert_listings(
     .bind(&rpm_limits)
     .bind(&statuses)
     .bind(&pending)
+    .bind(&is_image)
+    .bind(prices(ImageSize::K1))
+    .bind(prices(ImageSize::K2))
+    .bind(prices(ImageSize::K4))
+    .bind(prices(ImageSize::K8))
     .execute(conn)
     .await
     .map_err(write_error("insert listings"))?;
@@ -997,7 +1154,8 @@ pub(super) async fn skip_image_tests(
          SET status = 'active', test_status = NULL, test_error = NULL, test_claimed_at = NULL
          FROM base_models b
          WHERE l.channel_id = $1 AND l.test_status = 'pending' AND l.status <> 'banned'
-           AND b.id = l.base_model_id AND b.image_prices_micros IS NOT NULL",
+           AND b.id = l.base_model_id AND b.is_image
+           AND l.image_prices_micros IS NOT NULL",
     )
     .bind(channel_id)
     .execute(conn)
@@ -1026,6 +1184,47 @@ async fn settle_multiplier(conn: &mut PgConnection, channel_id: Uuid) -> Result<
     .map_err(internal("apply multiplier change"))?;
     clear_multiplier_change(conn, channel_id).await?;
     Ok(false)
+}
+
+async fn settle_image_prices(conn: &mut PgConnection, channel_id: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE listings
+         SET image_prices_micros = pending_image_prices_micros,
+             pending_image_prices_micros = NULL, image_prices_effective_at = NULL
+         WHERE channel_id = $1 AND image_prices_effective_at <= now()",
+    )
+    .bind(channel_id)
+    .execute(conn)
+    .await
+    .map_err(internal("apply image price change"))?;
+    Ok(())
+}
+
+async fn change_image_prices(
+    conn: &mut PgConnection,
+    listing_id: Uuid,
+    change: &ImagePriceChange,
+) -> Result<(), ApiError> {
+    let (now, later) = match change {
+        ImagePriceChange::Keep => return Ok(()),
+        ImagePriceChange::Apply(now) => (now, None),
+        ImagePriceChange::Raise { now, later } => (now, Some(later)),
+    };
+    sqlx::query(
+        "UPDATE listings
+         SET image_prices_micros = $2, pending_image_prices_micros = $3,
+             image_prices_effective_at = CASE WHEN $3::bigint[] IS NOT NULL
+                 THEN now() + make_interval(mins => $4) END
+         WHERE id = $1",
+    )
+    .bind(listing_id)
+    .bind(now)
+    .bind(later)
+    .bind(PRICE_NOTICE_MINUTES)
+    .execute(conn)
+    .await
+    .map_err(internal("change image prices"))?;
+    Ok(())
 }
 
 async fn clear_multiplier_change(
@@ -1070,7 +1269,7 @@ async fn schedule_multiplier(
     )
     .bind(channel_id)
     .bind(bps)
-    .bind(MULTIPLIER_NOTICE_MINUTES)
+    .bind(PRICE_NOTICE_MINUTES)
     .execute(conn)
     .await
     .map_err(internal("schedule multiplier change"))?;
@@ -1266,6 +1465,11 @@ fn validate_listing(input: ListingInput) -> Result<ListingFields, ApiError> {
         base_model_id: base_model_id.to_owned(),
         upstream_model: upstream_model.to_owned(),
         multiplier_bps: validate_multiplier(input.multiplier_bps)?,
+        is_image: false,
+        image_prices: input
+            .image_prices_micros
+            .map(validate_image_prices)
+            .transpose()?,
         rpm_limit: validate_rpm(input.rpm_limit).ok_or(ApiError::ListingInvalid)?,
         status: validate_listing_status(input.status.as_deref().unwrap_or("active"))?,
         test_mark: TestMark::Keep,
@@ -1288,6 +1492,21 @@ fn validate_rpm(rpm_limit: Option<i32>) -> Option<Option<i32>> {
         None => Some(None),
         Some(value) if (1..=MAX_RPM_LIMIT).contains(&value) => Some(Some(value)),
         Some(_) => None,
+    }
+}
+
+fn validate_image_prices(prices: ImagePrices) -> Result<ImagePrices, ApiError> {
+    let valid = prices.0.len() == ImageSize::ALL.len()
+        && prices.0.iter().any(Option::is_some)
+        && prices
+            .0
+            .iter()
+            .flatten()
+            .all(|price| (1..=MAX_IMAGE_PRICE_MICROS).contains(price));
+    if valid {
+        Ok(prices)
+    } else {
+        Err(ApiError::ListingImagePriceInvalid)
     }
 }
 
@@ -1325,6 +1544,7 @@ mod tests {
             base_model_id: base.into(),
             upstream_model: format!("{base}-2025-01-01"),
             multiplier_bps: bps,
+            image_prices_micros: None,
             rpm_limit: None,
             status: None,
         }
@@ -1475,6 +1695,9 @@ mod tests {
             id: Uuid::nil(),
             upstream_model: upstream.into(),
             multiplier_bps: 800,
+            is_image: false,
+            image_prices: None,
+            pending_image_prices: None,
             status: status.into(),
             test_pending,
         }
@@ -1572,6 +1795,84 @@ mod tests {
             plan(Some(1200), true),
             Err(ApiError::ChannelMultiplierPending)
         );
+    }
+
+    #[test]
+    fn image_listings_do_not_affect_the_channel_multiplier() {
+        let mut image = prior("active", "a", false);
+        image.multiplier_bps = 10_000;
+        image.is_image = true;
+        let listings = [image, prior("active", "b", false)];
+        assert_eq!(
+            plan_multiplier(Some(900), &listings, false),
+            Ok(MultiplierPlan {
+                added_bps: Some(800),
+                change: MultiplierChange::Raise(900),
+            })
+        );
+    }
+
+    #[test]
+    fn image_raises_wait_and_cuts_apply_at_once() {
+        let prices = |list: [i64; 3]| {
+            ImagePrices(
+                list.into_iter()
+                    .map(|price| (price > 0).then_some(price))
+                    .chain([None])
+                    .collect(),
+            )
+        };
+        let mut listing = prior("active", "a", false);
+        listing.is_image = true;
+        assert_eq!(
+            plan_image_prices(None, &listing),
+            Err(ApiError::ListingImagePriceInvalid)
+        );
+        listing.image_prices = Some(prices([50, 100, 0]));
+        assert_eq!(
+            plan_image_prices(None, &listing),
+            Ok(ImagePriceChange::Keep)
+        );
+        assert_eq!(
+            plan_image_prices(Some(&prices([40, 100, 200])), &listing),
+            Ok(ImagePriceChange::Apply(prices([40, 100, 200])))
+        );
+        assert_eq!(
+            plan_image_prices(Some(&prices([40, 120, 0])), &listing),
+            Ok(ImagePriceChange::Raise {
+                now: prices([40, 100, 0]),
+                later: prices([40, 120, 0]),
+            })
+        );
+        listing.pending_image_prices = Some(prices([60, 100, 0]));
+        assert_eq!(
+            plan_image_prices(Some(&prices([60, 100, 0])), &listing),
+            Ok(ImagePriceChange::Keep)
+        );
+        assert_eq!(
+            plan_image_prices(Some(&prices([70, 100, 0])), &listing),
+            Err(ApiError::ListingImagePricePending)
+        );
+        assert_eq!(
+            plan_image_prices(Some(&prices([30, 100, 0])), &listing),
+            Ok(ImagePriceChange::Apply(prices([30, 100, 0])))
+        );
+    }
+
+    #[test]
+    fn image_prices_are_validated() {
+        for (raw, valid) in [
+            (vec![Some(1), None, None, None], true),
+            (vec![None; 4], false),
+            (vec![Some(1); 3], false),
+            (vec![Some(0), None, None, None], false),
+            (
+                vec![Some(MAX_IMAGE_PRICE_MICROS + 1), None, None, None],
+                false,
+            ),
+        ] {
+            assert_eq!(validate_image_prices(ImagePrices(raw)).is_ok(), valid);
+        }
     }
 
     #[test]

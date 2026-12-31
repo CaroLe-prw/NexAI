@@ -34,7 +34,6 @@ import { errorMessage } from "@/lib/api"
 import { canAdmin } from "@/lib/admin-access"
 import { formatMoneyByCurrency } from "@/lib/finance"
 import { localized, t } from "@/lib/i18n"
-import { imagePricesText } from "@/lib/image-prices"
 import { localizeCheckError } from "@/lib/server-text"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/providers/auth-context"
@@ -165,6 +164,10 @@ export function AdminOverviewPage() {
         modelListings.length > 0
           ? Math.min(...modelListings.map((l) => l.multiplier_bps))
           : null
+      const imagePrices = modelListings
+        .flatMap((l) => l.image_prices_micros ?? [])
+        .filter((price) => price !== null)
+      const minImageMicros = imagePrices.length > 0 ? Math.min(...imagePrices) : null
       const requests = modelListings.reduce((sum, l) => sum + l.today_requests, 0)
       const ttftSamples = modelListings
         .map((l) => l.avg_ttft_ms)
@@ -180,6 +183,7 @@ export function AdminOverviewPage() {
         model,
         offerCount: modelListings.length,
         minMultiplierBps,
+        minImageMicros,
         requests,
         avgTtft,
         activeTimePrice,
@@ -740,7 +744,7 @@ export function AdminOverviewPage() {
             </thead>
             <tbody className="divide-y">
               {modelRanking.map(
-                ({ model, offerCount, minMultiplierBps, requests, avgTtft, activeTimePrice }) => {
+                ({ model, offerCount, minMultiplierBps, minImageMicros, requests, avgTtft, activeTimePrice }) => {
                   const lowestInputMicros =
                     minMultiplierBps !== null
                       ? Math.round((model.input_price_micros * minMultiplierBps) / 10_000)
@@ -756,8 +760,8 @@ export function AdminOverviewPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 font-mono">
-                        {model.image_prices_micros ? (
-                          t("{{prices}}（每张）", { prices: imagePricesText(model.image_prices_micros) })
+                        {model.is_image ? (
+                          t("商户定价（每张）")
                         ) : (
                           <>
                             <span>{formatUnitPrice(model.input_price_micros)}</span>
@@ -799,9 +803,13 @@ export function AdminOverviewPage() {
                         {minMultiplierBps !== null && lowestInputMicros !== null ? (
                           <div className="flex items-center gap-2">
                             <Badge variant="success" className="font-mono">
-                              {formatMultiplierFromBps(minMultiplierBps)}
+                              {model.is_image
+                                ? minImageMicros === null
+                                  ? "—"
+                                  : t("{{price}}/张起", { price: formatUnitPrice(minImageMicros) })
+                                : formatMultiplierFromBps(minMultiplierBps)}
                             </Badge>
-                            {!model.image_prices_micros && (
+                            {!model.is_image && (
                               <span className="font-mono text-muted-foreground">
                                 {formatUnitPrice(lowestInputMicros)} / 1M
                               </span>

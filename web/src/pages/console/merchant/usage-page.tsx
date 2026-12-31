@@ -50,6 +50,7 @@ import { localizeCallError } from "@/lib/server-text"
 import {
   formatMicroUsdSmart,
   formatTimestampSeconds,
+  logPriceText,
   protocolLabel,
   statusBadgeVariant,
   totalInputTokens,
@@ -618,7 +619,7 @@ export function MerchantUsagePage() {
                           {l.channel_name ?? t("报价已删除")}
                         </div>
                         <span className="mt-1 inline-block rounded border bg-background px-1 py-0.2 font-mono text-[11px] text-foreground">
-                          {formatMultiplierFromBps(l.multiplier_bps)}
+                          {logPriceText(l)}
                         </span>
                       </td>
 

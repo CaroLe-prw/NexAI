@@ -34,6 +34,7 @@ import {
   estimateOutputTps,
   formatMicroUsdSmart,
   formatTimestampSeconds,
+  logPriceText,
   protocolLabel,
   statusBadgeVariant,
   totalInputTokens,
@@ -297,7 +298,7 @@ export function UsageLogDetailDialog({
                 <span className="text-muted-foreground">{t("生效倍率快照")}</span>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[12px]">
                   <span className="rounded-md border bg-background px-2 py-0.5">
-                    {t("商户 {{multiplier}}", { multiplier: formatMultiplierFromBps(log.multiplier_bps) })}
+                    {t("商户 {{multiplier}}", { multiplier: logPriceText(log) })}
                   </span>
                   <span
                     className={cn(

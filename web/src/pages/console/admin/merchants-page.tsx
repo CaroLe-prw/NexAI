@@ -825,15 +825,17 @@ export function AdminMerchantsPage() {
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-1.5">
                             <Badge variant="success" className="font-mono">
-                              {formatMultiplierFromBps(item.multiplier_bps)}
+                              {item.is_image ? t("按张计价") : formatMultiplierFromBps(item.multiplier_bps)}
                             </Badge>
-                            <span className="font-mono text-[12px] text-success">
-                              {t("实得 {{multiplier}}", { context: "provider", multiplier: formatMultiplierFromBps(netMultiplierBps(item.multiplier_bps, item.fee_bps)) })}
-                            </span>
+                            {!item.is_image && (
+                              <span className="font-mono text-[12px] text-success">
+                                {t("实得 {{multiplier}}", { context: "provider", multiplier: formatMultiplierFromBps(netMultiplierBps(item.multiplier_bps, item.fee_bps)) })}
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-                            {item.image_prices_micros
-                              ? t("{{prices}}（每张）", { prices: imagePricesText(item.image_prices_micros, item.multiplier_bps) })
+                            {item.is_image
+                              ? t("{{prices}}（每张）", { prices: imagePricesText(item.image_prices_micros ?? []) || "—" })
                               : `${formatUnitPrice(effIn)} / ${formatUnitPrice(effOut)}`}
                           </div>
                         </td>

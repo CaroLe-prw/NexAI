@@ -20,6 +20,7 @@ export type AdminListing = {
   input_price_micros: number
   output_price_micros: number
   image_prices_micros?: ImagePrices | null
+  is_image?: boolean
   upstream_model: string
   multiplier_bps: number
   rpm_limit: number | null

@@ -43,7 +43,7 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { FingerprintSection } from "./fingerprint-status"
-import { MultiplierChangeBadge } from "../multiplier-change-badge"
+import { ImagePriceChangeBadge, MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { TimePriceBadge } from "./time-price-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
@@ -126,12 +126,12 @@ function MarketMerchantDialogBody({
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const healthMeta = HEALTH_META[merchant.health]
-  const tokenListings = sortedListings.filter((listing) => !listing.image_prices_micros)
+  const tokenListings = sortedListings.filter((listing) => !listing.is_image)
   const selectedListing = sortedListings.find((l) => l.base_model_id === selectedModelId)
   const slug = merchant.slug ?? ""
   const prefixedTarget = slug ? `${slug}/${selectedModelId}` : selectedModelId
 
-  const snippet = selectedListing?.image_prices_micros
+  const snippet = selectedListing?.is_image
     ? imageSnippet(prefixedTarget, selectedListing.protocol === "gemini", snippetMode)
     : snippetMode === "curl"
       ? `curl ${GATEWAY_BASE_URL}/chat/completions \\
@@ -213,7 +213,7 @@ resp = client.chat.completions.create(
         <section className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-foreground">
-              {t("该商户在售模型与实时倍率（{{count}} 个）", { count: sortedListings.length })}
+              {t("该商户在售模型与实时价格（{{count}} 个）", { count: sortedListings.length })}
             </h3>
             {slug && (
               <span className="text-[12px] text-muted-foreground">
@@ -276,6 +276,14 @@ resp = client.chat.completions.create(
                       <Badge variant="secondary" className="font-mono text-[11px]">
                         {PROTOCOL_META[listing.protocol].label}
                       </Badge>
+                      {listing.image_price_change && (
+                        <ImagePriceChangeBadge
+                          model={listing.base_model_id}
+                          from={listing.image_prices_micros}
+                          to={listing.image_price_change.to_prices_micros}
+                          effectiveAtMs={listing.image_price_change.effective_at_ms}
+                        />
+                      )}
                       <TimePriceBadge listings={[listing]} />
                       <LongContextBadge listings={[listing]} />
                     </div>
@@ -302,20 +310,19 @@ resp = client.chat.completions.create(
                   <div className="flex flex-wrap items-center justify-between gap-3 lg:justify-end">
                     <div className="text-left lg:text-right">
                       <div className="flex items-center gap-2 lg:justify-end">
-                        <Badge variant="success" className="font-mono">
-                          {formatMultiplierFromBps(listing.multiplier_bps)}
-                        </Badge>
+                        {!listing.is_image && (
+                          <Badge variant="success" className="font-mono">
+                            {formatMultiplierFromBps(listing.multiplier_bps)}
+                          </Badge>
+                        )}
                         <span className="font-mono text-xs font-semibold text-foreground">
                           {listing.image_prices_micros
-                            ? imagePricesText(
-                                listing.image_prices_micros,
-                                (listing.multiplier_bps * listing.time_output_bps) / 10_000,
-                              )
+                            ? imagePricesText(listing.image_prices_micros)
                             : `${formatUnitPrice(effectiveIn)} / ${formatUnitPrice(effectiveOut)}`}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {listing.image_prices_micros ? t("实付（每张图片）") : t("实付输入 / 输出（每 1M Tokens）")}
+                        {listing.is_image ? t("实付（每张图片）") : t("实付输入 / 输出（每 1M Tokens）")}
                       </div>
                     </div>
 
@@ -370,7 +377,7 @@ resp = client.chat.completions.create(
                   {(
                     [
                       ["curl", "cURL"],
-                      ["python", selectedListing?.image_prices_micros ? "Python" : "OpenAI Python"],
+                      ["python", selectedListing?.is_image ? "Python" : "OpenAI Python"],
                     ] as const
                   ).map(([mode, label]) => (
                     <button

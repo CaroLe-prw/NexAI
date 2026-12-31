@@ -133,6 +133,15 @@ merchant_earning_micros = cost_micros - platform_fee_micros
 - 已有进行中的请求时，余额减去已占用金额必须够付本次预估费用，否则返回 402。API Key 月度限额同理。
 - 请求未指定最大输出时按 `GATEWAY_DEFAULT_OUTPUT_TOKENS` 估算；Redis 不可用时退回只检查余额大于 0。
 
+### 6.3 生图模型
+
+- `base_models.is_image` 标记生图模型，平台不配置基准价；每张用户价由商户填写，存 `listings.image_prices_micros`（1K / 2K / 4K / 8K，空表示不支持）。
+- 费用 = 张数 × 商户每张价格。平台抽成与 Token 模型相同，按 `merchants.fee_bps` 从用户实付中扣除；商户倍率、分时倍数、长上下文倍数都不参与，`usage_logs.multiplier_bps` 固定为 10000。
+- 按实际返回的尺寸计费，且不超过请求的尺寸；商户未定价的档位依次退回更小、更大的已定价档位。
+- 预扣取可选线路中可能计费的最高档位价格 × 张数，余额必须够付，否则返回 402。未指定尺寸时按商户最贵的一档预扣。
+- 降价立即生效；已有档位涨价写入 `pending_image_prices_micros`，10 分钟后生效。
+- API Key 的倍率范围对生图模型不生效，用 `api_key_routing.max_image_price_micros` 限制每张最高价。
+
 ## 7. 计算示例
 
 模型基准价：输入 3000000、输出 15000000、缓存读 300000、5 分钟缓存写 3750000、1 小时缓存写 6000000；长上下文阈值 200000，输入加价 20000（2x），输出加价 15000（1.5x）。

@@ -56,9 +56,9 @@ import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useToast } from "@/providers/toast-context"
 
-import { MultiplierChangeBadge } from "../multiplier-change-badge"
+import { ImagePriceChangeBadge, MultiplierChangeBadge } from "../multiplier-change-badge"
 import { ChannelFormDialog } from "./channel-form-dialog"
-import { ListingPrice } from "./listing-price"
+import { ImageListingPrice, ListingPrice } from "./listing-price"
 
 const CHANNEL_STATUS_META: Record<
   ChannelStatus,
@@ -105,7 +105,10 @@ export function MerchantChannelsPage() {
 
   const reloadChannels = useCallback(() => setReloadToken((t) => t + 1), [])
   useReloadAtChange(
-    channels.map((c) => c.multiplier_effective_at_ms ?? null),
+    channels.flatMap((c) => [
+      c.multiplier_effective_at_ms ?? null,
+      ...c.models.map((m) => m.image_prices_effective_at_ms ?? null),
+    ]),
     reloadChannels,
   )
 
@@ -312,8 +315,12 @@ export function MerchantChannelsPage() {
       isEdit ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved],
     )
     const pendingCount = saved.models.filter(isTestPending).length
-    const before = isEdit ? editingChannel?.models[0]?.multiplier_bps : undefined
-    const after = saved.models[0]?.multiplier_bps
+    const before = isEdit ? editingChannel?.models.find((m) => !m.is_image)?.multiplier_bps : undefined
+    const after = saved.models.find((m) => !m.is_image)?.multiplier_bps
+    const hadImageRaise = isEdit && editingChannel?.models.some((m) => m.pending_image_prices_micros)
+    if (!hadImageRaise && saved.models.some((m) => m.pending_image_prices_micros)) {
+      toast(t("图片涨价已在模型广场预告，约 10 分钟后生效"))
+    }
     if (saved.pending_multiplier_bps != null && !editingChannel?.pending_multiplier_bps) {
       toast(
         t("涨价到 {{multiplier}} 已在模型广场预告，约 10 分钟后生效", { multiplier: formatMultiplierFromBps(saved.pending_multiplier_bps) }),
@@ -685,7 +692,7 @@ export function MerchantChannelsPage() {
                       {channel.pending_multiplier_bps != null &&
                         channel.multiplier_effective_at_ms != null && (
                           <MultiplierChangeBadge
-                            fromBps={channel.models[0]?.multiplier_bps ?? 0}
+                            fromBps={channel.models.find((m) => !m.is_image)?.multiplier_bps ?? 0}
                             toBps={channel.pending_multiplier_bps}
                             effectiveAtMs={channel.multiplier_effective_at_ms}
                           />
@@ -862,23 +869,48 @@ export function MerchantChannelsPage() {
 
                               <td className="px-4 py-3">
                                 <div className="inline-flex items-center rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs font-semibold text-foreground">
-                                  {formatMultiplierFromBps(model.multiplier_bps)}
+                                  {model.is_image ? t("按张计价") : formatMultiplierFromBps(model.multiplier_bps)}
                                 </div>
-                                <div className="mt-1 font-mono text-[11px] text-success">
-                                  {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps)) })}
-                                </div>
+                                {!model.is_image && (
+                                  <div className="mt-1 font-mono text-[11px] text-success">
+                                    {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(model.multiplier_bps, platformFeeBps)) })}
+                                  </div>
+                                )}
+                                {model.pending_image_prices_micros &&
+                                  model.image_prices_effective_at_ms != null && (
+                                    <div className="mt-1">
+                                      <ImagePriceChangeBadge
+                                        model={model.base_model_id}
+                                        from={model.image_prices_micros ?? null}
+                                        to={model.pending_image_prices_micros}
+                                        effectiveAtMs={model.image_prices_effective_at_ms}
+                                      />
+                                    </div>
+                                  )}
                               </td>
 
                               <td className="px-4 py-3 font-mono text-[12px]">
-                                <ListingPrice
-                                  inputPriceMicros={model.input_price_micros}
-                                  outputPriceMicros={model.output_price_micros}
-                                  multiplierBps={model.multiplier_bps}
-                                  platformFeeBps={platformFeeBps}
-                                  baseModel={baseModels.find((m) => m.id === model.base_model_id)}
-                                  timePriceMode={channel.time_price_mode ?? "platform"}
-                                  imagePrices={model.image_prices_micros}
-                                />
+                                {model.is_image ? (
+                                  model.image_prices_micros ? (
+                                    <ImageListingPrice
+                                      prices={model.image_prices_micros}
+                                      platformFeeBps={platformFeeBps}
+                                    />
+                                  ) : (
+                                    <span className="font-sans text-destructive">
+                                      {t("未填写每张价格，请编辑渠道")}
+                                    </span>
+                                  )
+                                ) : (
+                                  <ListingPrice
+                                    inputPriceMicros={model.input_price_micros}
+                                    outputPriceMicros={model.output_price_micros}
+                                    multiplierBps={model.multiplier_bps}
+                                    platformFeeBps={platformFeeBps}
+                                    baseModel={baseModels.find((m) => m.id === model.base_model_id)}
+                                    timePriceMode={channel.time_price_mode ?? "platform"}
+                                  />
+                                )}
                               </td>
 
                               <td className="px-4 py-3 font-mono text-[12px]">

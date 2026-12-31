@@ -1,4 +1,4 @@
-import { areAmountsHidden, HIDDEN_AMOUNT } from "./format"
+import { areAmountsHidden, formatMultiplierFromBps, HIDDEN_AMOUNT } from "./format"
 import { normalizePage, request, withQuery, type Page } from "./api"
 import { t } from "./i18n"
 
@@ -46,6 +46,12 @@ export type UsageLog = {
   latency_ms: number | null
   client_ip: string | null
   created_at_ms: number
+}
+
+export function logPriceText(log: Pick<UsageLog, "image_count" | "multiplier_bps">): string {
+  return log.image_count && log.multiplier_bps === 10_000
+    ? t("按张计价")
+    : formatMultiplierFromBps(log.multiplier_bps)
 }
 
 export type UsageSummary = {

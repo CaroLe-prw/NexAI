@@ -29,6 +29,7 @@ type FormState = {
   description: string
   sortOrder: string
   isActive: boolean
+  isImage: boolean
 }
 
 const EMPTY_FORM: FormState = {
@@ -37,6 +38,7 @@ const EMPTY_FORM: FormState = {
   description: "",
   sortOrder: "0",
   isActive: true,
+  isImage: false,
 }
 
 function sortTiers(list: ChannelTier[]): ChannelTier[] {
@@ -102,6 +104,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
       description: tier.description ?? "",
       sortOrder: String(tier.sort_order),
       isActive: tier.is_active,
+      isImage: tier.is_image ?? false,
     })
     setFormOpen(true)
   }
@@ -135,6 +138,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
       description: description || null,
       sort_order: sortOrder,
       is_active: form.isActive,
+      is_image: form.isImage,
     }
     setSaving(true)
     try {
@@ -253,7 +257,10 @@ export function ChannelTiersPanel({ search }: { search: string }) {
                     </div>
                   </td>
                   <td className="px-4 py-3.5">
-                    <div className="font-semibold text-foreground">{tier.name}</div>
+                    <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                      {tier.name}
+                      {tier.is_image && <Badge>{t("Image 分组")}</Badge>}
+                    </div>
                     <div className="font-mono text-[12px] text-muted-foreground">{tier.id}</div>
                   </td>
                   <td className="max-w-72 px-4 py-3.5 text-muted-foreground">
@@ -371,6 +378,20 @@ export function ChannelTiersPanel({ search }: { search: string }) {
                 {t("启用（商户可选择）")}
               </label>
             </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border bg-muted/30 px-3 py-2.5 text-xs">
+              <Switch
+                checked={form.isImage}
+                onCheckedChange={(checked) => setForm({ ...form, isImage: checked })}
+                aria-label={t("Image 分组")}
+              />
+              <span className="space-y-0.5">
+                <span className="block font-medium text-foreground">{t("Image 分组")}</span>
+                <span className="block text-[12px] text-muted-foreground">
+                  {t("只能上架生图模型，由商户直接填写每张价格；在模型广场单独成组，不计入所属厂商。")}
+                </span>
+              </span>
+            </label>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>

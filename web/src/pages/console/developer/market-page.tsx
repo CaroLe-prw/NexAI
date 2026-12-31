@@ -31,8 +31,9 @@ import { imagePricesText } from "@/lib/image-prices"
 import { localizeReason } from "@/lib/quality-reasons"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
-import { formatDurationMs, formatMultiplierFromBps } from "@/lib/format"
+import { formatDurationMs, formatMultiplierFromBps, formatUnitPrice } from "@/lib/format"
 import {
+  lowestImagePriceMicros,
   merchantCode,
   merchantSortPrice,
   merchantsOfVendor,
@@ -59,7 +60,7 @@ import { useReloadAtChange } from "@/lib/use-multiplier-change"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
-import { MultiplierChangeBadge } from "../multiplier-change-badge"
+import { ImagePriceChangeBadge, MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { useMarketGuest } from "./market-guest"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
@@ -259,10 +260,7 @@ function ImagePriceRows({ listings }: { listings: MarketListing[] }) {
         <div className="break-all text-muted-foreground">{listing.base_model_id}</div>
         <div className="font-mono font-semibold text-foreground">
           {t("{{prices}}（每张）", {
-            prices: imagePricesText(
-              listing.image_prices_micros,
-              (listing.multiplier_bps * listing.time_output_bps) / 10_000,
-            ),
+            prices: imagePricesText(listing.image_prices_micros),
           })}
         </div>
       </div>
@@ -304,6 +302,30 @@ function pricedListings(merchant: MarketMerchant, modelFilter: string) {
   return modelFilter === "all"
     ? merchant.listings
     : merchant.listings.filter((l) => l.base_model_id === modelFilter)
+}
+
+function priceHeadline(merchant: MarketMerchant, modelFilter: string): string {
+  const listings = pricedListings(merchant, modelFilter)
+  if (listings.some((l) => !l.is_image)) {
+    return formatMultiplierFromBps(getDisplayMultiplierBps(merchant, modelFilter))
+  }
+  const lowest = lowestImagePriceMicros(listings)
+  return lowest === null ? "—" : t("{{price}}/张起", { price: formatUnitPrice(lowest) })
+}
+
+function ImagePriceChanges({ listings }: { listings: MarketListing[] }) {
+  return listings.map(
+    (listing) =>
+      listing.image_price_change && (
+        <ImagePriceChangeBadge
+          key={listing.id}
+          model={listing.base_model_id}
+          from={listing.image_prices_micros}
+          to={listing.image_price_change.to_prices_micros}
+          effectiveAtMs={listing.image_price_change.effective_at_ms}
+        />
+      ),
+  )
 }
 
 function formatClockTime(ms: number): string {
@@ -463,7 +485,10 @@ export function MarketPage() {
 
   const reloadMarket = useCallback(() => setReloadToken((t) => t + 1), [])
   useReloadAtChange(
-    allMerchants.map((m) => m.multiplier_change?.effective_at_ms ?? null),
+    allMerchants.flatMap((m) => [
+      m.multiplier_change?.effective_at_ms ?? null,
+      ...m.listings.map((l) => l.image_price_change?.effective_at_ms ?? null),
+    ]),
     reloadMarket,
   )
 
@@ -912,7 +937,7 @@ function MerchantGridCard({
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const hasDrawings = merchant.quality_kinds.includes("pelican")
-  const tokenListings = pricedListings(merchant, modelFilter).filter((l) => !l.image_prices_micros)
+  const tokenListings = pricedListings(merchant, modelFilter).filter((l) => !l.is_image)
   const requireLogin = useMarketGuest()
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
@@ -927,7 +952,7 @@ function MerchantGridCard({
       <div className="space-y-3">
         {/* 头部：商户编号 + 倍率 */}
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-1.5">
               <span className="truncate font-mono text-sm font-bold text-foreground">{merchantCode(merchant)}</span>
               <Badge variant="default" className="shrink-0 text-[11px]">
@@ -939,9 +964,9 @@ function MerchantGridCard({
             </p>
           </div>
 
-          <div className="shrink-0 text-right">
+          <div className="max-w-[60%] shrink-0 text-right">
             <div className="font-mono text-lg leading-none font-bold text-foreground">
-              {formatMultiplierFromBps(displayBps)}
+              {priceHeadline(merchant, modelFilter)}
             </div>
             {(modelFilter !== "all" || avgBps !== displayBps) && (
               <div className="mt-1 font-mono text-[11px] text-muted-foreground">
@@ -950,18 +975,19 @@ function MerchantGridCard({
                   : t("均价 {{multiplier}}", { multiplier: formatMultiplierFromBps(avgBps) })}
               </div>
             )}
+            <div className="mt-1.5 flex flex-wrap justify-end gap-1 empty:hidden">
+              {merchant.multiplier_change && (
+                <MultiplierChangeBadge
+                  fromBps={displayBps}
+                  toBps={merchant.multiplier_change.to_bps}
+                  effectiveAtMs={merchant.multiplier_change.effective_at_ms}
+                />
+              )}
+              <ImagePriceChanges listings={pricedListings(merchant, modelFilter)} />
+              <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
+              <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap gap-1.5 empty:hidden">
-          {merchant.multiplier_change && (
-            <MultiplierChangeBadge
-              fromBps={displayBps}
-              toBps={merchant.multiplier_change.to_bps}
-              effectiveAtMs={merchant.multiplier_change.effective_at_ms}
-            />
-          )}
-          <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
-          <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
         </div>
 
         {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
@@ -1199,7 +1225,7 @@ function MerchantTableView({
           <thead>
             <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
               <th className="px-3 py-3">{t("商户与渠道类型")}</th>
-              <th className="px-3 py-3">{t("倍率")}</th>
+              <th className="px-3 py-3">{merchants.every((m) => m.listings.every((l) => l.is_image)) ? t("价格") : t("倍率")}</th>
               <th className="px-3 py-3">{t("状态与探测")}</th>
               <th className="px-3 py-3 text-right">{t("探测成功率")}</th>
               <th className="px-3 py-3 text-right">{t("缓存命中")}</th>
@@ -1241,7 +1267,7 @@ function MerchantTableView({
 
                   <td className="px-3 py-3.5 font-mono">
                     <div className="font-bold text-foreground">
-                      {formatMultiplierFromBps(displayBps)}
+                      {priceHeadline(merchant, modelFilter)}
                     </div>
                     {(modelFilter !== "all" || avgBps !== displayBps) && (
                       <div className="text-[12px] text-muted-foreground">
@@ -1258,6 +1284,7 @@ function MerchantTableView({
                           effectiveAtMs={merchant.multiplier_change.effective_at_ms}
                         />
                       )}
+                      <ImagePriceChanges listings={pricedListings(merchant, modelFilter)} />
                       <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
                       <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
                     </div>
@@ -1327,7 +1354,7 @@ function MerchantTableView({
                     ) : (
                       <InjectionValue
                         listings={pricedListings(merchant, modelFilter).filter(
-                          (l) => !l.image_prices_micros,
+                          (l) => !l.is_image,
                         )}
                       />
                     )}

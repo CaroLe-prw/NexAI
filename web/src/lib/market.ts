@@ -75,6 +75,11 @@ export type MarketFingerprint = {
   checked_at_ms: number
 }
 
+export type MarketImagePriceChange = {
+  to_prices_micros: ImagePrices
+  effective_at_ms: number
+}
+
 export type MarketListing = {
   id: string
   base_model_id: string
@@ -84,7 +89,9 @@ export type MarketListing = {
   input_price_micros: number
   output_price_micros: number
   cache_read_price_micros: number | null
+  is_image: boolean
   image_prices_micros: ImagePrices | null
+  image_price_change: MarketImagePriceChange | null
   tag_ids: string[]
   tier_vendor: string | null
   tier_name: string | null
@@ -326,7 +333,9 @@ async function fetchMarket(
       listings: (merchant.listings ?? []).map((l) => ({
         ...l,
         available: l.available ?? null,
+        is_image: l.is_image ?? false,
         image_prices_micros: l.image_prices_micros ?? null,
+        image_price_change: l.image_price_change ?? null,
         time_price_mode: l.time_price_mode ?? "platform",
         time_input_bps: l.time_input_bps ?? 10_000,
         time_output_bps: l.time_output_bps ?? 10_000,
@@ -390,13 +399,24 @@ export function listingInjection(listing: MarketListing): number | null {
   return user === null ? probe : Math.max(probe, user)
 }
 
+export function lowestImagePriceMicros(listings: MarketListing[]): number | null {
+  const prices = listings
+    .flatMap((l) => l.image_prices_micros ?? [])
+    .filter((price) => price !== null)
+  return prices.length > 0 ? Math.min(...prices) : null
+}
+
 export function merchantSortPrice(merchant: MarketMerchant, modelFilter = "all"): number {
   const listings = merchant.listings.filter(
     (l) => modelFilter === "all" || l.base_model_id === modelFilter,
   )
   if (listings.length === 0) return 0
+  const tokenListings = listings.filter((l) => !l.is_image)
+  if (tokenListings.length === 0) {
+    return lowestImagePriceMicros(listings) ?? Number.MAX_SAFE_INTEGER
+  }
   return Math.min(
-    ...listings.map((l) => (l.multiplier_bps * (l.time_input_bps + l.time_output_bps)) / 20_000),
+    ...tokenListings.map((l) => (l.multiplier_bps * (l.time_input_bps + l.time_output_bps)) / 20_000),
   )
 }
 
@@ -411,6 +431,14 @@ function vendorKey(vendor: string): string {
   return `vendor:${vendor.trim().toLowerCase()}`
 }
 
+const IMAGE_GROUP = "Image"
+
+export const IMAGE_CATEGORY_KEY = vendorKey(IMAGE_GROUP)
+
+function listingGroup(listing: MarketListing): string {
+  return listing.is_image ? IMAGE_GROUP : listing.vendor.trim()
+}
+
 export function vendorCategories(
   merchants: MarketMerchant[],
   orders: MarketVendorOrder[],
@@ -421,11 +449,11 @@ export function vendorCategories(
   for (const merchant of merchants) {
     const groups = new Map<string, MarketListing[]>()
     for (const listing of merchant.listings) {
-      const key = vendorKey(listing.vendor)
+      const key = vendorKey(listingGroup(listing))
       groups.set(key, [...(groups.get(key) ?? []), listing])
     }
     for (const [key, listings] of groups) {
-      const vendor = listings[0].vendor.trim()
+      const vendor = listingGroup(listings[0])
       const category = categories.get(key) ?? { key, vendor, available: 0, total: 0 }
       category.total += 1
       if (listings.some((l) => l.available === true)) category.available += 1
@@ -440,10 +468,28 @@ export function vendorCategories(
 
 export function merchantsOfVendor(merchants: MarketMerchant[], key: string): MarketMerchant[] {
   return merchants.flatMap((merchant) => {
-    const listings = merchant.listings.filter((l) => vendorKey(l.vendor) === key)
+    const listings = merchant.listings.filter((l) => vendorKey(listingGroup(l)) === key)
     return listings.length > 0
       ? [{ ...merchant, listings, primary_vendor: listings[0].vendor }]
       : []
+  })
+}
+
+export type MerchantSection = VendorCategory & { merchants: MarketMerchant[] }
+
+export function merchantSections(
+  merchants: MarketMerchant[],
+  categories: VendorCategory[],
+): MerchantSection[] {
+  const placed = new Set<string>()
+  return categories.flatMap((category) => {
+    const members = merchants.filter(
+      (merchant) =>
+        !placed.has(merchant.id) &&
+        merchant.listings.some((l) => vendorKey(listingGroup(l)) === category.key),
+    )
+    for (const member of members) placed.add(member.id)
+    return members.length > 0 ? [{ ...category, merchants: members }] : []
   })
 }
 
@@ -452,7 +498,7 @@ export function merchantMultiplierRange(merchant: MarketMerchant): {
   maxBps: number
   avgBps: number
 } {
-  const values = merchant.listings.map((l) => l.multiplier_bps)
+  const values = merchant.listings.filter((l) => !l.is_image).map((l) => l.multiplier_bps)
   if (values.length === 0) return { minBps: 0, maxBps: 0, avgBps: 0 }
   const sum = values.reduce((s, v) => s + v, 0)
   return {

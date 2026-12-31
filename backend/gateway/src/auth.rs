@@ -91,7 +91,7 @@ pub async fn authenticate(
             r.smart_session_success_margin_bps,
             COALESCE(r.dispatch_strategy, 'session_first') AS dispatch_strategy,
             r.max_acceptable_multiplier_bps, COALESCE(r.auto_fallback, false) AS auto_fallback,
-            r.fallback_min_multiplier_bps
+            r.fallback_min_multiplier_bps, r.max_image_price_micros
          FROM api_keys k
          JOIN users u ON u.id = k.user_id
          LEFT JOIN wallets w ON w.user_id = k.user_id AND w.kind = 'consumer'

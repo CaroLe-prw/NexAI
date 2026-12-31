@@ -7,6 +7,7 @@ export type ChannelTier = {
   description: string | null
   sort_order: number
   is_active: boolean
+  is_image?: boolean
   channel_count: number
   updated_at_ms: number
 }
@@ -16,6 +17,7 @@ export type ChannelTierOption = {
   vendor: string
   name: string
   description: string | null
+  is_image?: boolean
 }
 
 export type ChannelTierInput = {
@@ -24,6 +26,7 @@ export type ChannelTierInput = {
   description: string | null
   sort_order: number
   is_active: boolean
+  is_image?: boolean
 }
 
 function tierPath(id: string) {

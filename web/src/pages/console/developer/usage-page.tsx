@@ -45,6 +45,7 @@ import {
   getUsageSummary,
   listUsageLogs,
   listUsageProtocols,
+  logPriceText,
   protocolLabel,
   statusBadgeVariant,
   totalInputTokens,
@@ -711,7 +712,7 @@ export function UsagePage() {
                             {log.merchant_slug || "—"}
                           </span>
                           <span className="rounded border bg-background px-1 py-0.2 font-mono text-foreground">
-                            {formatMultiplierFromBps(log.multiplier_bps)}
+                            {logPriceText(log)}
                           </span>
                           {log.long_context && (
                             <span className="rounded bg-warning/15 px-1 py-0.2 font-medium text-warning">

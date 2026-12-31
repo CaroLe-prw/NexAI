@@ -48,12 +48,20 @@ import {
   type TimePriceMode,
 } from "@/lib/channels"
 import { formatMultiplierFromBps, formatPercentFromBps } from "@/lib/format"
+import {
+  IMAGE_SIZES,
+  imagePriceInputs,
+  parseImagePrice,
+  parseImagePrices,
+  type ImagePrices,
+} from "@/lib/image-prices"
 import { LIST_SEPARATOR, t } from "@/lib/i18n"
 import { useMinutesUntil } from "@/lib/use-multiplier-change"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
-import { ListingPrice } from "./listing-price"
+import { ImagePriceChangeBadge } from "../multiplier-change-badge"
+import { ImageListingPrice, ListingPrice } from "./listing-price"
 
 type DraftModelRow = {
   id: string
@@ -61,6 +69,7 @@ type DraftModelRow = {
   base_model_id: string
   upstream_model: string
   multiplier_input: string
+  image_inputs: string[]
   rpm_input: string
   status: "active" | "paused"
   source: "listing" | "upstream" | "manual"
@@ -90,10 +99,48 @@ function buildDraftRowsFromChannel(channel: MerchantChannel): DraftModelRow[] {
     base_model_id: m.base_model_id,
     upstream_model: m.upstream_model,
     multiplier_input: bpsToMultiplierInput(m.multiplier_bps),
+    image_inputs: imagePriceInputs(m.image_prices_micros),
     rpm_input: m.rpm_limit !== null ? String(m.rpm_limit) : "",
     status: m.status === "paused" && m.test_status !== "pending" ? "paused" : "active",
     source: "listing",
   }))
+}
+
+function ImagePriceInputs({
+  model,
+  inputs,
+  required,
+  onChange,
+}: {
+  model: string
+  inputs: string[]
+  required: boolean
+  onChange: (inputs: string[]) => void
+}) {
+  const empty = inputs.every((input) => !input.trim())
+  return (
+    <div className="grid w-52 grid-cols-2 gap-1.5">
+      {IMAGE_SIZES.map((size, index) => (
+        <label key={size} className="flex items-center gap-1.5">
+          <span className="w-5 shrink-0 font-mono text-[11px] text-muted-foreground">{size}</span>
+          <Input
+            inputMode="decimal"
+            value={inputs[index]}
+            onChange={(e) =>
+              onChange(inputs.map((input, at) => (at === index ? e.target.value : input)))
+            }
+            placeholder={t("不支持")}
+            aria-label={t("{{model}} 的 {{size}} 每张价格", { model, size })}
+            aria-invalid={
+              (required && empty) ||
+              (inputs[index].trim() !== "" && parseImagePrice(inputs[index]) === null)
+            }
+            className="h-7 rounded-lg px-2 font-mono text-xs"
+          />
+        </label>
+      ))}
+    </div>
+  )
 }
 
 export function ChannelFormDialog({
@@ -240,6 +287,19 @@ function ChannelFormBody({
   const [rows, setRows] = useState<DraftModelRow[]>(() =>
     editingChannel ? buildDraftRowsFromChannel(editingChannel) : [],
   )
+  const isImageModel = (id: string) =>
+    (baseModelMap.get(id) ?? listingMap.get(id))?.is_image ?? false
+  const isImageTier = selectedTier
+    ? (selectedTier.is_image ?? false)
+    : (editingChannel?.models.some((m) => m.is_image) ?? false)
+  const selectableModels = tierId
+    ? baseModelList.filter((m) => (m.is_image ?? false) === isImageTier)
+    : baseModelList
+  const showMultiplier =
+    !isImageTier || rows.some((r) => r.selected && r.base_model_id && !isImageModel(r.base_model_id))
+  const tokenListings = editingChannel?.models.filter((m) => !m.is_image) ?? []
+  const hasPendingImagePrices =
+    editingChannel?.models.some((m) => m.pending_image_prices_micros) ?? false
   const timePricedModels = baseModelList
     .filter((m) => m.has_time_price && rows.some((r) => r.selected && r.base_model_id === m.id))
     .map((m) => m.id)
@@ -249,20 +309,18 @@ function ChannelFormBody({
     selectedTier?.vendor ??
     (tierId === editingChannel?.tier_id ? editingChannel?.tier_vendor : undefined)
   const showLongContextSurcharge =
+    showMultiplier &&
     effectiveProtocol === "openai" &&
     (isOpenAIVendor(tierVendor) ||
       rows.some((r) => r.selected && isOpenAIVendor(baseModelMap.get(r.base_model_id)?.vendor)))
   const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
-    const first =
-      editingChannel?.models.find((m) => m.status !== "banned") ?? editingChannel?.models[0]
+    const first = tokenListings.find((m) => m.status !== "banned") ?? tokenListings[0]
     return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
   })
   const [multiplierTouched, setMultiplierTouched] = useState(false)
   const pendingBps = editingChannel?.pending_multiplier_bps ?? null
   const currentBps =
-    editingChannel && editingChannel.models.length > 0
-      ? Math.min(...editingChannel.models.map((m) => m.multiplier_bps))
-      : null
+    tokenListings.length > 0 ? Math.min(...tokenListings.map((m) => m.multiplier_bps)) : null
   const [cancelling, setCancelling] = useState(false)
   const pendingMinutes = useMinutesUntil(editingChannel?.multiplier_effective_at_ms ?? 0)
   const [fetchingModels, setFetchingModels] = useState(false)
@@ -285,7 +343,7 @@ function ChannelFormBody({
   const lowers =
     multiplierTouched &&
     batchPreviewBps !== null &&
-    (editingChannel?.models.some((m) => batchPreviewBps < m.multiplier_bps) ?? false) &&
+    tokenListings.some((m) => batchPreviewBps < m.multiplier_bps) &&
     !raises
   const multiplierHint = describeMultiplier()
   const unifiedMultiplierInput = bpsToMultiplierInput(batchPreviewBps ?? DEFAULT_MULTIPLIER_BPS)
@@ -347,7 +405,11 @@ function ChannelFormBody({
         listMerchantBaseModels(),
       ])
       setBaseModelList(freshBaseModels)
-      const freshIds = new Set(freshBaseModels.map((m) => m.id))
+      const freshIds = new Set(
+        freshBaseModels
+          .filter((m) => !tierId || (m.is_image ?? false) === isImageTier)
+          .map((m) => m.id),
+      )
       const suggested = pickSuggestedUpstreams(result.models)
       const suggestionByUpstream = new Map(
         result.models.map((m) => [m.upstream_model.toLowerCase(), m.suggested_base_model_id]),
@@ -385,6 +447,7 @@ function ChannelFormBody({
           base_model_id: autoMap ? suggestion : "",
           upstream_model: model.upstream_model,
           multiplier_input: unifiedMultiplierInput,
+          image_inputs: imagePriceInputs(null),
           rpm_input: "",
           status: "active",
           source: "upstream",
@@ -457,7 +520,7 @@ function ChannelFormBody({
     setCancelling(true)
     try {
       onChannelChange(await cancelMultiplierChange(editingChannel.id))
-      toast.success(t("已取消，继续按当前倍率计费"), t("调价已取消"))
+      toast.success(t("已取消，继续按当前价格计费"), t("调价已取消"))
     } catch (error) {
       toast.error(errorMessage(error, t("取消失败，请稍后重试")), t("取消失败"))
     } finally {
@@ -476,9 +539,9 @@ function ChannelFormBody({
 
   function handleAddManualRow() {
     const usedIds = new Set(rows.map((r) => r.base_model_id))
-    const fallback = baseModelList.find((m) => !usedIds.has(m.id)) ?? baseModelList[0]
+    const fallback = selectableModels.find((m) => !usedIds.has(m.id)) ?? selectableModels[0]
     if (!fallback) {
-      toast.error(t("平台暂无可上架的标准模型，请联系管理员"), t("无法添加"))
+      toast.error(isImageTier ? t("平台暂无可上架的生图模型，请联系管理员") : t("平台暂无可上架的标准模型，请联系管理员"), t("无法添加"))
       return
     }
 
@@ -490,6 +553,7 @@ function ChannelFormBody({
         base_model_id: fallback.id,
         upstream_model: fallback.id,
         multiplier_input: unifiedMultiplierInput,
+        image_inputs: imagePriceInputs(null),
         rpm_input: "",
         status: "active",
         source: "manual",
@@ -548,7 +612,7 @@ function ChannelFormBody({
 
     const selectedRows = rows.filter((r) => r.selected)
     if (!editingChannel && selectedRows.length === 0) {
-      toast.error(t("请至少勾选 1 个模型并设置倍率后再保存"), t("未选择模型"))
+      toast.error(t("请至少勾选 1 个模型并设置价格后再保存"), t("未选择模型"))
       return
     }
 
@@ -583,7 +647,29 @@ function ChannelFormBody({
       }
       seenBaseModels.add(baseId)
 
-      const multiplierBps = parseValidMultiplierBps(row.multiplier_input)
+      const isImage = isImageModel(baseId)
+      if (isImage !== isImageTier && !listingMap.has(baseId)) {
+        toast.error(
+          isImageTier
+            ? t("所选渠道类型属于 Image 分组，不能上架非生图模型 {{baseId}}", { baseId })
+            : t("生图模型 {{baseId}} 只能上架到 Image 分组的渠道类型", { baseId }),
+          t("模型与渠道类型不匹配"),
+        )
+        return
+      }
+
+      let imagePrices: ImagePrices | null = null
+      if (isImage) {
+        imagePrices = parseImagePrices(row.image_inputs)
+        if (!imagePrices) {
+          toast.error(t("请为 {{baseId}} 至少填写一档每张价格，价格须大于 0 且不超过 $1000", { baseId }), t("价格无效"))
+          return
+        }
+      }
+
+      const multiplierBps = isImage
+        ? DEFAULT_MULTIPLIER_BPS
+        : parseValidMultiplierBps(row.multiplier_input)
       if (multiplierBps === null) {
         toast.error(t("模型 {{baseId}} 的倍率必须在 0.001x ~ 5.00x 之间", { baseId }), t("倍率无效"))
         return
@@ -603,6 +689,7 @@ function ChannelFormBody({
         base_model_id: baseId,
         upstream_model: upstream,
         multiplier_bps: multiplierBps,
+        image_prices_micros: imagePrices,
         rpm_limit: modelRpm,
         status: row.status,
       })
@@ -650,9 +737,11 @@ function ChannelFormBody({
   return (
     <>
       <div className="shrink-0 border-b px-6 py-4 pr-12">
-        <DialogTitle>{editingChannel ? t("编辑渠道与模型倍率") : t("接入上游渠道并设置倍率")}</DialogTitle>
+        <DialogTitle>{editingChannel ? t("编辑渠道与模型价格") : t("接入上游渠道并设置价格")}</DialogTitle>
         <DialogDescription className="mt-1">
-          {t("配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并设置 0.001x ~ 5.00x 倍率即可上架。")}
+          {isImageTier
+            ? t("配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并填写每张图片的价格即可上架。")
+            : t("配置上游接口与密钥后点击「读取可用模型」，直接在下方勾选模型并设置 0.001x ~ 5.00x 倍率即可上架。")}
         </DialogDescription>
       </div>
 
@@ -837,7 +926,7 @@ function ChannelFormBody({
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-foreground">{t("2. 选择模型并设置倍率")}</span>
+                  <span className="text-xs font-semibold text-foreground">{isImageTier ? t("2. 选择模型并填写每张价格") : t("2. 选择模型并设置倍率")}</span>
                   <Badge variant="outline" className="font-mono">
                     {t("已选 {{selectedCount}} / {{count}}", { selectedCount, count: rows.length })}
                   </Badge>
@@ -944,7 +1033,27 @@ function ChannelFormBody({
                 </div>
               )}
 
-              {rows.length > 0 && (
+              {rows.length > 0 && isImageTier && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/30 px-3 py-2">
+                  <p className="min-w-0 flex-1 text-[12px] text-muted-foreground">
+                    {t("填写用户支付的每张价格（美元），平台按 {{percent}} 抽成；某一档留空表示不支持该尺寸。降价立即生效，涨价会先在模型广场预告，10 分钟后才生效。", { percent: formatPercentFromBps(platformFeeBps) })}
+                  </p>
+                  {hasPendingImagePrices && !showMultiplier && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      disabled={cancelling || saving}
+                      onClick={() => void handleCancelMultiplierChange()}
+                    >
+                      {cancelling && <Loader2Icon className="animate-spin" />}
+                      {t("取消涨价")}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {rows.length > 0 && showMultiplier && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-muted/30 px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-[12px] font-medium text-muted-foreground">
@@ -1061,7 +1170,7 @@ function ChannelFormBody({
                       : t("填好上游地址与 API Key 后，点击「读取可用模型」")}
                   </p>
                   <p className="mt-1 text-[12px] text-muted-foreground">
-                    {t("系统会自动识别该渠道支持的标准模型，在下方直接设置倍率即可一键上架。")}
+                    {t("系统会自动识别该渠道支持的标准模型，在下方直接设置价格即可一键上架。")}
                   </p>
                 </div>
               ) : (
@@ -1072,8 +1181,10 @@ function ChannelFormBody({
                         <tr className="border-b bg-muted/40 text-muted-foreground">
                           <th className="w-12 px-3 py-2.5 text-center font-medium">{t("上架")}</th>
                           <th className="px-3 py-2.5 font-medium">{t("标准模型 / 上游模型名")}</th>
-                          <th className="w-32 px-3 py-2.5 font-medium">{t("用户倍率 / 商户实得")}</th>
-                          <th className="px-3 py-2.5 font-medium">{t("用户价 / 预计实得 (1M)")}</th>
+                          <th className={cn("px-3 py-2.5 font-medium", isImageTier ? "w-56" : "w-32")}>
+                            {isImageTier ? t("用户价（USD / 张）") : t("用户倍率 / 商户实得")}
+                          </th>
+                          <th className="px-3 py-2.5 font-medium">{isImageTier ? t("用户价 / 预计实得（每张）") : t("用户价 / 预计实得 (1M)")}</th>
                           <th className="w-12 px-2 py-2.5 text-right font-medium" />
                         </tr>
                       </thead>
@@ -1089,6 +1200,9 @@ function ChannelFormBody({
                           const refModel = baseModelMap.get(row.base_model_id) ?? listingMap.get(row.base_model_id)
                           const refVendor =
                             refModel && "vendor" in refModel ? refModel.vendor : refModel?.base_model_vendor
+                          const isImage = isImageModel(row.base_model_id)
+                          const listing = listingMap.get(row.base_model_id)
+                          const imagePrices = isImage ? parseImagePrices(row.image_inputs) : null
                           const parsedBps = parseValidMultiplierBps(row.multiplier_input)
                           const invalidMultiplier = row.selected && parsedBps === null
                           const missingBase = row.selected && !row.base_model_id
@@ -1144,7 +1258,7 @@ function ChannelFormBody({
                                           <span>{t("{{base_model_id}}（已停用）", { base_model_id: row.base_model_id })}</span>
                                         </SelectItem>
                                       )}
-                                      {baseModelList.map((m) => (
+                                      {selectableModels.map((m) => (
                                         <SelectItem key={m.id} value={m.id} className="font-mono">
                                           <ProviderIcon provider={m.vendor} className="size-3.5" />
                                           <span>{m.id}</span>
@@ -1167,29 +1281,60 @@ function ChannelFormBody({
                               </td>
 
                               <td className="px-3 py-2.5">
-                                <div
-                                  className={cn(
-                                    "inline-flex h-8 min-w-20 items-center rounded-lg border bg-muted/40 px-2.5 font-mono text-xs font-semibold",
-                                    invalidMultiplier && "border-destructive text-destructive",
+                                {isImage ? (
+                                  <ImagePriceInputs
+                                    model={row.base_model_id}
+                                    inputs={row.image_inputs}
+                                    required={row.selected && imagePrices === null}
+                                    onChange={(image_inputs) => updateRow(row.id, { image_inputs })}
+                                  />
+                                ) : (
+                                  <>
+                                    <div
+                                      className={cn(
+                                        "inline-flex h-8 min-w-20 items-center rounded-lg border bg-muted/40 px-2.5 font-mono text-xs font-semibold",
+                                        invalidMultiplier && "border-destructive text-destructive",
+                                      )}
+                                      title={t("用上方「统一用户倍率」修改")}
+                                    >
+                                      {parsedBps !== null ? formatMultiplierFromBps(parsedBps) : `${row.multiplier_input}x`}
+                                    </div>
+                                    {invalidMultiplier && (
+                                      <div className="mt-1 text-[11px] text-destructive">
+                                        {t("须在 0.001 ~ 5.00")}
+                                      </div>
+                                    )}
+                                    {parsedBps !== null && (
+                                      <div className="mt-1 font-mono text-[11px] text-success">
+                                        {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps)) })}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
+                                {listing?.pending_image_prices_micros &&
+                                  listing.image_prices_effective_at_ms != null && (
+                                    <div className="mt-1.5">
+                                      <ImagePriceChangeBadge
+                                        model={listing.base_model_id}
+                                        from={listing.image_prices_micros ?? null}
+                                        to={listing.pending_image_prices_micros}
+                                        effectiveAtMs={listing.image_prices_effective_at_ms}
+                                      />
+                                    </div>
                                   )}
-                                  title={t("用上方「统一用户倍率」修改")}
-                                >
-                                  {parsedBps !== null ? formatMultiplierFromBps(parsedBps) : `${row.multiplier_input}x`}
-                                </div>
-                                {invalidMultiplier && (
-                                  <div className="mt-1 text-[11px] text-destructive">
-                                    {t("须在 0.001 ~ 5.00")}
-                                  </div>
-                                )}
-                                {parsedBps !== null && (
-                                  <div className="mt-1 font-mono text-[11px] text-success">
-                                    {t("实得 {{multiplier}}", { multiplier: formatMultiplierFromBps(netMultiplierBps(parsedBps, platformFeeBps)) })}
-                                  </div>
-                                )}
                               </td>
 
                               <td className="px-3 py-2.5 font-mono text-[12px]">
-                                {refModel && parsedBps !== null ? (
+                                {isImage ? (
+                                  imagePrices ? (
+                                    <ImageListingPrice
+                                      prices={imagePrices}
+                                      platformFeeBps={platformFeeBps}
+                                    />
+                                  ) : (
+                                    <span className="text-muted-foreground">—</span>
+                                  )
+                                ) : refModel && parsedBps !== null ? (
                                   <ListingPrice
                                     inputPriceMicros={refModel.input_price_micros}
                                     outputPriceMicros={refModel.output_price_micros}
@@ -1197,7 +1342,6 @@ function ChannelFormBody({
                                     platformFeeBps={platformFeeBps}
                                     baseModel={baseModelMap.get(row.base_model_id)}
                                     timePriceMode={timePriceMode}
-                                    imagePrices={refModel.image_prices_micros}
                                   />
                                 ) : (
                                   <span className="text-muted-foreground">—</span>
@@ -1234,7 +1378,7 @@ function ChannelFormBody({
                 ? t("将保存 {{count}} 个模型报价，未勾选的已有报价会被移除", { count: selectedCount })
                 : selectedCount > 0
                   ? t("将随渠道保存 {{count}} 个模型报价", { count: selectedCount })
-                  : t("请至少勾选 1 个模型并设置倍率")}
+                  : t("请至少勾选 1 个模型并设置价格")}
             </span>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" onClick={onClose} disabled={saving}>

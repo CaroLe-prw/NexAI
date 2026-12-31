@@ -439,7 +439,6 @@ export const en = {
   "缓存命中率": "Cache hit rate",
   "平均首字 (TTFT)": "First token (TTFT)",
   "输出速度 (TPS)": "Output speed (TPS)",
-  "该商户在售模型与实时倍率（{{count}} 个）": "Models and live multipliers ({{count}})",
   "使用": "Use",
   "{{slug}}/模型ID": "{{slug}}/model-id",
   "即可锁定路由到此商户": "to always use this provider",

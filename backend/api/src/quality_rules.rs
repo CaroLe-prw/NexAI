@@ -198,13 +198,12 @@ async fn ensure_references(state: &AppState, fields: &RuleFields) -> Result<(), 
             return Err(ApiError::ChannelTierUnavailable);
         }
     }
-    let found: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM base_models WHERE id = ANY($1) AND image_prices_micros IS NULL",
-    )
-    .bind(&fields.model_ids)
-    .fetch_one(&state.db)
-    .await
-    .map_err(internal("check quality rule models"))?;
+    let found: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM base_models WHERE id = ANY($1) AND NOT is_image")
+            .bind(&fields.model_ids)
+            .fetch_one(&state.db)
+            .await
+            .map_err(internal("check quality rule models"))?;
     if found != fields.model_ids.len() as i64 {
         return Err(ApiError::QualityRuleInvalid);
     }

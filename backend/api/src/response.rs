@@ -132,6 +132,9 @@ pub enum ApiError {
     ListingModelTaken,
     ListingBanned,
     ListingNotBanned,
+    ListingImagePriceInvalid,
+    ListingImagePricePending,
+    ListingTierMismatch,
     QualityRuleNotFound,
     QualityRuleInvalid,
     QualityRuleExists,
@@ -275,6 +278,9 @@ impl ApiError {
             Self::ListingModelTaken => 36004,
             Self::ListingBanned => 36005,
             Self::ListingNotBanned => 36006,
+            Self::ListingImagePriceInvalid => 36007,
+            Self::ListingImagePricePending => 36008,
+            Self::ListingTierMismatch => 36009,
             Self::QualityRuleNotFound => 38001,
             Self::QualityRuleInvalid => 38002,
             Self::QualityRuleExists => 38003,
@@ -371,6 +377,8 @@ impl ApiError {
             | Self::ChannelKeyRequired
             | Self::ListingInvalid
             | Self::ListingModelUnavailable
+            | Self::ListingImagePriceInvalid
+            | Self::ListingTierMismatch
             | Self::QualityRuleInvalid
             | Self::ApiKeyInvalid
             | Self::ApiKeyChannelUnavailable
@@ -416,6 +424,7 @@ impl ApiError {
             | Self::ChannelMultiplierNotPending
             | Self::ListingBanned
             | Self::ListingNotBanned
+            | Self::ListingImagePricePending
             | Self::QualityRuleExists
             | Self::ApiKeyRevoked
             | Self::ApiKeyNotRevoked
@@ -665,6 +674,13 @@ impl ApiError {
             Self::ListingModelTaken => "该渠道已上架此模型",
             Self::ListingBanned => "该报价已被平台下架，无法修改",
             Self::ListingNotBanned => "该报价未被平台下架，无需解除",
+            Self::ListingImagePriceInvalid => {
+                "请为生图模型至少填写一档每张价格，价格须大于 0 且不超过 1000 美元"
+            }
+            Self::ListingImagePricePending => "上一次图片涨价还未生效，生效前只能降低价格",
+            Self::ListingTierMismatch => {
+                "Image 分组的渠道类型只能上架生图模型，其他渠道类型只能上架非生图模型"
+            }
             Self::NotFound => "接口不存在",
             Self::TooManyRequests => "请求较多，请稍后重试",
             Self::Internal => "服务器繁忙，请稍后重试",

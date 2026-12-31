@@ -28,6 +28,7 @@ type ApiRouting = {
     fallback_min_multiplier_bps: number | null
     bindings: { channel_id: string; weight: number }[]
   }
+  max_image_price_micros?: number | null
 }
 
 type ApiKeyView = {
@@ -94,6 +95,7 @@ function toRouting(api: ApiRouting | undefined): ApiKeyRouting {
       auto_fallback: channels?.auto_fallback ?? false,
       fallback_min_multiplier: fromBps(channels?.fallback_min_multiplier_bps, 10_000),
     },
+    max_image_price_micros: api?.max_image_price_micros ?? null,
   }
 }
 
@@ -118,6 +120,7 @@ function toApiRouting(routing: ApiKeyRouting): ApiRouting {
       fallback_min_multiplier_bps: toBps(merchants.fallback_min_multiplier, 10_000),
       bindings: merchants.bindings.map((b) => ({ channel_id: b.channel_id, weight: b.weight })),
     },
+    max_image_price_micros: routing.max_image_price_micros,
   }
 }
 

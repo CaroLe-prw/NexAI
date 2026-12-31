@@ -24,8 +24,8 @@ export function ImageBill({ log }: { log: ImageLog }) {
           <tr>
             <th className="px-3 py-2 font-medium">{t("图片尺寸")}</th>
             <th className="px-3 py-2 text-right font-medium">{t("张数")}</th>
-            <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/张)")}</th>
-            <th className="px-3 py-2 text-right font-medium">{t("折后实付")}</th>
+            <th className="px-3 py-2 text-right font-medium">{t("单价 (/张)")}</th>
+            <th className="px-3 py-2 text-right font-medium">{t("实付")}</th>
           </tr>
         </thead>
         <tbody>

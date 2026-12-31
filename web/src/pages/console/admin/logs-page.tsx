@@ -56,6 +56,7 @@ import {
   PROTOCOLS,
   formatMicroUsdSmart,
   formatTimestampSeconds,
+  logPriceText,
   protocolLabel,
   statusBadgeVariant,
   totalInputTokens,
@@ -716,7 +717,7 @@ export function AdminLogsPage() {
                             {l.merchant_slug ? ` (${l.merchant_slug})` : ""}
                           </span>
                           <span className="rounded border bg-background px-1 py-0.2 font-mono text-[11px] text-foreground">
-                            {formatMultiplierFromBps(l.multiplier_bps)}
+                            {logPriceText(l)}
                           </span>
                         </div>
                       </td>

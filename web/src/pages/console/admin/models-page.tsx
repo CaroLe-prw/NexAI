@@ -43,7 +43,6 @@ import {
   type CatalogSyncRun,
 } from "@/lib/model-catalog"
 import { toBaseModelInput } from "@/lib/base-models"
-import { scaledImagePrices } from "@/lib/image-prices"
 import { localizeCatalogError } from "@/lib/server-text"
 import {
   ALL_TIME_PRICE_TIMEZONES,
@@ -1016,19 +1015,12 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono font-medium whitespace-nowrap">
-                          {model.image_prices_micros ? "—" : formatTokens(model.context_length)}
+                          {model.is_image ? "—" : formatTokens(model.context_length)}
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono whitespace-nowrap">
-                          {model.image_prices_micros ? (
-                            scaledImagePrices(model.image_prices_micros).map(({ size, micros }) => (
-                              <div key={size}>
-                                <span className="text-muted-foreground">{size}</span>{" "}
-                                <span className="font-semibold text-foreground">
-                                  {t("{{price}}/张", { price: formatUnitPrice(micros) })}
-                                </span>
-                              </div>
-                            ))
+                          {model.is_image ? (
+                            <span className="font-sans text-muted-foreground">{t("商户定价（每张）")}</span>
                           ) : (
                             <>
                               <div className="font-semibold text-foreground">
@@ -1051,7 +1043,7 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono whitespace-nowrap">
-                          {model.image_prices_micros ? (
+                          {model.is_image ? (
                             <span className="text-muted-foreground">—</span>
                           ) : model.cache_read_price_micros !== null ? (
                             <span className="font-medium text-success">
@@ -1063,7 +1055,7 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono text-[12px] whitespace-nowrap">
-                          {model.image_prices_micros ? (
+                          {model.is_image ? (
                             <span className="text-muted-foreground">—</span>
                           ) : (
                             <>

@@ -35,10 +35,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import {
   formatDurationMs,
   formatMultiplierFromBps,
+  formatUnitPrice,
   microsToUsdInput,
   usdInputToMicros,
 } from "@/lib/format"
 import { LIST_SEPARATOR, localized, t } from "@/lib/i18n"
+import { parseImagePrice } from "@/lib/image-prices"
 import { compareRecommended } from "@/lib/market-ranking"
 import { cn } from "@/lib/utils"
 
@@ -57,13 +59,20 @@ import {
   type SmartRoutingPreset,
 } from "./api-keys-shared"
 import {
+  IMAGE_CATEGORY_KEY,
+  lowestImagePriceMicros,
   merchantCode,
   merchantMultiplierRange,
+  merchantSections,
   merchantSortPrice,
+  merchantsOfVendor,
+  vendorCategories,
   type MarketMerchant,
   type MarketSlotState,
+  type MarketVendorOrder,
   MARKET_HEALTH_META,
 } from "@/lib/market"
+import { CategoryIcon } from "./vendor-tabs"
 
 type LimitMode = "unlimited" | "limited"
 type ModelScopeMode = "all" | "whitelist"
@@ -135,6 +144,14 @@ function channelTitle(m: MarketMerchant): string {
   return m.channel_label ? `${merchantCode(m)} · ${m.channel_label}` : merchantCode(m)
 }
 
+function lowestPriceText(m: MarketMerchant): string {
+  if (m.listings.some((l) => !l.is_image)) {
+    return formatMultiplierFromBps(merchantMultiplierRange(m).minBps)
+  }
+  const lowest = lowestImagePriceMicros(m.listings)
+  return lowest === null ? "—" : formatUnitPrice(lowest)
+}
+
 function pct(value: number | null): string {
   return value === null ? "—" : `${value.toFixed(1)}%`
 }
@@ -177,6 +194,7 @@ export function ApiKeyFormDialog({
   initialMerchantId,
   models,
   channels,
+  vendorOrders,
   onSubmit,
 }: {
   open: boolean
@@ -187,6 +205,7 @@ export function ApiKeyFormDialog({
   initialMerchantId?: string | null
   models: SelectableModelOption[]
   channels: MarketMerchant[]
+  vendorOrders: MarketVendorOrder[]
   onSubmit: (draft: ApiKeyDraft) => Promise<void> | void
 }) {
   return (
@@ -201,6 +220,7 @@ export function ApiKeyFormDialog({
             initialMerchantId={initialMerchantId}
             models={models}
             channels={channels}
+            vendorOrders={vendorOrders}
             onClose={() => onOpenChange(false)}
             onSubmit={onSubmit}
           />
@@ -217,6 +237,7 @@ function ApiKeyFormBody({
   initialMerchantId,
   models,
   channels,
+  vendorOrders,
   onClose,
   onSubmit,
 }: {
@@ -226,6 +247,7 @@ function ApiKeyFormBody({
   initialMerchantId?: string | null
   models: SelectableModelOption[]
   channels: MarketMerchant[]
+  vendorOrders: MarketVendorOrder[]
   onClose: () => void
   onSubmit: (draft: ApiKeyDraft) => Promise<void> | void
 }) {
@@ -273,6 +295,10 @@ function ApiKeyFormBody({
   const [autoFallback, setAutoFallback] = useState(() => baseRouting.merchants.auto_fallback)
   const [fallbackMinMult, setFallbackMinMult] = useState(() =>
     formatNumInput(baseRouting.merchants.fallback_min_multiplier),
+  )
+
+  const [maxImagePrice, setMaxImagePrice] = useState(() =>
+    microsToUsdInput(baseRouting.max_image_price_micros),
   )
 
   // 智能路由模式状态
@@ -345,25 +371,12 @@ function ApiKeyFormBody({
     [boundMerchantsList],
   )
 
-  const vendorCounts = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const m of channels) {
-      const seen = new Set<string>()
-      for (const l of m.listings) seen.add(l.tier_vendor ?? l.vendor)
-      for (const v of seen) counts.set(v, (counts.get(v) ?? 0) + 1)
-    }
-    return Array.from(counts.entries()).map(([vendor, count]) => ({ vendor, count }))
-  }, [channels])
+  const categories = useMemo(() => vendorCategories(channels, vendorOrders), [channels, vendorOrders])
 
   const filteredMerchants = useMemo(() => {
     const q = merchantSearch.trim().toLowerCase()
-    const list = channels.filter((m) => {
-      if (
-        vendorTab !== "all" &&
-        !m.listings.some((l) => (l.tier_vendor ?? l.vendor) === vendorTab)
-      ) {
-        return false
-      }
+    const inCategory = vendorTab === "all" ? channels : merchantsOfVendor(channels, vendorTab)
+    const list = inCategory.filter((m) => {
       if (!q) return true
       return (
         m.channel_label.toLowerCase().includes(q) ||
@@ -389,6 +402,15 @@ function ApiKeyFormBody({
       return compareRecommended(a, b, (m) => merchantSortPrice(m))
     })
   }, [channels, vendorTab, merchantSearch, merchantSort])
+
+  const merchantGroups = useMemo(
+    () =>
+      merchantSections(
+        filteredMerchants,
+        categories.filter((c) => vendorTab === "all" || c.key === vendorTab),
+      ),
+    [filteredMerchants, categories, vendorTab],
+  )
 
   const boundMerchants = useMemo(
     () =>
@@ -503,6 +525,12 @@ function ApiKeyFormBody({
 
     if (routingMode === "merchants" && boundMerchantsList.length === 0 && !autoFallback) {
       setError(t("请至少在「可选来源」中勾选 1 家商户，或开启「自动兜底」。"))
+      return
+    }
+
+    const maxImagePriceMicros = maxImagePrice.trim() ? parseImagePrice(maxImagePrice) : null
+    if (maxImagePrice.trim() && maxImagePriceMicros === null) {
+      setError(t("生图每张最高价须大于 $0 且不超过 $1000，留空表示不限。"))
       return
     }
 
@@ -621,6 +649,7 @@ function ApiKeyFormBody({
             auto_fallback: autoFallback,
             fallback_min_multiplier: fallbackMinConflict ? null : parsedFallbackMin,
           },
+          max_image_price_micros: maxImagePriceMicros,
         },
         expires_at_ms: expiresAtMs,
       })
@@ -700,42 +729,6 @@ function ApiKeyFormBody({
             ))}
           </div>
         </div>
-
-        {/* 商户广场模式：厂商快捷过滤栏（对齐参考图 #1 顶部厂商 tab） */}
-        {routingMode === "merchants" && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setVendorTab("all")}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                vendorTab === "all"
-                  ? "border-foreground bg-foreground text-background"
-                  : "bg-background text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span>{t("全部商户")}</span>
-              <span className="font-mono text-[11px] opacity-75">{channels.length}</span>
-            </button>
-            {vendorCounts.map(({ vendor, count }) => (
-              <button
-                key={vendor}
-                type="button"
-                onClick={() => setVendorTab(vendor)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                  vendorTab === vendor
-                    ? "border-foreground bg-foreground text-background"
-                    : "bg-background text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <ProviderIcon provider={vendor} className="size-3.5 shrink-0" />
-                <span>{vendor}</span>
-                <span className="font-mono text-[11px] opacity-75">{count}</span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
@@ -783,6 +776,36 @@ function ApiKeyFormBody({
                   </span>
                 </div>
 
+                <div
+                  role="group"
+                  aria-label={t("按模型分类筛选")}
+                  className="flex flex-wrap items-center gap-1.5"
+                >
+                  {[
+                    { key: "all", vendor: t("全部"), total: channels.length },
+                    ...categories,
+                  ].map((category) => (
+                    <button
+                      key={category.key}
+                      type="button"
+                      aria-pressed={vendorTab === category.key}
+                      onClick={() => setVendorTab(category.key)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                        vendorTab === category.key
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {category.key !== "all" && (
+                        <CategoryIcon category={category} className="size-3.5 shrink-0" />
+                      )}
+                      <span>{category.vendor}</span>
+                      <span className="font-mono text-[11px] opacity-75">{category.total}</span>
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <div className="relative flex-1">
                     <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -821,7 +844,7 @@ function ApiKeyFormBody({
                 <div className="max-h-60 overflow-y-auto rounded-xl border bg-background">
                   <div className="grid grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-medium text-muted-foreground">
                     <span>{t("商户 / 支持模型")}</span>
-                    <span className="text-right">{t("倍率")}</span>
+                    <span className="text-right">{vendorTab === IMAGE_CATEGORY_KEY ? t("每张起") : t("倍率")}</span>
                     <span className="text-right">{t("成功率")}</span>
                     <span className="text-right">{t("平均首字")}</span>
                     <span className="text-right">{t("缓存率")}</span>
@@ -834,81 +857,93 @@ function ApiKeyFormBody({
                     </div>
                   ) : (
                     <div className="divide-y">
-                      {filteredMerchants.map((m) => {
-                        const checked = boundSet.has(m.id)
-                        const { minBps } = merchantMultiplierRange(m)
-                        const modelPreview = m.listings
-                          .slice(0, 3)
-                          .map((l) => l.base_model_id)
-                          .join(" · ")
-                        const extraModels = m.listings.length - 3
+                      {merchantGroups.map((group) => (
+                        <div key={group.key} className="divide-y">
+                          {vendorTab === "all" && (
+                            <div className="flex items-center gap-1.5 bg-muted/40 px-3 py-1.5 text-[12px] font-semibold text-foreground">
+                              <CategoryIcon category={group} className="size-3.5 shrink-0" />
+                              <span>{group.vendor}</span>
+                              <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                                {group.merchants.length}
+                              </span>
+                            </div>
+                          )}
+                          {group.merchants.map((m) => {
+                            const checked = boundSet.has(m.id)
+                            const modelPreview = m.listings
+                              .slice(0, 3)
+                              .map((l) => l.base_model_id)
+                              .join(" · ")
+                            const extraModels = m.listings.length - 3
 
-                        return (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => toggleBoundMerchant(m.id)}
-                            className={cn(
-                              "grid w-full grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors",
-                              checked ? "bg-primary/6" : "hover:bg-muted/40",
-                            )}
-                          >
-                            <div className="flex min-w-0 items-start gap-2.5">
-                              <span
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => toggleBoundMerchant(m.id)}
                                 className={cn(
-                                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
-                                  checked
-                                    ? "border-primary bg-primary text-primary-foreground"
-                                    : "border-border bg-card",
+                                  "grid w-full grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 px-3 py-2.5 text-left text-xs transition-colors",
+                                  checked ? "bg-primary/6" : "hover:bg-muted/40",
                                 )}
                               >
-                                {checked && <CheckIcon className="size-3" />}
-                              </span>
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex items-center gap-1.5">
-                                  <ProviderIcon provider={m.primary_vendor} className="size-3.5 shrink-0" />
-                                  <span className="truncate font-semibold text-foreground">
-                                    {channelTitle(m)}
-                                  </span>
+                                <div className="flex min-w-0 items-start gap-2.5">
                                   <span
                                     className={cn(
-                                      "size-1.5 shrink-0 rounded-full",
-                                      m.health === "healthy"
-                                        ? "bg-success"
-                                        : m.health === "unknown"
-                                          ? "bg-muted-foreground/40"
-                                          : "bg-warning",
+                                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                                      checked
+                                        ? "border-primary bg-primary text-primary-foreground"
+                                        : "border-border bg-card",
                                     )}
-                                  />
+                                  >
+                                    {checked && <CheckIcon className="size-3" />}
+                                  </span>
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex items-center gap-1.5">
+                                      <ProviderIcon provider={m.primary_vendor} className="size-3.5 shrink-0" />
+                                      <span className="truncate font-semibold text-foreground">
+                                        {channelTitle(m)}
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "size-1.5 shrink-0 rounded-full",
+                                          m.health === "healthy"
+                                            ? "bg-success"
+                                            : m.health === "unknown"
+                                              ? "bg-muted-foreground/40"
+                                              : "bg-warning",
+                                        )}
+                                      />
+                                    </div>
+                                    <div className="truncate text-[12px] text-muted-foreground">
+                                      {m.description || t("该商户暂未填写介绍")}
+                                    </div>
+                                    <div className="truncate font-mono text-[11px] text-muted-foreground">
+                                      {modelPreview}
+                                      {extraModels > 0 ? ` +${extraModels}` : ""}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="truncate text-[12px] text-muted-foreground">
-                                  {m.description || t("该商户暂未填写介绍")}
-                                </div>
-                                <div className="truncate font-mono text-[11px] text-muted-foreground">
-                                  {modelPreview}
-                                  {extraModels > 0 ? ` +${extraModels}` : ""}
-                                </div>
-                              </div>
-                            </div>
 
-                            <span className="text-right font-mono font-bold text-foreground">
-                              {formatMultiplierFromBps(minBps)}
-                            </span>
-                            <span className="text-right font-mono text-[12px] text-foreground">
-                              {pct(m.success_rate_pct)}
-                            </span>
-                            <span className="text-right font-mono text-[12px] text-muted-foreground">
-                              {formatDurationMs(m.avg_ttft_ms)}
-                            </span>
-                            <span className="text-right font-mono text-[12px] text-success">
-                              {pct(m.cache_hit_pct)}
-                            </span>
-                            <span className="text-right font-mono text-[12px] text-muted-foreground">
-                              {m.tps === null ? "—" : m.tps.toFixed(1)}
-                            </span>
-                          </button>
-                        )
-                      })}
+                                <span className="text-right font-mono font-bold text-foreground">
+                                  {lowestPriceText(m)}
+                                </span>
+                                <span className="text-right font-mono text-[12px] text-foreground">
+                                  {pct(m.success_rate_pct)}
+                                </span>
+                                <span className="text-right font-mono text-[12px] text-muted-foreground">
+                                  {formatDurationMs(m.avg_ttft_ms)}
+                                </span>
+                                <span className="text-right font-mono text-[12px] text-success">
+                                  {pct(m.cache_hit_pct)}
+                                </span>
+                                <span className="text-right font-mono text-[12px] text-muted-foreground">
+                                  {m.tps === null ? "—" : m.tps.toFixed(1)}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -965,12 +1000,13 @@ function ApiKeyFormBody({
                 ) : (
                   <div className="space-y-1.5">
                     {boundMerchants.map(({ merchant: m, weight }, idx) => {
+                      const tokenListings = m.listings.filter((l) => !l.is_image)
                       const { minBps, maxBps } = merchantMultiplierRange(m)
                       const healthMeta = MARKET_HEALTH_META[m.health]
                       const overCapCount =
                         maxAcceptableBps === null
                           ? 0
-                          : m.listings.filter((l) => l.multiplier_bps > maxAcceptableBps).length
+                          : tokenListings.filter((l) => l.multiplier_bps > maxAcceptableBps).length
                       const allOverCap = overCapCount > 0 && overCapCount === m.listings.length
                       return (
                         <div
@@ -1002,7 +1038,7 @@ function ApiKeyFormBody({
                                   allOverCap ? "text-warning" : "text-foreground",
                                 )}
                               >
-                                {formatMultiplierFromBps(minBps)}
+                                {lowestPriceText(m)}
                                 {maxBps > minBps ? `~${formatMultiplierFromBps(maxBps)}` : ""}
                               </span>
                             )}
@@ -1319,6 +1355,28 @@ function ApiKeyFormBody({
               </label>
             </div>
           )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/20 px-4 py-3">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <Label htmlFor="api-key-image-cap" className="text-xs">
+                {t("生图每张最高价 (USD)")}
+              </Label>
+              <p className="text-[12px] text-muted-foreground">
+                {t("生图模型按张计价，不受倍率限制；超过此价格的商户不会被选用。未指定尺寸时按商户最贵的一档判断。")}
+              </p>
+            </div>
+            <Input
+              id="api-key-image-cap"
+              inputMode="decimal"
+              value={maxImagePrice}
+              onChange={(e) => {
+                setMaxImagePrice(e.target.value)
+                setError(null)
+              }}
+              placeholder={t("不限")}
+              className="h-8 w-28 font-mono text-xs"
+            />
+          </div>
 
           {/* 折叠高级限制条：过期 / 额度 / 模型白名单 */}
           <div

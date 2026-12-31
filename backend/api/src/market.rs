@@ -4,6 +4,7 @@ pub mod guest;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
+use common::billing::ImagePrices;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -320,6 +321,12 @@ pub struct MarketTimePrice {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct ImagePriceChange {
+    to_prices_micros: ImagePrices,
+    effective_at_ms: i64,
+}
+
+#[derive(Serialize, Deserialize)]
 pub struct MarketListing {
     id: Uuid,
     base_model_id: String,
@@ -329,7 +336,11 @@ pub struct MarketListing {
     input_price_micros: i64,
     output_price_micros: i64,
     cache_read_price_micros: Option<i64>,
-    image_prices_micros: Option<Vec<Option<i64>>>,
+    image_prices_micros: Option<ImagePrices>,
+    #[serde(default)]
+    is_image: bool,
+    #[serde(default)]
+    image_price_change: Option<ImagePriceChange>,
     tag_ids: Vec<String>,
     tier_vendor: Option<String>,
     tier_name: Option<String>,
@@ -376,7 +387,10 @@ struct ListingRow {
     input_price_micros: i64,
     output_price_micros: i64,
     cache_read_price_micros: Option<i64>,
-    image_prices_micros: Option<Vec<Option<i64>>>,
+    image_prices_micros: Option<ImagePrices>,
+    is_image: bool,
+    pending_image_prices_micros: Option<ImagePrices>,
+    image_prices_effective_at_ms: Option<i64>,
     tag_ids: Vec<String>,
     tier_vendor: Option<String>,
     tier_name: Option<String>,
@@ -555,7 +569,9 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         }
     }
     for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
-        if let Some(rules) = time_prices.get(&listing.base_model_id) {
+        if !listing.is_image
+            && let Some(rules) = time_prices.get(&listing.base_model_id)
+        {
             listing.time_prices.clone_from(rules);
             (listing.time_input_bps, listing.time_output_bps) =
                 effective_time_bps(&listing.time_price_mode, rules);
@@ -617,7 +633,15 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
                 c.description AS channel_description,
                 l.base_model_id, b.display_name AS base_model_name, b.vendor, b.context_length,
                 b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
-                b.image_prices_micros,
+                CASE WHEN b.is_image THEN effective_image_prices(l.image_prices_micros,
+                    l.pending_image_prices_micros, l.image_prices_effective_at)
+                    END AS image_prices_micros,
+                b.is_image,
+                CASE WHEN b.is_image AND l.image_prices_effective_at > now()
+                     THEN l.pending_image_prices_micros END AS pending_image_prices_micros,
+                CASE WHEN b.is_image AND l.image_prices_effective_at > now()
+                     THEN (EXTRACT(EPOCH FROM l.image_prices_effective_at) * 1000)::bigint
+                     END AS image_prices_effective_at_ms,
                 COALESCE((SELECT array_agg(bt.tag_id ORDER BY bt.tag_id)
                           FROM base_model_tags bt WHERE bt.base_model_id = b.id), '{}') AS tag_ids,
                 t.vendor AS tier_vendor, t.name AS tier_name, c.protocol,
@@ -636,7 +660,7 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
                      THEN b.long_context_input_multiplier_bps END AS long_context_input_bps,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
                      THEN b.long_context_output_multiplier_bps END AS long_context_output_bps,
-                CASE WHEN b.image_prices_micros IS NOT NULL THEN COALESCE(
+                CASE WHEN b.is_image THEN COALESCE(
                     (SELECT u.status_code BETWEEN 200 AND 299 FROM usage_logs u
                      WHERE u.listing_id = l.id AND u.created_at > now() - interval '1 hour'
                        AND (u.status_code BETWEEN 200 AND 299 OR u.status_code = 429
@@ -659,6 +683,7 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
          LEFT JOIN channel_tiers t ON t.id = c.tier_id
          WHERE l.status = 'active' AND c.status = 'active'
            AND m.status = 'approved' AND b.is_active
+           AND (NOT b.is_image OR l.image_prices_micros IS NOT NULL)
          ORDER BY m.slug, m.id, t.sort_order NULLS LAST, t.name, c.tier_seq, c.id,
                   multiplier_bps, l.base_model_id",
     )
@@ -786,7 +811,7 @@ async fn load_image_timelines(
          FROM base_models b
          JOIN listings l ON l.base_model_id = b.id AND l.status = 'active'
          JOIN usage_logs u ON u.listing_id = l.id
-         WHERE b.image_prices_micros IS NOT NULL
+         WHERE b.is_image
            AND u.created_at >= to_timestamp($1 / 1000.0)
            AND (u.status_code BETWEEN 200 AND 299 OR u.status_code = 429 OR u.status_code >= 500)
          GROUP BY 1, 2",
@@ -809,7 +834,8 @@ async fn load_tags(state: &AppState) -> Result<Vec<MarketTag>, ApiError> {
 
 async fn load_vendor_orders(state: &AppState) -> Result<Vec<VendorOrder>, ApiError> {
     sqlx::query_as(
-        "SELECT lower(trim(vendor)) AS vendor, min(sort_order) AS sort_order
+        "SELECT CASE WHEN is_image THEN 'image' ELSE lower(trim(vendor)) END AS vendor,
+                min(sort_order) AS sort_order
          FROM channel_tiers GROUP BY 1 ORDER BY 2, 1",
     )
     .fetch_all(&state.db)
@@ -861,15 +887,16 @@ fn assemble(
             let protocol = first.protocol.clone();
             let slug = first.merchant_slug.clone();
             let description = first.channel_description.clone();
+            let request_based = rows.iter().all(|row| row.is_image);
             let multiplier_change = first
                 .pending_multiplier_bps
+                .filter(|_| !request_based)
                 .zip(first.multiplier_effective_at_ms)
                 .map(|(to_bps, effective_at_ms)| MultiplierChange {
                     to_bps,
                     effective_at_ms,
                 });
 
-            let request_based = rows.iter().all(|row| row.image_prices_micros.is_some());
             let mut totals = Totals::default();
             let mut vendor_counts: BTreeMap<String, usize> = BTreeMap::new();
             let mut tier_badges: Vec<String> = Vec::new();
@@ -877,7 +904,7 @@ fn assemble(
             for row in rows {
                 let probe = probes.get(&row.id).copied().unwrap_or_default();
                 let used = usage.get(&row.id).copied().unwrap_or_default();
-                if request_based || row.image_prices_micros.is_none() {
+                if request_based || !row.is_image {
                     totals.add(&probe, &used);
                 }
                 let mut listing_totals = Totals::default();
@@ -899,6 +926,14 @@ fn assemble(
                     output_price_micros: row.output_price_micros,
                     cache_read_price_micros: row.cache_read_price_micros,
                     image_prices_micros: row.image_prices_micros,
+                    is_image: row.is_image,
+                    image_price_change: row
+                        .pending_image_prices_micros
+                        .zip(row.image_prices_effective_at_ms)
+                        .map(|(to_prices_micros, effective_at_ms)| ImagePriceChange {
+                            to_prices_micros,
+                            effective_at_ms,
+                        }),
                     tag_ids: row.tag_ids,
                     tier_vendor: row.tier_vendor,
                     tier_name: row.tier_name,
@@ -1050,7 +1085,7 @@ async fn load_quality_kinds(state: &AppState) -> Result<HashMap<Uuid, Vec<String
                SELECT 1 FROM listings l
                JOIN base_models b ON b.id = l.base_model_id
                WHERE l.channel_id = c.id AND l.status = 'active' AND b.is_active
-                 AND b.image_prices_micros IS NULL
+                 AND NOT b.is_image
                  AND (rule.fallback_any OR l.base_model_id = ANY(rule.model_ids))
            )
          GROUP BY c.id",

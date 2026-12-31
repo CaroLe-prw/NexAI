@@ -34,6 +34,7 @@ export type ApiKeyRouting = {
   mode: KeyRoutingMode
   smart: SmartRoutingConfig
   merchants: MerchantRoutingConfig
+  max_image_price_micros: number | null
 }
 
 export type ApiKeyRecord = {
@@ -148,6 +149,7 @@ export function createDefaultRouting(
       auto_fallback: false,
       fallback_min_multiplier: null,
     },
+    max_image_price_micros: null,
   }
 }
 

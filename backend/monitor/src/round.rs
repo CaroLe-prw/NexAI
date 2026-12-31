@@ -102,7 +102,7 @@ async fn probe_all(state: Arc<MonitorState>) -> Result<RoundStats, sqlx::Error> 
          WHERE l.status = 'active'
            AND c.status IN ('active', 'unhealthy')
            AND m.status = 'approved'
-           AND b.is_active AND b.image_prices_micros IS NULL
+           AND b.is_active AND NOT b.is_image
          ORDER BY l.channel_id, l.base_model_id",
     )
     .fetch_all(&state.db)

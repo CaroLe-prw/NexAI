@@ -21,7 +21,7 @@ const VENDOR_NAME_UNIQUE: &str = "channel_tiers_vendor_name_key";
 macro_rules! select_tiers {
     ($tail:literal) => {
         concat!(
-            "SELECT t.id, t.vendor, t.name, t.description, t.sort_order, t.is_active,
+            "SELECT t.id, t.vendor, t.name, t.description, t.sort_order, t.is_active, t.is_image,
                 (SELECT count(*) FROM channels c WHERE c.tier_id = t.id) AS channel_count,
                 (EXTRACT(EPOCH FROM t.updated_at) * 1000)::bigint AS updated_at_ms
              FROM channel_tiers t ",
@@ -38,6 +38,7 @@ pub struct TierView {
     description: Option<String>,
     sort_order: i32,
     is_active: bool,
+    is_image: bool,
     channel_count: i64,
     updated_at_ms: i64,
 }
@@ -48,6 +49,7 @@ pub struct TierOption {
     vendor: String,
     name: String,
     description: Option<String>,
+    is_image: bool,
 }
 
 #[derive(Serialize)]
@@ -68,6 +70,8 @@ pub struct TierFieldsInput {
     description: Option<String>,
     sort_order: i32,
     is_active: bool,
+    #[serde(default)]
+    is_image: bool,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +94,7 @@ struct TierFields {
     description: Option<String>,
     sort_order: i32,
     is_active: bool,
+    is_image: bool,
 }
 
 pub async fn list(
@@ -109,7 +114,7 @@ pub async fn list_options(
 ) -> Result<ApiResponse<TierList<TierOption>>, ApiError> {
     OwnedMerchant::load(&state.db, current.user_id).await?;
     let items: Vec<TierOption> = sqlx::query_as(
-        "SELECT id, vendor, name, description FROM channel_tiers
+        "SELECT id, vendor, name, description, is_image FROM channel_tiers
          WHERE is_active ORDER BY sort_order, vendor, id",
     )
     .fetch_all(&state.db)
@@ -160,8 +165,8 @@ async fn try_insert_tier(
     fields: &TierFields,
 ) -> Result<(), InsertOutcome> {
     sqlx::query(
-        "INSERT INTO channel_tiers (id, vendor, name, description, sort_order, is_active)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO channel_tiers (id, vendor, name, description, sort_order, is_active, is_image)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(&fields.vendor)
@@ -169,6 +174,7 @@ async fn try_insert_tier(
     .bind(&fields.description)
     .bind(fields.sort_order)
     .bind(fields.is_active)
+    .bind(fields.is_image)
     .execute(&state.db)
     .await
     .map(|_| ())
@@ -193,7 +199,8 @@ pub async fn update(
     let fields = validate_fields(input)?;
     let updated = sqlx::query(
         "UPDATE channel_tiers
-         SET vendor = $2, name = $3, description = $4, sort_order = $5, is_active = $6
+         SET vendor = $2, name = $3, description = $4, sort_order = $5, is_active = $6,
+             is_image = $7
          WHERE id = $1",
     )
     .bind(&id)
@@ -202,6 +209,7 @@ pub async fn update(
     .bind(&fields.description)
     .bind(fields.sort_order)
     .bind(fields.is_active)
+    .bind(fields.is_image)
     .execute(&state.db)
     .await
     .map_err(|error| match &error {
@@ -343,6 +351,7 @@ fn validate_fields(input: TierFieldsInput) -> Result<TierFields, ApiError> {
         description: description.map(str::to_owned),
         sort_order: input.sort_order,
         is_active: input.is_active,
+        is_image: input.is_image,
     })
 }
 
@@ -362,6 +371,7 @@ mod tests {
             description: description.map(Into::into),
             sort_order,
             is_active: true,
+            is_image: false,
         }
     }
 

@@ -31,6 +31,7 @@ import {
   estimateOutputTps,
   formatMicroUsdSmart,
   formatTimestampSeconds,
+  logPriceText,
   protocolLabel,
   statusBadgeVariant,
   totalInputTokens,
@@ -157,7 +158,7 @@ export function AdminLogDetailDialog({
               >
                 {log.user_email
                   ? (log.channel_name ?? t("报价已删除"))
-                  : t("倍率 {{multiplier}}", { multiplier: formatMultiplierFromBps(log.multiplier_bps) })}
+                  : t("倍率 {{multiplier}}", { multiplier: logPriceText(log) })}
               </div>
             </div>
 
@@ -256,7 +257,7 @@ export function AdminLogDetailDialog({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-foreground">
-                {log.image_count ? t("张数 × 单价 × 分时 × 商户倍率") : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
+                {log.image_count ? (log.multiplier_bps === 10_000 ? t("张数 × 商户单价") : t("张数 × 单价 × 分时 × 商户倍率")) : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
               </span>
               <span className="font-mono text-[12px] text-muted-foreground">
                 {!log.image_count && t("总输入 {{tokens}} · 输出 {{tokens2}}", { tokens: formatTokens(totalInputTokens(log)), tokens2: formatTokens(log.completion_tokens) })}
@@ -322,7 +323,7 @@ export function AdminLogDetailDialog({
                 <span className="text-muted-foreground">{t("生效倍率快照")}</span>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono">
                   <span className="rounded border bg-muted/40 px-1.5 py-0.5">
-                    {t("商户 {{multiplier}}", { multiplier: formatMultiplierFromBps(log.multiplier_bps) })}
+                    {t("商户 {{multiplier}}", { multiplier: logPriceText(log) })}
                   </span>
                   <span className="rounded border bg-muted/40 px-1.5 py-0.5">
                     {t("长上下文")}{" "}
