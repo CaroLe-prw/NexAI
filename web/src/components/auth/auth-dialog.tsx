@@ -20,6 +20,7 @@ import {
   registerWithCode,
   sendRegisterCode,
 } from "@/lib/email";
+import { LEGAL_META } from "@/lib/legal";
 import { takeLoginRedirect } from "@/lib/login-redirect";
 import { listPublicOAuthProviders, type PublicOAuthProvider } from "@/lib/oauth";
 import { clearInviteCode, getInviteCode, saveInviteCode } from "@/lib/referral";
@@ -416,11 +417,21 @@ export function AuthDialog() {
 
         <p className="text-center text-xs text-muted-foreground">
           继续即表示同意{" "}
-          <a href="#" className="underline hover:text-foreground">
+          <a
+            href={LEGAL_META.terms.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-foreground"
+          >
             服务条款
           </a>{" "}
           与{" "}
-          <a href="#" className="underline hover:text-foreground">
+          <a
+            href={LEGAL_META.privacy.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-foreground"
+          >
             隐私政策
           </a>
         </p>

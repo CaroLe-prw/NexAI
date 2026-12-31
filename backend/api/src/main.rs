@@ -9,6 +9,7 @@ mod create_admin;
 mod epay;
 mod finance;
 mod gmpay;
+mod legal;
 mod mail;
 mod market;
 mod merchants;
@@ -115,6 +116,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(auth::oauth::callback),
         )
         .route("/api/public/market", get(market::guest::merchants))
+        .route("/api/public/legal/{kind}", get(legal::get))
         .route("/api/health", get(health))
         .route("/api/secure/handshake", post(secure::handshake))
         .route("/api/ready", get(ready))
@@ -479,6 +481,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/guest-market",
             get(market::guest::admin_get).put(market::guest::admin_update),
         )
+        .route("/api/admin/legal/{kind}", put(legal::publish))
         .route(
             "/api/admin/referral",
             get(finance::referral::admin::get).put(finance::referral::admin::update),

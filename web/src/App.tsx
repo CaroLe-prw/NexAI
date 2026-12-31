@@ -73,8 +73,8 @@ const MerchantUsagePage = lazy(() =>
 const OAuthCallbackPage = lazy(() =>
   import("@/pages/oauth-callback-page").then((m) => ({ default: m.OAuthCallbackPage })),
 )
-const AdminsPage = lazy(() =>
-  import("@/pages/console/admin/admins-page").then((m) => ({ default: m.AdminsPage })),
+const LegalPage = lazy(() =>
+  import("@/pages/legal-page").then((m) => ({ default: m.LegalPage })),
 )
 const AdminNoticesPage = lazy(() =>
   import("@/pages/console/admin/notices-page").then((m) => ({ default: m.AdminNoticesPage })),
@@ -149,6 +149,17 @@ function App() {
               {/* 公开官网首页 */}
               <Route element={<MarketingShell />}>
                 <Route path="/" element={<HomePage />} />
+                {(["terms", "privacy"] as const).map((kind) => (
+                  <Route
+                    key={kind}
+                    path={`/${kind}`}
+                    element={
+                      <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                        <LegalPage key={kind} kind={kind} />
+                      </Suspense>
+                    }
+                  />
+                ))}
                 <Route
                   path="/market"
                   element={
@@ -181,7 +192,7 @@ function App() {
                   <Route path="admin/users" element={<AdminUsersPage />} />
                   <Route path="admin/finance" element={<AdminFinancePage />} />
                   <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
-                  <Route path="admin/admins" element={<AdminsPage />} />
+                  <Route path="admin/admins" element={<Navigate to="/console/admin/users?tab=admins" replace />} />
                   <Route path="admin/notices" element={<AdminNoticesPage />} />
                   <Route path="admin/logs" element={<AdminLogsPage />} />
 

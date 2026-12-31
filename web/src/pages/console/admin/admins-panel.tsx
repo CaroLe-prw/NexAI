@@ -1,6 +1,5 @@
 import { Loader2Icon, PencilIcon, UserMinusIcon, UserPlusIcon } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
-import { Link } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,7 +27,7 @@ const ACTION_META: Record<
   revoked: { label: "移除", variant: "destructive" },
 }
 
-export function AdminsPage() {
+export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged: () => void }) {
   const [admins, setAdmins] = useState<AdminGrant[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
@@ -58,20 +57,18 @@ export function AdminsPage() {
     setRevoking(null)
     setReloadToken((n) => n + 1)
     logs.reload()
+    onChanged()
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">管理员</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            超级管理员拥有全部权限；普通管理员只能使用勾选的模块。权限变更立即生效
-          </p>
-        </div>
-        <Button size="sm" render={<Link to="/console/admin/users" />}>
+        <p className="text-xs text-muted-foreground">
+          超级管理员拥有全部权限；普通管理员只能使用勾选的模块。权限变更立即生效
+        </p>
+        <Button size="sm" onClick={onAdd}>
           <UserPlusIcon />
-          去用户列表添加
+          从用户列表添加
         </Button>
       </div>
 

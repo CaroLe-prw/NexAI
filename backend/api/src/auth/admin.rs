@@ -214,6 +214,7 @@ mod tests {
             "/api/admin/email-settings/test",
             "/api/admin/oauth-providers",
             "/api/admin/oauth-providers/{provider}",
+            "/api/admin/legal/{kind}",
             "/api/admin/something-new",
             "/api/other",
         ] {

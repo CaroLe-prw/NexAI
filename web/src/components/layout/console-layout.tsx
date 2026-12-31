@@ -18,7 +18,6 @@ import {
   SlidersHorizontalIcon,
   StoreIcon,
   SunIcon,
-  UserCogIcon,
   UserRoundIcon,
   UsersIcon,
   UsersRoundIcon,
@@ -36,7 +35,7 @@ import { NoticePopup } from "@/components/notices/notice-popup"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
-import { ADMINS_PATH, canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
+import { canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
 import { useNotices } from "@/lib/use-notices"
 import { cn } from "@/lib/utils"
@@ -192,7 +191,6 @@ export function ConsoleLayout() {
     { to: "/console/admin/notices", label: "通知管理", icon: MegaphoneIcon },
     { to: "/console/admin/payment-config", label: "系统设置", icon: SlidersHorizontalIcon },
     { to: "/console/admin/logs", label: "全局调用日志", icon: FileSearchIcon },
-    { to: ADMINS_PATH, label: "管理员", icon: UserCogIcon },
   ]
   const adminItems = allAdminItems.filter((item) => canOpenAdminPath(user, item.to))
 

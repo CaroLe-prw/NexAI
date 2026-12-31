@@ -15,6 +15,7 @@ import {
   Trash2Icon,
   WalletIcon,
   CompassIcon,
+  ScaleIcon,
   UsersRoundIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -64,6 +65,7 @@ import { EmailSettingsPanel } from "./email-settings-panel"
 import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
 import { GuestMarketPanel } from "./guest-market-panel"
+import { LegalPanel } from "./legal-panel"
 import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
 import { ReferralPanel } from "./referral-panel"
 import {
@@ -83,6 +85,7 @@ type ConfigTab =
   | "subsidy"
   | "referral"
   | "market"
+  | "legal"
 
 export function AdminPaymentConfigPage() {
   const { toast } = useToast()
@@ -239,7 +242,7 @@ export function AdminPaymentConfigPage() {
   const tab: ConfigTab =
     rawTab === "withdrawal" ||
     rawTab === "gateway" ||
-    (isSuper && (rawTab === "oauth" || rawTab === "email")) ||
+    (isSuper && (rawTab === "oauth" || rawTab === "email" || rawTab === "legal")) ||
     rawTab === "subsidy" ||
     rawTab === "referral" ||
     rawTab === "market"
@@ -602,6 +605,22 @@ export function AdminPaymentConfigPage() {
             <CompassIcon className="size-3.5" />
             <span>模型广场</span>
           </button>
+
+          {isSuper && (
+            <button
+              type="button"
+              onClick={() => switchTab("legal")}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+                tab === "legal"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <ScaleIcon className="size-3.5" />
+              <span>协议内容</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -681,6 +700,8 @@ export function AdminPaymentConfigPage() {
         <ReferralPanel />
       ) : tab === "market" ? (
         <GuestMarketPanel />
+      ) : tab === "legal" ? (
+        <LegalPanel />
       ) : tab === "gateway" ? (
         gwLoading || gwLoadError || gateways.length === 0 ? (
           <ListPlaceholder

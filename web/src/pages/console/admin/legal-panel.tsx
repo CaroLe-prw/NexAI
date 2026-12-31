@@ -1,0 +1,187 @@
+import { ExternalLinkIcon, Loader2Icon } from "lucide-react"
+import { useEffect, useState } from "react"
+
+import { LegalContent } from "@/components/legal-content"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { errorMessage } from "@/lib/api"
+import { formatTimestampMinutes } from "@/lib/format"
+import {
+  getLegalDocument,
+  LEGAL_META,
+  LEGAL_PLACEHOLDER,
+  MAX_LEGAL_CHARS,
+  publishLegalDocument,
+  type LegalDocument,
+  type LegalKind,
+} from "@/lib/legal"
+import { LEGAL_DRAFTS } from "@/lib/legal-drafts"
+import { isAbortError } from "@/lib/use-paged-list"
+import { cn } from "@/lib/utils"
+import { useToast } from "@/providers/toast-context"
+
+export function LegalPanel() {
+  const [kind, setKind] = useState<LegalKind>("terms")
+  return (
+    <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold">协议内容</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            显示在登录框和网站底部。初稿不是法律意见，发布前请逐条核对，最好请律师看一遍
+          </p>
+        </div>
+        <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
+          {(Object.keys(LEGAL_META) as LegalKind[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={kind === key}
+              onClick={() => setKind(key)}
+              className={cn(
+                "cursor-pointer rounded-lg px-3 py-1.5 font-medium transition-colors",
+                kind === key
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {LEGAL_META[key].title}
+            </button>
+          ))}
+        </div>
+      </div>
+      <LegalEditor key={kind} kind={kind} />
+    </div>
+  )
+}
+
+function LegalEditor({ kind }: { kind: LegalKind }) {
+  const { toast } = useToast()
+  const [published, setPublished] = useState<LegalDocument | null | undefined>(undefined)
+  const [content, setContent] = useState("")
+  const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
+  const [previewing, setPreviewing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const meta = LEGAL_META[kind]
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getLegalDocument(kind, controller.signal)
+      .then((next) => {
+        setPublished(next)
+        setContent(next?.content ?? LEGAL_DRAFTS[kind])
+        setError(null)
+      })
+      .catch((cause: unknown) => {
+        if (!isAbortError(cause)) setError(errorMessage(cause, "协议内容加载失败"))
+      })
+    return () => controller.abort()
+  }, [kind, reloadToken])
+
+  if (published === undefined) {
+    return (
+      <div className="py-10 text-center text-xs text-muted-foreground">
+        {error ? (
+          <>
+            <div className="text-sm font-semibold text-destructive">{error}</div>
+            <Button
+              size="xs"
+              variant="outline"
+              className="mt-3"
+              onClick={() => setReloadToken((n) => n + 1)}
+            >
+              重试
+            </Button>
+          </>
+        ) : (
+          <Loader2Icon className="mx-auto size-5 animate-spin" />
+        )}
+      </div>
+    )
+  }
+
+  const changed = content.trim() !== (published?.content ?? "")
+
+  async function publish() {
+    if (saving) return
+    if (!content.trim()) {
+      toast.error("内容不能为空", "无法发布")
+      return
+    }
+    if (content.includes(LEGAL_PLACEHOLDER)) {
+      toast.error("还有【待填写】的内容没有补上", "无法发布")
+      return
+    }
+    setSaving(true)
+    try {
+      const next = await publishLegalDocument(kind, content)
+      setPublished(next)
+      if (next) setContent(next.content)
+      toast.success(`${meta.title}已对外生效`, "发布成功")
+    } catch (cause) {
+      toast.error(errorMessage(cause), "发布失败")
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        {published ? (
+          <>
+            <Badge variant="success">已发布</Badge>
+            <span>{formatTimestampMinutes(published.published_at_ms)} 更新</span>
+            {changed && <Badge variant="warning">有未发布的修改</Badge>}
+          </>
+        ) : (
+          <>
+            <Badge variant="warning">未发布</Badge>
+            <span>下面是初稿，用户现在看到的是“内容整理中”</span>
+          </>
+        )}
+        <a
+          href={meta.path}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto inline-flex items-center gap-1 text-primary hover:underline"
+        >
+          查看公开页面
+          <ExternalLinkIcon className="size-3" />
+        </a>
+      </div>
+
+      {previewing ? (
+        <div className="max-h-[60vh] overflow-y-auto rounded-xl border bg-background p-5">
+          <LegalContent text={content} />
+        </div>
+      ) : (
+        <textarea
+          aria-label={`${meta.title}内容`}
+          rows={24}
+          maxLength={MAX_LEGAL_CHARS}
+          disabled={saving}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          className="w-full rounded-xl border border-input bg-background p-3.5 text-[13px] leading-relaxed outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
+        />
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[12px] text-muted-foreground">
+          “# ”开头是大标题，“## ”是小标题，“- ”是列表，网址和邮箱会自动变成链接
+        </span>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setPreviewing((value) => !value)}>
+            {previewing ? "继续编辑" : "预览"}
+          </Button>
+          <Button disabled={saving || !changed} onClick={() => void publish()}>
+            {saving && <Loader2Icon className="animate-spin" />}
+            发布
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

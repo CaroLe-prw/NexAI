@@ -13,6 +13,7 @@ import {
   UsersIcon,
   WalletIcon,
   ShieldPlusIcon,
+  UserCogIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
@@ -51,11 +52,12 @@ import { isSuperAdmin } from "@/lib/admin-access"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
+import { AdminsPanel } from "./admins-panel"
 import { AdminGrantDialog, type GrantTarget } from "./admin-grant-dialog"
 import { UserWalletDetailDialog, WalletAdjustmentDialog } from "./user-wallet-dialogs"
 import { formatSignedUsdFromMicros, LEDGER_GROUP_OPTIONS, ledgerKindMeta } from "./users-shared"
 
-type PageTab = "users" | "ledger"
+type PageTab = "users" | "ledger" | "admins"
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -72,7 +74,8 @@ export function AdminUsersPage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawTab = searchParams.get("tab")
-  const tab: PageTab = rawTab === "ledger" ? "ledger" : "users"
+  const tab: PageTab =
+    rawTab === "ledger" ? "ledger" : rawTab === "admins" && isSuper ? "admins" : "users"
 
   function switchTab(next: PageTab) {
     setSearchParams(next === "users" ? {} : { tab: next }, { replace: true })
@@ -398,10 +401,28 @@ export function AdminUsersPage() {
               {ledger.total}
             </span>
           </button>
+
+          {isSuper && (
+            <button
+              type="button"
+              onClick={() => switchTab("admins")}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+                tab === "admins"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <UserCogIcon className="size-3.5" />
+              <span>管理员</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {tab === "users" ? (
+      {tab === "admins" ? (
+        <AdminsPanel onAdd={() => switchTab("users")} onChanged={users.reload} />
+      ) : tab === "users" ? (
         <div className="space-y-4">
           {/* 用户筛选工具栏 */}
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">

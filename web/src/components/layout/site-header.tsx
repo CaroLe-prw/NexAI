@@ -76,7 +76,9 @@ export function SiteHeader() {
                 登录
               </Button>
               <Button size="sm" className="px-3.5 text-xs" onClick={() => openAuthDialog("register", redirectTo)}>
-                <span className="hidden sm:inline">免费</span>注册
+                <span>
+                  <span className="hidden sm:inline">免费</span>注册
+                </span>
               </Button>
             </div>
           )}

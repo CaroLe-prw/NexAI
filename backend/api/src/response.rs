@@ -78,6 +78,7 @@ pub enum ApiError {
     ReferralNothingToTransfer,
     ReferralSettingsInvalid,
     GuestMarketClosed,
+    LegalInvalid,
     PasswordAlreadySet,
     NoticeInvalid,
     NoticeNotFound,
@@ -221,6 +222,7 @@ impl ApiError {
             Self::ReferralSettingsInvalid => 48002,
             Self::NoticeInvalid => 49001,
             Self::GuestMarketClosed => 30101,
+            Self::LegalInvalid => 49101,
             Self::PasswordAlreadySet => 10029,
             Self::NoticeNotFound => 49002,
             Self::AdminGrantInvalid => 46010,
@@ -348,6 +350,7 @@ impl ApiError {
             | Self::ReferralNothingToTransfer
             | Self::ReferralSettingsInvalid
             | Self::NoticeInvalid
+            | Self::LegalInvalid
             | Self::PasswordAlreadySet
             | Self::AdminGrantInvalid
             | Self::EmailSettingsInvalid
@@ -507,6 +510,7 @@ impl ApiError {
             Self::AdminGrantInvalid => "普通管理员至少需要勾选一个有效模块",
             Self::AdminNotFound => "该用户不是管理员",
             Self::AdminProtected => "对方是管理员，只有超级管理员可以操作",
+            Self::LegalInvalid => "协议内容需为 1-50000 字，且不能留有【待填写】等未完成的标记",
             Self::GuestMarketClosed => "模型广场需要登录后查看",
             Self::PasswordAlreadySet => "账号已有密码，请使用修改密码",
             Self::NoticeNotFound => "通知不存在或已删除",

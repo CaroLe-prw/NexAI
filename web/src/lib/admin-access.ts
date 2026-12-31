@@ -71,8 +71,6 @@ export const ADMIN_MODULES: readonly {
   },
 ]
 
-export const ADMINS_PATH = "/console/admin/admins"
-
 type Viewer = Pick<User, "role" | "admin"> | null | undefined
 
 export function isSuperAdmin(user: Viewer): boolean {
