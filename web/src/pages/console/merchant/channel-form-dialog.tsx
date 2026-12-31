@@ -676,15 +676,24 @@ function ChannelFormBody({
                     onValueChange={handleTierChange}
                   >
                     <SelectTrigger>
-                      <SelectValue
-                        placeholder={
-                          !tiersLoaded
-                            ? t("加载中…")
-                            : tiers.length === 0
+                      <SelectValue>
+                        {(val: string | null) => {
+                          if (!val) {
+                            if (!tiersLoaded) return t("加载中…")
+                            return tiers.length === 0
                               ? t("平台暂未配置渠道类型")
                               : t("请选择渠道类型")
-                        }
-                      />
+                          }
+                          const vendor = selectedTier?.vendor ?? editingChannel?.tier_vendor
+                          const name = selectedTier?.name ?? editingChannel?.tier_name ?? val
+                          return (
+                            <>
+                              {vendor && <ProviderIcon provider={vendor} className="size-3.5 shrink-0" />}
+                              <span className="truncate">{vendor ? `${vendor} · ${name}` : name}</span>
+                            </>
+                          )
+                        }}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {keepsInactiveTier && editingChannel?.tier_id && (
