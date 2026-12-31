@@ -56,7 +56,7 @@ import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { FingerprintRow } from "./fingerprint-status"
-import { InjectionRow } from "./injection-row"
+import { InjectionRow, InjectionValue } from "./injection-row"
 import { PelicanLightbox } from "./pelican-lightbox"
 import { TimePriceBadge } from "./time-price-badge"
 import { VendorTabs } from "./vendor-tabs"
@@ -1072,7 +1072,7 @@ function MerchantTableView({
         左右滚动查看全部商户探测指标与操作（当前时间窗：<span className="font-mono">{timeWindow}</span>）
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1300px] border-collapse text-left text-xs">
+        <table className="w-full min-w-[1380px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
               <th className="px-3 py-3">商户与渠道类型</th>
@@ -1087,6 +1087,7 @@ function MerchantTableView({
               <th className="px-3 py-3">分时趋势</th>
               <th className="px-3 py-3 text-right">糖果题</th>
               <th className="px-3 py-3">绘图</th>
+              <th className="px-3 py-3 text-right">注入</th>
               <th className="px-4 py-3 text-right">操作</th>
             </tr>
           </thead>
@@ -1200,6 +1201,10 @@ function MerchantTableView({
 
                   <td className="px-3 py-3.5">
                     <PelicanCell merchant={merchant} />
+                  </td>
+
+                  <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                    <InjectionValue listings={pricedListings(merchant, modelFilter)} />
                   </td>
 
                   <td className="px-4 py-3.5 text-right">

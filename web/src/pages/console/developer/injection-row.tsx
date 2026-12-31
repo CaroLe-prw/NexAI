@@ -14,34 +14,40 @@ function toneClass(tokens: number | null) {
   return tokens <= 3_000 ? "text-warning" : "text-destructive"
 }
 
-export function InjectionRow({ listings }: { listings: MarketListing[] }) {
+export function InjectionValue({ listings }: { listings: MarketListing[] }) {
   const values = listings.map(listingInjection).filter((value) => value !== null)
   const highest = values.length > 0 ? Math.max(...values) : null
   return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            className={cn("cursor-default font-mono font-semibold", toneClass(highest))}
+          />
+        }
+      >
+        {highest === null ? "—" : amount(highest)}
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm space-y-1 text-xs">
+        <div>上游在每次请求中额外加入的提示词 tokens（估算，会计入用量）</div>
+        {listings.map((listing) => (
+          <div key={listing.id}>
+            <span className="font-mono">{listing.base_model_id}</span>：探测{" "}
+            {amount(listing.injected_probe)} · 用户请求 {amount(listing.injected_user)}
+            {listing.injected_user_samples > 0 && `（${listing.injected_user_samples} 次）`}
+          </div>
+        ))}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export function InjectionRow({ listings }: { listings: MarketListing[] }) {
+  return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-muted-foreground">注入</span>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span
-              tabIndex={0}
-              className={cn("cursor-default font-mono font-semibold", toneClass(highest))}
-            />
-          }
-        >
-          {highest === null ? "—" : amount(highest)}
-        </TooltipTrigger>
-        <TooltipContent className="max-w-sm space-y-1 text-xs">
-          <div>上游在每次请求中额外加入的提示词 tokens（估算，会计入用量）</div>
-          {listings.map((listing) => (
-            <div key={listing.id}>
-              <span className="font-mono">{listing.base_model_id}</span>：探测{" "}
-              {amount(listing.injected_probe)} · 用户请求 {amount(listing.injected_user)}
-              {listing.injected_user_samples > 0 && `（${listing.injected_user_samples} 次）`}
-            </div>
-          ))}
-        </TooltipContent>
-      </Tooltip>
+      <InjectionValue listings={listings} />
     </div>
   )
 }
