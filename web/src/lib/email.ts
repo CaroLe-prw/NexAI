@@ -3,17 +3,16 @@ import { request } from "./api"
 export type AuthFeatures = {
   email_enabled: boolean
   password_reset_enabled: boolean
+  referral_enabled: boolean
 }
 
 export async function getAuthFeatures(signal?: AbortSignal): Promise<AuthFeatures> {
-  const data = await request<{ email_enabled?: boolean; password_reset_enabled?: boolean }>(
-    "/api/auth/features",
-    { signal },
-  )
+  const data = await request<Partial<AuthFeatures>>("/api/auth/features", { signal })
   const emailEnabled = data?.email_enabled ?? false
   return {
     email_enabled: emailEnabled,
     password_reset_enabled: data?.password_reset_enabled ?? emailEnabled,
+    referral_enabled: data?.referral_enabled ?? false,
   }
 }
 
@@ -24,10 +23,15 @@ export function sendRegisterCode(email: string) {
   })
 }
 
-export function registerWithCode(email: string, password: string, code: string) {
+export function registerWithCode(
+  email: string,
+  password: string,
+  code: string,
+  inviteCode: string,
+) {
   return request<{ email: string }>("/api/auth/register", {
     method: "POST",
-    body: { email, password, code },
+    body: { email, password, code, invite_code: inviteCode },
   })
 }
 

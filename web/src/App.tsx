@@ -72,6 +72,12 @@ const MerchantUsagePage = lazy(() =>
 const OAuthCallbackPage = lazy(() =>
   import("@/pages/oauth-callback-page").then((m) => ({ default: m.OAuthCallbackPage })),
 )
+const AdminNoticesPage = lazy(() =>
+  import("@/pages/console/admin/notices-page").then((m) => ({ default: m.AdminNoticesPage })),
+)
+const ReferralPage = lazy(() =>
+  import("@/pages/console/account/referral-page").then((m) => ({ default: m.ReferralPage })),
+)
 const ApiKeysPage = lazy(() =>
   import("@/pages/console/developer/api-keys-page").then((m) => ({ default: m.ApiKeysPage })),
 )
@@ -160,10 +166,12 @@ function App() {
                   <Route path="admin/users" element={<AdminUsersPage />} />
                   <Route path="admin/finance" element={<AdminFinancePage />} />
                   <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
+                  <Route path="admin/notices" element={<AdminNoticesPage />} />
                   <Route path="admin/logs" element={<AdminLogsPage />} />
 
                   {/* 开发者工作台与商户中心 */}
                   <Route path="account" element={<AccountPage />} />
+                  <Route path="referral" element={<ReferralPage />} />
                   <Route path="market" element={<MarketPage />} />
                   <Route path="keys" element={<ApiKeysPage />} />
                   <Route path="wallet" element={<WalletPage />} />

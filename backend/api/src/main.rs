@@ -12,6 +12,7 @@ mod gmpay;
 mod mail;
 mod market;
 mod merchants;
+mod notices;
 mod paging;
 mod payment_gateways;
 mod payment_methods;
@@ -188,6 +189,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/wallet/recharge-orders/{id}/close",
             post(wallet::close_order),
+        )
+        .route("/api/notices", get(notices::list))
+        .route("/api/notices/read", post(notices::mark_read))
+        .route("/api/referral", get(finance::referral::account::overview))
+        .route(
+            "/api/referral/entry",
+            get(finance::referral::account::entry),
+        )
+        .route(
+            "/api/referral/rewards",
+            get(finance::referral::account::rewards),
+        )
+        .route(
+            "/api/referral/transfer",
+            post(finance::referral::account::transfer),
         )
         .route("/api/market/merchants", get(market::merchants))
         .route(
@@ -434,6 +450,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/admin/merchants/{id}/suspension",
             patch(merchants::admin::set_suspension),
+        )
+        .route(
+            "/api/admin/notices",
+            get(notices::admin::list).post(notices::admin::create),
+        )
+        .route(
+            "/api/admin/notices/{id}",
+            put(notices::admin::update).delete(notices::admin::delete),
+        )
+        .route(
+            "/api/admin/notices/{id}/active",
+            patch(notices::admin::set_active),
+        )
+        .route(
+            "/api/admin/referral",
+            get(finance::referral::admin::get).put(finance::referral::admin::update),
+        )
+        .route(
+            "/api/admin/referral/rewards",
+            get(finance::referral::admin::rewards),
         )
         .route(
             "/api/admin/channel-tiers",

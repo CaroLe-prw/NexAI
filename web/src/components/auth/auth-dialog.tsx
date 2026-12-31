@@ -22,9 +22,12 @@ import {
 } from "@/lib/email";
 import { takeLoginRedirect } from "@/lib/login-redirect";
 import { listPublicOAuthProviders, type PublicOAuthProvider } from "@/lib/oauth";
+import { clearInviteCode, getInviteCode } from "@/lib/referral";
 import { cn } from "@/lib/utils";
 import { useAuth, type AuthMode } from "@/providers/auth-context";
 import { useToast } from "@/providers/toast-context";
+
+import { InviteCodeField } from "./invite-code-field";
 
 const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
   login: {
@@ -58,6 +61,8 @@ export function AuthDialog() {
   const [code, setCode] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<PublicOAuthProvider[]>([]);
+  const [inviteCode, setInviteCode] = useState<string | null>(null);
+  const [referralEnabled, setReferralEnabled] = useState(false);
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [featuresLoaded, setFeaturesLoaded] = useState(false);
   const [codeCountdown, setCodeCountdown] = useState(0);
@@ -65,6 +70,7 @@ export function AuthDialog() {
   const [submitting, setSubmitting] = useState(false);
 
   const copy = COPY[dialogMode];
+  const inviteValue = inviteCode ?? (dialogOpen ? getInviteCode() : "");
   const isLogin = dialogMode === "login";
   const isRegister = dialogMode === "register";
   const isForgot = dialogMode === "forgot";
@@ -135,7 +141,14 @@ export function AuthDialog() {
       }
       setSubmitting(true);
       try {
-        await registerWithCode(trimmedEmail, password, trimmedCode);
+        await registerWithCode(
+          trimmedEmail,
+          password,
+          trimmedCode,
+          referralEnabled ? inviteValue.trim() : "",
+        );
+        clearInviteCode();
+        setInviteCode(null);
         setPassword("");
         setCode("");
         setShowPwd(false);
@@ -171,6 +184,7 @@ export function AuthDialog() {
     getAuthFeatures(controller.signal)
       .then((features) => {
         setEmailEnabled(features.email_enabled);
+        setReferralEnabled(features.referral_enabled);
         setFeaturesLoaded(true);
       })
       .catch(() => {
@@ -198,6 +212,7 @@ export function AuthDialog() {
       setPassword("");
       setCode("");
       setCodeCountdown(0);
+      setInviteCode(null);
       setShowPwd(false);
     }}>
       <DialogContent className="space-y-5">
@@ -329,6 +344,15 @@ export function AuthDialog() {
                   </Button>
                 </div>
               </div>
+            )}
+
+            {isRegister && !registerClosed && referralEnabled && (
+              <InviteCodeField
+                id="auth-invite"
+                value={inviteValue}
+                disabled={submitting}
+                onValueChange={setInviteCode}
+              />
             )}
 
             {registerClosed && (

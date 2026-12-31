@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     LedgerInsert, ListParams, Page, WITHDRAWAL_REF_TYPE, WITHDRAWAL_STATUSES, WithdrawalRow,
     WithdrawalView, fetch_withdrawal, format_usd, insert_ledger, lock_merchant_wallet, parse_list,
-    select_withdrawals, trim_page, withdrawal_from, withdrawal_page,
+    referral, select_withdrawals, trim_page, withdrawal_from, withdrawal_page,
 };
 use crate::{
     auth::middleware::CurrentUser,
@@ -504,6 +504,7 @@ pub async fn refund_recharge(
         ApiError::RechargeOrderNotRefundable,
     )
     .await?;
+    referral::reverse(&mut tx, referral::Source::RechargeOrder(id)).await?;
     let view = fetch_recharge(&mut tx, id).await?;
     tx.commit()
         .await

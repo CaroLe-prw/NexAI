@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod merchant;
+pub mod referral;
 pub mod subsidy;
 
 use serde::{Deserialize, Serialize};

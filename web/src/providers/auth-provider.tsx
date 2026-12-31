@@ -4,6 +4,7 @@ import { onUnauthorized, request } from "@/lib/api"
 import { clearToken, getToken, setToken } from "@/lib/auth-token"
 import { setAmountsHidden } from "@/lib/format"
 import { setLoginRedirect } from "@/lib/login-redirect"
+import { captureInviteCode } from "@/lib/referral"
 
 import { useToast } from "./toast-context"
 import { AuthContext, type AuthMode, type AuthStatus, type User } from "./auth-context"
@@ -14,12 +15,14 @@ type LoginResult = {
   user: User
 }
 
+const arrivedByInvite = captureInviteCode()
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast()
   const [user, setUserState] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? "loading" : "ready"))
-  const [dialogOpen, setDialogOpen] = useState(false)
-  const [dialogMode, setDialogMode] = useState<AuthMode>("login")
+  const [dialogOpen, setDialogOpen] = useState(() => arrivedByInvite && !getToken())
+  const [dialogMode, setDialogMode] = useState<AuthMode>(arrivedByInvite ? "register" : "login")
   const userRef = useRef<User | null>(null)
 
   const setUser = useCallback((next: User | null) => {

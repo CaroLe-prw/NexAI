@@ -15,6 +15,8 @@ export type LedgerKind =
   | "refund"
   | "adjustment"
   | "probe_subsidy"
+  | "referral_transfer"
+  | "referral_reversal"
 
 export type ConsumerWallet = {
   id: string

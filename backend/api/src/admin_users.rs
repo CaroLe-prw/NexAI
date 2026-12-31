@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     auth::{middleware::CurrentUser, session},
     catalog::handlers::escape_like,
+    finance::referral,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -535,6 +536,16 @@ pub async fn adjust_wallet(
     .await
     .map_err(internal("insert adjustment ledger"))?;
     let entry_id = entry_id.ok_or(ApiError::WalletAdjustmentDuplicate)?;
+    if adjustment.wallet_kind == "consumer" && adjustment.amount_micros > 0 {
+        referral::reward(
+            &mut tx,
+            user_id,
+            referral::Source::Adjustment(entry_id),
+            adjustment.amount_micros,
+        )
+        .await
+        .map_err(internal("grant referral reward"))?;
+    }
     let entry: AdminLedgerView = sqlx::query_as(select_ledger!(
         "FROM ledger_entries e
          JOIN wallets w ON w.id = e.wallet_id
@@ -645,6 +656,7 @@ fn ledger_group_kinds(raw: Option<String>) -> Result<Option<Vec<String>>, ApiErr
         Some("earning") => &["earning"],
         Some("refund") => &["refund"],
         Some("subsidy") => &["probe_subsidy"],
+        Some("referral") => &["referral_transfer", "referral_reversal"],
         Some("withdraw") => &["withdraw_freeze", "withdraw_release", "withdraw_paid"],
         Some(_) => return Err(ApiError::BadRequest),
     };

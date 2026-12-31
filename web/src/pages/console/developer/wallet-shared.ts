@@ -4,7 +4,13 @@ import type { LedgerEntry, RechargeOrder, RechargeOrderStatus } from "@/lib/wall
 
 export type { RechargeOrderStatus }
 
-export type ConsumerLedgerKind = "recharge" | "usage" | "refund" | "adjustment"
+export type ConsumerLedgerKind =
+  | "recharge"
+  | "usage"
+  | "refund"
+  | "adjustment"
+  | "referral_transfer"
+  | "referral_reversal"
 
 export type RechargeOrderRecord = RechargeOrder
 
@@ -35,6 +41,8 @@ export const CONSUMER_LEDGER_META: Record<
   usage: { label: "调用扣费", variant: "outline" },
   refund: { label: "订单退款", variant: "secondary" },
   adjustment: { label: "平台调账", variant: "default" },
+  referral_transfer: { label: "返利转入", variant: "success" },
+  referral_reversal: { label: "返利扣回", variant: "secondary" },
 }
 
 export function ledgerKindMeta(kind: string): {

@@ -32,6 +32,7 @@ const DAILY_TTL_SECS: u64 = 24 * 60 * 60;
 pub struct AuthFeatures {
     email_enabled: bool,
     password_reset_enabled: bool,
+    referral_enabled: bool,
 }
 
 pub async fn features(
@@ -41,6 +42,7 @@ pub async fn features(
     Ok(ApiResponse::ok(AuthFeatures {
         email_enabled: enabled,
         password_reset_enabled: enabled,
+        referral_enabled: crate::finance::referral::is_enabled(&state.db).await?,
     }))
 }
 

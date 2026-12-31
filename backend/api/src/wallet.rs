@@ -21,6 +21,7 @@ use crate::{
     auth::middleware::CurrentUser,
     catalog::handlers::escape_like,
     epay::{self, PayRequest, QueryStatus},
+    finance::referral,
     gmpay,
     payment_gateways::{GatewayKind, LoadedGateway, load_gateway},
     response::{ApiError, ApiResponse, internal},
@@ -36,7 +37,7 @@ const EXPIRY_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_PAGE_SIZE: i64 = 50;
 const MAX_PAGE_SIZE: i64 = 100;
 const MAX_QUERY_LEN: usize = 100;
-const LEDGER_KINDS: [&str; 9] = [
+const LEDGER_KINDS: [&str; 11] = [
     "recharge",
     "usage",
     "earning",
@@ -46,6 +47,8 @@ const LEDGER_KINDS: [&str; 9] = [
     "refund",
     "adjustment",
     "probe_subsidy",
+    "referral_transfer",
+    "referral_reversal",
 ];
 const ORDER_STATUSES: [&str; 5] = ["pending", "paid", "failed", "closed", "refunded"];
 const ORDER_SUBJECT: &str = "账户余额充值";
@@ -811,6 +814,17 @@ async fn credit_order(
     if inserted.rows_affected() == 0 {
         return Err("ledger entry already exists");
     }
+    referral::reward(
+        &mut tx,
+        order.user_id,
+        referral::Source::RechargeOrder(order_id),
+        order.amount_micros,
+    )
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, %order_id, "grant referral reward");
+        "db referral reward"
+    })?;
     tx.commit().await.map_err(|_| "db commit")?;
     tracing::info!(%order_id, %gateway_id, trade_no, "recharge order paid");
     Ok(())

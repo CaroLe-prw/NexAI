@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{email::verify_register_code, password};
 use crate::{
+    finance::referral,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -12,6 +13,8 @@ pub struct Registration {
     email: String,
     password: String,
     code: String,
+    #[serde(default)]
+    invite_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -35,16 +38,21 @@ pub async fn register(
     if crate::mail::settings::load_active(&state).await?.is_none() {
         return Err(ApiError::EmailNotConfigured);
     }
+    let inviter_id = referral::resolve_inviter(&state.db, input.invite_code.as_deref()).await?;
     verify_register_code(&state, &email, &input.code).await?;
     let hash = password::hash(input.password).await?;
     let result = sqlx::query(
         "WITH new_user AS (
         INSERT INTO users (email, password_hash) VALUES ($1, $2)
         ON CONFLICT (lower(email)) DO NOTHING RETURNING id
+    ), new_referral AS (
+        INSERT INTO referrals (invitee_id, inviter_id)
+        SELECT id, $3 FROM new_user WHERE $3::uuid IS NOT NULL
     ) INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user",
     )
     .bind(&email)
     .bind(hash)
+    .bind(inviter_id)
     .execute(&state.db)
     .await
     .map_err(internal("create user"))?;

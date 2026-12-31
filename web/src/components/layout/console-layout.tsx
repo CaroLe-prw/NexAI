@@ -9,6 +9,7 @@ import {
   KeyRoundIcon,
   LayoutDashboardIcon,
   LogOutIcon,
+  MegaphoneIcon,
   MenuIcon,
   MoonIcon,
   NetworkIcon,
@@ -19,6 +20,7 @@ import {
   SunIcon,
   UserRoundIcon,
   UsersIcon,
+  UsersRoundIcon,
   WalletIcon,
   XIcon,
   type LucideIcon,
@@ -27,9 +29,14 @@ import { useEffect, useState } from "react"
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/brand/logo"
+import { NoticeBanner } from "@/components/notices/notice-banner"
+import { NoticeBell } from "@/components/notices/notice-bell"
+import { NoticePopup } from "@/components/notices/notice-popup"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
+import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
+import { useNotices } from "@/lib/use-notices"
 import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useAuth } from "@/providers/auth-context"
@@ -56,6 +63,12 @@ const ACCOUNT_ITEMS: NavItem[] = [
   { to: ACCOUNT_PATH, label: "个人中心", icon: UserRoundIcon },
 ]
 
+const REFERRAL_ITEM: NavItem = {
+  to: REFERRAL_PATH,
+  label: "邀请返利",
+  icon: UsersRoundIcon,
+}
+
 const MERCHANT_ITEMS: NavItem[] = [
   { to: "/console/merchant/channels", label: "渠道与报价", icon: NetworkIcon },
   { to: "/console/merchant/usage", label: "调用记录", icon: ActivityIcon },
@@ -78,10 +91,26 @@ export function ConsoleLayout() {
     refreshWithdrawalQueue,
   } = useAdminMock()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [referralVisible, setReferralVisible] = useState(false)
 
   const isDark = theme === "dark"
   const isRealAdmin = user?.role === "admin"
   const userId = user?.id
+  const { items: notices, markRead } = useNotices(userId)
+  const banners = notices.filter((notice) => notice.display === "banner" && !notice.is_read)
+  const popup = user?.read_only
+    ? null
+    : (notices.find((notice) => notice.display === "popup" && !notice.is_read) ?? null)
+  const referralRefreshKey = isRealAdmin ? location.pathname : ""
+
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    getReferralEntry(controller.signal)
+      .then(setReferralVisible)
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [userId, referralRefreshKey])
 
   useEffect(() => {
     if (!userId) return
@@ -156,13 +185,18 @@ export function ConsoleLayout() {
       badge: pendingWithdrawalCount || undefined,
       badgeTone: "warning",
     },
+    { to: "/console/admin/notices", label: "通知管理", icon: MegaphoneIcon },
     { to: "/console/admin/payment-config", label: "系统设置", icon: SlidersHorizontalIcon },
     { to: "/console/admin/logs", label: "全局调用日志", icon: FileSearchIcon },
   ]
 
   const allGroups = [
     { title: "开发者", items: developerItems, adminOnly: false },
-    { title: "账号", items: ACCOUNT_ITEMS, adminOnly: false },
+    {
+      title: "账号",
+      items: referralVisible ? [...ACCOUNT_ITEMS, REFERRAL_ITEM] : ACCOUNT_ITEMS,
+      adminOnly: false,
+    },
     ...(isMerchantActive ? [{ title: "商户中心", items: merchantItems, adminOnly: false }] : []),
     ...(isRealAdmin ? [{ title: "平台管理", items: adminItems, adminOnly: true }] : []),
   ]
@@ -346,6 +380,7 @@ export function ConsoleLayout() {
               <ArrowLeftIcon className="size-3.5" />
               <span className="hidden sm:inline">返回首页</span>
             </Link>
+            <NoticeBell notices={notices} onRead={markRead} />
             <Button
               variant="outline"
               size="icon-sm"
@@ -357,6 +392,10 @@ export function ConsoleLayout() {
             </Button>
           </div>
         </header>
+
+        {banners.map((notice) => (
+          <NoticeBanner key={notice.id} notice={notice} onClose={() => markRead([notice])} />
+        ))}
 
         {user?.read_only && (
           <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning sm:px-6">
@@ -381,6 +420,13 @@ export function ConsoleLayout() {
           )}
         </main>
       </div>
+
+      <NoticePopup
+        notice={popup}
+        onClose={() => {
+          if (popup) markRead([popup])
+        }}
+      />
     </div>
   )
 }

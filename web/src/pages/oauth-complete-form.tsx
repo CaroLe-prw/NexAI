@@ -2,6 +2,7 @@ import { Loader2Icon } from "lucide-react"
 import { useEffect, useState, type FormEvent } from "react"
 import { Link, useNavigate } from "react-router"
 
+import { InviteCodeField } from "@/components/auth/invite-code-field"
 import { LogoMark } from "@/components/brand/logo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,6 +12,7 @@ import { setToken } from "@/lib/auth-token"
 import { getAuthFeatures, sendRegisterCode } from "@/lib/email"
 import { takeLoginRedirect } from "@/lib/login-redirect"
 import { completeOAuthSignup, getPendingOAuthSignup, type PendingOAuthSignup } from "@/lib/oauth"
+import { clearInviteCode, getInviteCode } from "@/lib/referral"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
@@ -24,6 +26,8 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
   const [signup, setSignup] = useState<PendingOAuthSignup | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [emailEnabled, setEmailEnabled] = useState(false)
+  const [referralEnabled, setReferralEnabled] = useState(false)
+  const [inviteCode, setInviteCode] = useState(getInviteCode)
   const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
   const [password, setPassword] = useState("")
@@ -45,7 +49,9 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
       })
     getAuthFeatures()
       .then((features) => {
-        if (!cancelled) setEmailEnabled(features.email_enabled)
+        if (cancelled) return
+        setEmailEnabled(features.email_enabled)
+        setReferralEnabled(features.referral_enabled)
       })
       .catch(() => undefined)
     return () => {
@@ -126,7 +132,9 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
         email: trimmedEmail,
         code: code.trim(),
         password,
+        invite_code: referralEnabled ? inviteCode.trim() : "",
       })
+      clearInviteCode()
       setToken(result.token)
       await reloadUser()
       toast.success("以后也可以用邮箱和密码登录", "设置完成")
@@ -226,6 +234,15 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
             onValueChange={setConfirm}
           />
         </div>
+
+        {referralEnabled && !signup.email_locked && (
+          <InviteCodeField
+            id="complete-invite"
+            value={inviteCode}
+            disabled={submitting}
+            onValueChange={setInviteCode}
+          />
+        )}
 
         <Button
           type="submit"

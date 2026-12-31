@@ -17,7 +17,7 @@ const PUBLIC_AMOUNTS: [&str; 4] = [
 ];
 const MANUAL_KINDS: [&str; 2] = ["adjustment", "refund"];
 const PUBLIC_TOKENS: [&str; 2] = ["max_input_tokens", "max_output_tokens"];
-const SECRET_TEXT: [&str; 30] = [
+const SECRET_TEXT: [&str; 31] = [
     "account_name",
     "api_base_url",
     "api_key_hint",
@@ -27,6 +27,7 @@ const SECRET_TEXT: [&str; 30] = [
     "from_address",
     "from_name",
     "host",
+    "invite_code",
     "ip_blacklist",
     "ip_whitelist",
     "key_prefix",

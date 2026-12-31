@@ -873,6 +873,8 @@ export function WalletPage() {
                       ["usage", "调用扣费"],
                       ["refund", "订单退款"],
                       ["adjustment", "平台调账"],
+                      ["referral_transfer", "返利转入"],
+                      ["referral_reversal", "返利扣回"],
                     ] as const
                   ).map(([key, label]) => (
                     <button

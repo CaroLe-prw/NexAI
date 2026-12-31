@@ -78,6 +78,7 @@ export function completeOAuthSignup(input: {
   email: string
   code: string
   password: string
+  invite_code: string
 }) {
   return request<{ token: string }>("/api/auth/oauth/complete", { method: "POST", body: input })
 }

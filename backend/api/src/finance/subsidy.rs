@@ -30,6 +30,13 @@ pub struct SubsidyEntry {
     created_at_ms: i64,
 }
 
+#[derive(Serialize)]
+pub struct SubsidyPage {
+    #[serde(flatten)]
+    page: Page<SubsidyEntry>,
+    total_amount_micros: i64,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct SubsidySettings {
     enabled: bool,
@@ -47,12 +54,12 @@ pub async fn merchant_list(
     State(state): State<AppState>,
     current: CurrentUser,
     params: Result<Query<ListParams>, QueryRejection>,
-) -> Result<ApiResponse<Page<SubsidyEntry>>, ApiError> {
+) -> Result<ApiResponse<SubsidyPage>, ApiError> {
     let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
     let merchant = OwnedMerchant::load(&state.db, current.user_id).await?;
     let parsed = parse_list(params, &SUBSIDY_KINDS)?;
-    let total: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM probe_subsidies
+    let (total, total_amount_micros): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(amount_micros), 0)::bigint FROM probe_subsidies
          WHERE merchant_id = $1 AND ($2::text IS NULL OR kind = $2)",
     )
     .bind(merchant.id)
@@ -77,10 +84,13 @@ pub async fn merchant_list(
     .await
     .map_err(internal("list merchant subsidies"))?;
     trim_page(&mut items, parsed.limit);
-    Ok(ApiResponse::ok(Page {
-        items,
-        total,
-        next_cursor: None,
+    Ok(ApiResponse::ok(SubsidyPage {
+        page: Page {
+            items,
+            total,
+            next_cursor: None,
+        },
+        total_amount_micros,
     }))
 }
 

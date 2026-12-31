@@ -74,6 +74,11 @@ pub enum ApiError {
     OAuthLinkNotFound,
     OAuthLastLogin,
     DisplayNameInvalid,
+    ReferralCodeInvalid,
+    ReferralNothingToTransfer,
+    ReferralSettingsInvalid,
+    NoticeInvalid,
+    NoticeNotFound,
     EmailSettingsInvalid,
     EmailPasswordRequired,
     CatalogSyncRunning,
@@ -206,6 +211,11 @@ impl ApiError {
             Self::OAuthLastLogin => 10025,
             Self::DisplayNameInvalid => 10026,
             Self::LoginLocked => 10027,
+            Self::ReferralCodeInvalid => 10028,
+            Self::ReferralNothingToTransfer => 48001,
+            Self::ReferralSettingsInvalid => 48002,
+            Self::NoticeInvalid => 49001,
+            Self::NoticeNotFound => 49002,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -324,6 +334,10 @@ impl ApiError {
             | Self::OAuthPendingInvalid
             | Self::OAuthLinkExpired
             | Self::DisplayNameInvalid
+            | Self::ReferralCodeInvalid
+            | Self::ReferralNothingToTransfer
+            | Self::ReferralSettingsInvalid
+            | Self::NoticeInvalid
             | Self::EmailSettingsInvalid
             | Self::EmailPasswordRequired
             | Self::TagInvalid
@@ -423,6 +437,7 @@ impl ApiError {
             | Self::OAuthProviderNotFound
             | Self::OAuthLinkNotFound
             | Self::WalletNotFound
+            | Self::NoticeNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests | Self::PasswordAttemptsExceeded | Self::LoginLocked => {
@@ -468,6 +483,15 @@ impl ApiError {
             Self::OAuthLinkExists => "你已绑定过该登录方式，请先解绑再绑定新的账号",
             Self::OAuthLinkNotFound => "绑定记录不存在或已解绑",
             Self::OAuthLastLogin => "这是你唯一的登录方式，请先设置密码再解绑",
+            Self::ReferralCodeInvalid => "邀请码无效，请核对，或清空后继续注册",
+            Self::ReferralNothingToTransfer => "暂无可转入余额的返利额度",
+            Self::ReferralSettingsInvalid => {
+                "邀请返利配置不合法：比例 0%-100%，冻结期 0-8760 小时，有效期 0-3650 天，单人上限 0-1000000 美元"
+            }
+            Self::NoticeInvalid => {
+                "通知内容不合法：标题 1-100 字且不换行，内容 1-5000 字，结束时间须晚于开始时间"
+            }
+            Self::NoticeNotFound => "通知不存在或已删除",
             Self::DisplayNameInvalid => "显示名称最多 50 个字符，且不能包含换行等控制字符",
             Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
             Self::EmailSendFailed => "邮件发送失败，请稍后重试或联系管理员",

@@ -42,11 +42,11 @@ export async function listMerchantSubsidies(
   query: { status?: SubsidyKind; page?: number; limit?: number },
   signal?: AbortSignal,
 ) {
-  return normalizePage(
-    await request<Partial<Page<SubsidyEntry>>>(withQuery("/api/merchant/subsidies", query), {
-      signal,
-    }),
+  const data = await request<Partial<Page<SubsidyEntry> & { total_amount_micros: number }>>(
+    withQuery("/api/merchant/subsidies", query),
+    { signal },
   )
+  return { ...normalizePage(data), total_amount_micros: data?.total_amount_micros ?? null }
 }
 
 export function getSubsidySettings(signal?: AbortSignal) {

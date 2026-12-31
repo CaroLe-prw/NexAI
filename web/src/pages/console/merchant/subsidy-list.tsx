@@ -36,9 +36,16 @@ function TokenCount({ reported, billed }: { reported: number; billed: number }) 
 
 export function SubsidyList() {
   const [kind, setKind] = useState<"all" | SubsidyKind>("all")
+  const [amount, setAmount] = useState<number | null>(null)
   const load = useCallback(
-    (request: PageRequest, signal?: AbortSignal) =>
-      listMerchantSubsidies({ status: kind === "all" ? undefined : kind, ...request }, signal),
+    async (request: PageRequest, signal?: AbortSignal) => {
+      const page = await listMerchantSubsidies(
+        { status: kind === "all" ? undefined : kind, ...request },
+        signal,
+      )
+      if (!signal?.aborted) setAmount(page.total_amount_micros)
+      return page
+    },
     [kind],
   )
   const list = usePagedList(load, true, "检测补贴加载失败")
@@ -48,7 +55,12 @@ export function SubsidyList() {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold">检测补贴</h2>
-            <Badge variant="outline">{list.total}</Badge>
+            <Badge variant="outline">{list.total.toLocaleString("en-US")} 条</Badge>
+            {amount !== null && (
+              <Badge variant="success" className="font-mono">
+                合计 {formatSubsidyAmount(amount)}
+              </Badge>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             平台每次检测消耗的用量按你的倍率全额补贴，一次请求一条，实时入账；明细保留 90 天

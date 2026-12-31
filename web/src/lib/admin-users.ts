@@ -10,6 +10,7 @@ export type LedgerGroup =
   | "usage"
   | "earning"
   | "subsidy"
+  | "referral"
   | "refund"
   | "withdraw"
 

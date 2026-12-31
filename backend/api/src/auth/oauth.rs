@@ -22,6 +22,7 @@ use super::{
     password,
 };
 use crate::{
+    finance::referral,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
 };
@@ -386,6 +387,8 @@ pub struct CompleteInput {
     #[serde(default)]
     code: String,
     password: String,
+    #[serde(default)]
+    invite_code: Option<String>,
 }
 
 pub async fn pending(
@@ -429,11 +432,13 @@ pub async fn complete(
         }
         None => {
             let email = email::normalize_email(&input.email)?;
+            let inviter_id =
+                referral::resolve_inviter(&state.db, input.invite_code.as_deref()).await?;
             if signup.email.as_deref() != Some(email.as_str()) {
                 email::verify_register_code(&state, &email, &input.code).await?;
             }
             let hash = password::hash(input.password).await?;
-            create_user(&state.db, &signup, &email, &hash).await?
+            create_user(&state.db, &signup, &email, &hash, inviter_id).await?
         }
     };
     let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
@@ -468,6 +473,7 @@ async fn create_user(
     signup: &PendingSignup,
     email: &str,
     password_hash: &str,
+    inviter_id: Option<Uuid>,
 ) -> Result<Uuid, ApiError> {
     let mut tx = db.begin().await.map_err(internal("begin oauth signup"))?;
     let user_id: Uuid = sqlx::query_scalar(
@@ -476,12 +482,16 @@ async fn create_user(
              ON CONFLICT (lower(email)) DO NOTHING RETURNING id
          ), new_wallet AS (
              INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user
+         ), new_referral AS (
+             INSERT INTO referrals (invitee_id, inviter_id)
+             SELECT id, $4 FROM new_user WHERE $4::uuid IS NOT NULL
          )
          SELECT id FROM new_user",
     )
     .bind(email)
     .bind(signup.display_name.as_deref())
     .bind(password_hash)
+    .bind(inviter_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(internal("create oauth user"))?
