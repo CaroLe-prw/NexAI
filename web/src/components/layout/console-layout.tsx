@@ -18,6 +18,7 @@ import {
   SlidersHorizontalIcon,
   StoreIcon,
   SunIcon,
+  UserCogIcon,
   UserRoundIcon,
   UsersIcon,
   UsersRoundIcon,
@@ -35,6 +36,7 @@ import { NoticePopup } from "@/components/notices/notice-popup"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
+import { ADMINS_PATH, canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
 import { useNotices } from "@/lib/use-notices"
 import { cn } from "@/lib/utils"
@@ -95,6 +97,8 @@ export function ConsoleLayout() {
 
   const isDark = theme === "dark"
   const isRealAdmin = user?.role === "admin"
+  const canMerchants = canAdmin(user, "merchants")
+  const canFinance = canAdmin(user, "finance")
   const userId = user?.id
   const { items: notices, markRead } = useNotices(userId)
   const banners = notices.filter((notice) => notice.display === "banner" && !notice.is_read)
@@ -120,12 +124,12 @@ export function ConsoleLayout() {
   }, [userId, refreshMyMerchant])
 
   useEffect(() => {
-    if (!isRealAdmin) return
+    if (!canMerchants && !canFinance) return
     const controller = new AbortController()
-    void refreshMerchants(controller.signal)
-    void refreshWithdrawalQueue(controller.signal)
+    if (canMerchants) void refreshMerchants(controller.signal)
+    if (canFinance) void refreshWithdrawalQueue(controller.signal)
     return () => controller.abort()
-  }, [isRealAdmin, refreshMerchants, refreshWithdrawalQueue])
+  }, [canMerchants, canFinance, refreshMerchants, refreshWithdrawalQueue])
 
   const isMerchantActive = myMerchant?.status === "approved" || myMerchant?.status === "suspended"
 
@@ -166,7 +170,7 @@ export function ConsoleLayout() {
     },
   ]
 
-  const adminItems: NavItem[] = [
+  const allAdminItems: NavItem[] = [
     { to: "/console/admin", label: "运营总览", icon: LayoutDashboardIcon, end: true },
     { to: "/console/admin/models", label: "模型与定价", icon: BoxesIcon },
     {
@@ -188,7 +192,9 @@ export function ConsoleLayout() {
     { to: "/console/admin/notices", label: "通知管理", icon: MegaphoneIcon },
     { to: "/console/admin/payment-config", label: "系统设置", icon: SlidersHorizontalIcon },
     { to: "/console/admin/logs", label: "全局调用日志", icon: FileSearchIcon },
+    { to: ADMINS_PATH, label: "管理员", icon: UserCogIcon },
   ]
+  const adminItems = allAdminItems.filter((item) => canOpenAdminPath(user, item.to))
 
   const allGroups = [
     { title: "开发者", items: developerItems, adminOnly: false },
@@ -309,7 +315,7 @@ export function ConsoleLayout() {
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
-                <span>{user.read_only ? "只读访问" : user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
+                <span>{user.read_only ? "只读访问" : user.role === "admin" ? (isSuperAdmin(user) ? "超级管理员" : "普通管理员") : "已登录账号"}</span>
               </div>
             </Link>
             <div className="flex shrink-0 items-center">
@@ -405,11 +411,11 @@ export function ConsoleLayout() {
         )}
 
         <main className="w-full flex-1 p-4 sm:p-6 lg:p-8">
-          {isOnAdminRoute && !isRealAdmin ? (
+          {isOnAdminRoute && !canOpenAdminPath(user, location.pathname) ? (
             <div className="mx-auto my-16 max-w-md rounded-2xl border bg-card p-6 text-center shadow-xs">
               <div className="text-base font-bold">无平台管理权限</div>
               <p className="mt-1.5 text-xs text-muted-foreground">
-                当前账号不是平台管理员，无法访问平台管理页面。
+                当前账号没有这个页面的权限，需要的话请联系超级管理员。
               </p>
               <Button variant="outline" className="mt-4" onClick={() => navigate("/console/keys")}>
                 前往开发者工作台

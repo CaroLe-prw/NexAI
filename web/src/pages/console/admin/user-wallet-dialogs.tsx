@@ -34,9 +34,11 @@ import {
   type WalletAdjustmentInput,
   type WalletKind,
 } from "@/lib/admin-users"
+import { isSuperAdmin } from "@/lib/admin-access"
 import { formatTimestampMinutes, formatUsdFromMicros, usdInputToMicros } from "@/lib/format"
 import { usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 import {
@@ -65,6 +67,7 @@ export function UserWalletDetailDialog({
   onOpenAdjust: (user: AdminUser, walletKind: WalletKind) => void
   onKickSessions: (user: AdminUser) => void
 }) {
+  const { user: viewer } = useAuth()
   const [walletFilter, setWalletFilter] = useState<"all" | WalletKind>("all")
   const [groupFilter, setGroupFilter] = useState<"all" | LedgerGroup>("all")
   const userId = user?.id ?? null
@@ -92,6 +95,7 @@ export function UserWalletDetailDialog({
 
   const consumerBalance = user.consumer_wallet?.balance_micros ?? 0
   const consumerNegative = consumerBalance < 0
+  const locked = user.role === "admin" && !isSuperAdmin(viewer)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -133,7 +137,7 @@ export function UserWalletDetailDialog({
                 在线会话：
                 <strong className="font-mono text-foreground">{user.active_sessions}</strong>
               </div>
-              {user.active_sessions > 0 && (
+              {user.active_sessions > 0 && !locked && (
                 <Button
                   size="xs"
                   variant="outline"
@@ -184,6 +188,7 @@ export function UserWalletDetailDialog({
                 <Button
                   size="xs"
                   variant="outline"
+                  disabled={locked}
                   onClick={() => onOpenAdjust(user, "consumer")}
                 >
                   <CoinsIcon />
@@ -242,6 +247,7 @@ export function UserWalletDetailDialog({
                   <Button
                     size="xs"
                     variant="outline"
+                    disabled={locked}
                     onClick={() => onOpenAdjust(user, "merchant")}
                   >
                     <CoinsIcon />

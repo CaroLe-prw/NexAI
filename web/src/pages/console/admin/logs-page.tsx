@@ -45,10 +45,12 @@ import {
   formatTokens,
   formatUsdFromMicros,
 } from "@/lib/format"
+import { canAdmin } from "@/lib/admin-access"
 import { listMerchants } from "@/lib/merchants"
 import { listAdminChannels } from "@/lib/supervision"
 import {
   configuredProtocols,
+  PROTOCOLS,
   formatMicroUsdSmart,
   formatTimestampSeconds,
   protocolLabel,
@@ -59,6 +61,7 @@ import {
 } from "@/lib/usage"
 import { isAbortError, useDebounced, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 import { AdminLogDetailDialog } from "./logs-detail-dialog"
@@ -68,6 +71,7 @@ const EXPORT_MAX_ROWS = 5000
 
 export function AdminLogsPage() {
   const { toast } = useToast()
+  const canReadChannels = canAdmin(useAuth().user, "merchants")
 
   const [search, setSearch] = useState("")
   const [userEmail, setUserEmail] = useState("")
@@ -133,7 +137,7 @@ export function AdminLogsPage() {
     Promise.all([
       listMerchants(controller.signal),
       listBaseModels(controller.signal),
-      listAdminChannels(controller.signal),
+      canReadChannels ? listAdminChannels(controller.signal) : null,
     ])
       .then(([merchants, models, channels]) => {
         setMerchantOptions(
@@ -142,14 +146,18 @@ export function AdminLogsPage() {
             .map((m) => [m.id, m.slug ? `${m.name} (${m.slug})` : m.name]),
         )
         setModelOptions((models?.items ?? []).map((m) => m.id).sort())
-        setProtocolOptions(configuredProtocols((channels?.items ?? []).map((c) => c.protocol)))
+        setProtocolOptions(
+          channels
+            ? configuredProtocols((channels.items ?? []).map((c) => c.protocol))
+            : [...PROTOCOLS],
+        )
       })
       .catch((error: unknown) => {
         if (isAbortError(error)) return
         toast.error(errorMessage(error), "筛选项加载失败")
       })
     return () => controller.abort()
-  }, [toast])
+  }, [toast, canReadChannels])
 
   const gmvMicros = summary?.cost_micros ?? 0
   const merchantMicros = summary?.merchant_earning_micros ?? 0

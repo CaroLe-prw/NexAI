@@ -119,7 +119,7 @@ export async function getUsageSummary(
   return { ...EMPTY_SUMMARY, ...data }
 }
 
-const PROTOCOLS: UsageProtocol[] = ["anthropic", "openai", "gemini"]
+export const PROTOCOLS: UsageProtocol[] = ["anthropic", "openai", "gemini"]
 
 export function configuredProtocols(values: string[]): UsageProtocol[] {
   return PROTOCOLS.filter((protocol) => values.includes(protocol))

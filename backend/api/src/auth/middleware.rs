@@ -12,7 +12,6 @@ use crate::{response::ApiError, secure::limit, state::AppState};
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
     pub user_id: Uuid,
-    pub role: String,
     pub token: String,
     pub read_only: bool,
 }
@@ -40,23 +39,11 @@ pub async fn require_auth(
     limit::user(&state, session.user_id, request.uri().path()).await?;
     request.extensions_mut().insert(CurrentUser {
         user_id: session.user_id,
-        role: session.role,
         token,
         read_only: session.read_only,
     });
     if session.read_only {
         return share::serve_read_only(request, next).await;
-    }
-    Ok(next.run(request).await)
-}
-
-pub async fn require_admin(request: Request, next: Next) -> Result<Response, ApiError> {
-    let user = request
-        .extensions()
-        .get::<CurrentUser>()
-        .ok_or(ApiError::Unauthorized)?;
-    if user.role != "admin" {
-        return Err(ApiError::Forbidden);
     }
     Ok(next.run(request).await)
 }

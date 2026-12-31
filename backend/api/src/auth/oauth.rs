@@ -356,9 +356,7 @@ enum Resolution {
 #[derive(sqlx::FromRow)]
 struct AccountRow {
     id: Uuid,
-    email: String,
     status: String,
-    has_password: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -367,7 +365,6 @@ struct PendingSignup {
     provider_user_id: String,
     display_name: Option<String>,
     email: Option<String>,
-    user_id: Option<Uuid>,
     #[serde(default)]
     account_name: Option<String>,
 }
@@ -376,7 +373,6 @@ struct PendingSignup {
 pub struct PendingView {
     provider_name: &'static str,
     email: Option<String>,
-    email_locked: bool,
 }
 
 #[derive(Deserialize)]
@@ -386,7 +382,8 @@ pub struct CompleteInput {
     email: String,
     #[serde(default)]
     code: String,
-    password: String,
+    #[serde(default)]
+    password: Option<String>,
     #[serde(default)]
     invite_code: Option<String>,
 }
@@ -401,7 +398,6 @@ pub async fn pending(
     Ok(ApiResponse::ok(PendingView {
         provider_name: provider.name(),
         email: signup.email,
-        email_locked: signup.user_id.is_some(),
     }))
 }
 
@@ -412,35 +408,21 @@ pub async fn complete(
     let Json(input) = payload?;
     let ticket = input.ticket.trim();
     let signup = load_pending(&state, ticket).await?;
-    password::validate(&input.password)?;
-    let user_id = match signup.user_id {
-        Some(user_id) => {
-            let hash = password::hash(input.password).await?;
-            let updated = sqlx::query(
-                "UPDATE users SET password_hash = $1
-                 WHERE id = $2 AND password_hash IS NULL AND status = 'active'",
-            )
-            .bind(hash)
-            .bind(user_id)
-            .execute(&state.db)
-            .await
-            .map_err(internal("set oauth user password"))?;
-            if updated.rows_affected() != 1 {
-                return Err(ApiError::OAuthPendingInvalid);
-            }
-            user_id
-        }
-        None => {
-            let email = email::normalize_email(&input.email)?;
-            let inviter_id =
-                referral::resolve_inviter(&state.db, input.invite_code.as_deref()).await?;
-            if signup.email.as_deref() != Some(email.as_str()) {
-                email::verify_register_code(&state, &email, &input.code).await?;
-            }
-            let hash = password::hash(input.password).await?;
-            create_user(&state.db, &signup, &email, &hash, inviter_id).await?
-        }
+    let email = email::normalize_email(&input.email)?;
+    let email_verified = signup.email.as_deref() == Some(email.as_str());
+    let raw_password = input.password.filter(|raw| !raw.is_empty());
+    if let Some(raw) = &raw_password {
+        password::validate(raw)?;
+    }
+    let inviter_id = referral::resolve_inviter(&state.db, input.invite_code.as_deref()).await?;
+    if !email_verified {
+        email::verify_register_code(&state, &email, &input.code).await?;
+    }
+    let hash = match raw_password {
+        Some(raw) => Some(password::hash(raw).await?),
+        None => None,
     };
+    let user_id = create_user(&state.db, &signup, &email, hash.as_deref(), inviter_id).await?;
     let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
     redis::cmd("DEL")
         .arg(pending_key(ticket))
@@ -472,7 +454,7 @@ async fn create_user(
     db: &PgPool,
     signup: &PendingSignup,
     email: &str,
-    password_hash: &str,
+    password_hash: Option<&str>,
     inviter_id: Option<Uuid>,
 ) -> Result<Uuid, ApiError> {
     let mut tx = db.begin().await.map_err(internal("begin oauth signup"))?;
@@ -891,7 +873,7 @@ async fn resolve_user(
     identity: &Identity,
 ) -> Result<Resolution, sqlx::Error> {
     let linked: Option<AccountRow> = sqlx::query_as(
-        "SELECT u.id, u.email, u.status, u.password_hash IS NOT NULL AS has_password
+        "SELECT u.id, u.status
          FROM oauth_accounts a JOIN users u ON u.id = a.user_id
          WHERE a.provider = $1 AND a.provider_user_id = $2",
     )
@@ -909,7 +891,7 @@ async fn resolve_user(
         .bind(identity.account_name.as_deref())
         .execute(db)
         .await?;
-        return Ok(resolve_account(provider, identity, account));
+        return Ok(resolve_account(&account));
     }
 
     let email = identity
@@ -918,7 +900,7 @@ async fn resolve_user(
         .filter(|email| identity.email_verified && is_valid_email(email));
     if let Some(email) = email {
         let owner: Option<AccountRow> = sqlx::query_as(
-            "SELECT id, email, status, password_hash IS NOT NULL AS has_password
+            "SELECT id, status
              FROM users WHERE lower(email) = lower($1)",
         )
         .bind(email)
@@ -935,7 +917,7 @@ async fn resolve_user(
             .bind(identity.account_name.as_deref())
             .execute(db)
             .await?;
-            return Ok(resolve_account(provider, identity, account));
+            return Ok(resolve_account(&account));
         }
     }
     Ok(Resolution::Pending(PendingSignup {
@@ -943,26 +925,16 @@ async fn resolve_user(
         provider_user_id: identity.id.clone(),
         display_name: identity.name.clone(),
         email: email.map(str::to_ascii_lowercase),
-        user_id: None,
         account_name: identity.account_name.clone(),
     }))
 }
 
-fn resolve_account(provider: Provider, identity: &Identity, account: AccountRow) -> Resolution {
-    if account.status != "active" {
-        return Resolution::Disabled;
+fn resolve_account(account: &AccountRow) -> Resolution {
+    if account.status == "active" {
+        Resolution::Login(account.id)
+    } else {
+        Resolution::Disabled
     }
-    if account.has_password {
-        return Resolution::Login(account.id);
-    }
-    Resolution::Pending(PendingSignup {
-        provider: provider.key().to_owned(),
-        provider_user_id: identity.id.clone(),
-        display_name: identity.name.clone(),
-        email: Some(account.email),
-        user_id: Some(account.id),
-        account_name: identity.account_name.clone(),
-    })
 }
 
 async fn load(db: &PgPool, provider: Provider) -> Result<ProviderRow, ApiError> {

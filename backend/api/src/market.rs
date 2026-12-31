@@ -1,3 +1,5 @@
+pub mod guest;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
@@ -472,18 +474,27 @@ pub async fn merchants(
     _current: CurrentUser,
     params: Result<Query<MarketParams>, QueryRejection>,
 ) -> Result<ApiResponse<MarketView>, ApiError> {
-    let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
-    let window = MarketWindow::parse(params.window.as_deref()).ok_or(ApiError::BadRequest)?;
-    let cache_key = format!("market:merchants:{}", window.as_str());
+    let window = parse_window(params)?;
+    Ok(ApiResponse::ok(cached_view(&state, window).await?))
+}
 
-    if let Some(view) = read_cache(&state, &cache_key).await
+fn parse_window(
+    params: Result<Query<MarketParams>, QueryRejection>,
+) -> Result<MarketWindow, ApiError> {
+    let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
+    MarketWindow::parse(params.window.as_deref()).ok_or(ApiError::BadRequest)
+}
+
+async fn cached_view(state: &AppState, window: MarketWindow) -> Result<MarketView, ApiError> {
+    let cache_key = format!("market:merchants:{}", window.as_str());
+    if let Some(view) = read_cache(state, &cache_key).await
         && !view.has_due_multiplier(now_ms())
     {
-        return Ok(ApiResponse::ok(view));
+        return Ok(view);
     }
-    let view = build_view(&state, window).await?;
-    write_cache(&state, &cache_key, &view).await;
-    Ok(ApiResponse::ok(view))
+    let view = build_view(state, window).await?;
+    write_cache(state, &cache_key, &view).await;
+    Ok(view)
 }
 
 async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView, ApiError> {

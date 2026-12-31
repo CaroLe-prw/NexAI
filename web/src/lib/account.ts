@@ -19,6 +19,7 @@ export type Account = {
   email: string
   display_name: string | null
   role: "user" | "admin"
+  is_super_admin?: boolean
   has_password: boolean
   created_at_ms: number
   last_login_at_ms: number | null

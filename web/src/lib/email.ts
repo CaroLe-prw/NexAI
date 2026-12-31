@@ -49,6 +49,13 @@ export function resetPassword(token: string, password: string) {
   })
 }
 
+export function setFirstPassword(newPassword: string) {
+  return request<unknown>("/api/auth/password/set", {
+    method: "POST",
+    body: { new_password: newPassword },
+  })
+}
+
 export function changePassword(currentPassword: string, newPassword: string) {
   return request<unknown>("/api/auth/password/change", {
     method: "POST",

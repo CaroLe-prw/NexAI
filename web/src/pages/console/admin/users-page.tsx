@@ -12,6 +12,7 @@ import {
   Undo2Icon,
   UsersIcon,
   WalletIcon,
+  ShieldPlusIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
@@ -46,9 +47,11 @@ import {
   type PageRequest,
 } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
+import { isSuperAdmin } from "@/lib/admin-access"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
+import { AdminGrantDialog, type GrantTarget } from "./admin-grant-dialog"
 import { UserWalletDetailDialog, WalletAdjustmentDialog } from "./user-wallet-dialogs"
 import { formatSignedUsdFromMicros, LEDGER_GROUP_OPTIONS, ledgerKindMeta } from "./users-shared"
 
@@ -64,6 +67,8 @@ function userInitial(user: AdminUser): string {
 export function AdminUsersPage() {
   const { toast } = useToast()
   const { user: currentUser } = useAuth()
+  const isSuper = isSuperAdmin(currentUser)
+  const [grantTarget, setGrantTarget] = useState<GrantTarget | null>(null)
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawTab = searchParams.get("tab")
@@ -718,16 +723,35 @@ export function AdminUsersPage() {
                               <Button
                                 size="xs"
                                 variant="outline"
+                                disabled={u.role === "admin" && !isSuper}
+                                title={
+                                  u.role === "admin" && !isSuper
+                                    ? "只有超级管理员可以调整管理员的余额"
+                                    : undefined
+                                }
                                 onClick={() => setAdjustTarget({ user: u, walletKind: "consumer" })}
                               >
                                 <CoinsIcon />
                                 调账
                               </Button>
+                              {isSuper && !isSelf && !isDisabled && u.role !== "admin" && (
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setGrantTarget({ user_id: u.id, email: u.email, access: null })
+                                  }
+                                >
+                                  <ShieldPlusIcon />
+                                  设为管理员
+                                </Button>
+                              )}
                               {isDisabled ? (
                                 <Button
                                   size="xs"
                                   variant="outline"
                                   className="text-success hover:border-success/40 hover:bg-success/10 hover:text-success"
+                                  disabled={u.role === "admin" && !isSuper}
                                   onClick={() => setStatusToggleTarget(u)}
                                 >
                                   <Undo2Icon />
@@ -986,6 +1010,18 @@ export function AdminUsersPage() {
         tone={statusToggleTarget?.status === "active" ? "destructive" : "default"}
         onConfirm={() => void handleConfirmToggleStatus()}
       />
+
+      {grantTarget && (
+        <AdminGrantDialog
+          target={grantTarget}
+          onClose={() => setGrantTarget(null)}
+          onSaved={() => {
+            const id = grantTarget.user_id
+            setGrantTarget(null)
+            void refreshUser(id)
+          }}
+        />
+      )}
 
       {/* 仅踢出全部会话二次确认 */}
       <ConfirmDialog

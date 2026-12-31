@@ -11,7 +11,7 @@ import {
   SparklesIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Link } from "react-router"
+import { Link, useSearchParams } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
@@ -56,6 +56,7 @@ import { cn } from "@/lib/utils"
 
 import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
+import { useMarketGuest } from "./market-guest"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { FingerprintRow } from "./fingerprint-status"
 import { InjectionRow, InjectionValue } from "./injection-row"
@@ -177,6 +178,7 @@ function candyScore(merchant: MarketMerchant): string {
 }
 
 function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
+  const requireLogin = useMarketGuest()
   const [open, setOpen] = useState(false)
   const latest = merchant.latest_pelican
   const probes = merchant.recent_pelicans
@@ -196,7 +198,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
               <button
                 type="button"
                 aria-label={`查看 ${merchantCode(merchant)} ${merchant.channel_label} 的绘图历史`}
-                onClick={() => setOpen(true)}
+                onClick={() => (requireLogin ? requireLogin(merchant.id) : setOpen(true))}
                 className={cn(
                   "size-12 shrink-0 cursor-pointer overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50",
                   latest.verdict !== "passed" && "border-destructive/60",
@@ -212,7 +214,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
             }
           />
           <TooltipContent className="text-xs">
-            点击查看绘图历史 · 最新一次{latest.verdict === "passed" ? "通过" : "未通过"} ·{" "}
+            {requireLogin ? "登录后查看绘图历史" : "点击查看绘图历史"} · 最新一次{latest.verdict === "passed" ? "通过" : "未通过"} ·{" "}
             {formatSlotTime(latest.created_at_ms)} · {latest.base_model_id}
           </TooltipContent>
         </Tooltip>
@@ -272,7 +274,10 @@ function formatClockTime(ms: number): string {
 }
 
 export function MarketPage() {
-
+  const requireLogin = useMarketGuest()
+  const isGuest = requireLogin !== null
+  const [searchParams, setSearchParams] = useSearchParams()
+  const linkedChannel = isGuest ? null : searchParams.get("channel")
   const [viewMode, setViewMode] = useState<ViewMode>("grid")
   const [timeWindow, setTimeWindow] = useState<MarketWindow>("2h")
   const [sortMode, setSortMode] = useState<SortMode>("recommended")
@@ -287,7 +292,7 @@ export function MarketPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getMarket(timeWindow, controller.signal)
+    getMarket(timeWindow, controller.signal, isGuest)
       .then((next) => {
         setMarket(next)
         setLoadError(null)
@@ -300,7 +305,7 @@ export function MarketPage() {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [timeWindow, reloadToken])
+  }, [timeWindow, reloadToken, isGuest])
 
   const allMerchants = useMemo(() => market?.merchants ?? [], [market])
   const categories = useMemo(
@@ -430,6 +435,18 @@ export function MarketPage() {
     if (next === activeVendor) return
     setVendorFilter(next)
     setModelFilter("all")
+  }
+
+  const shownMerchant = activeMerchant
+    ? (allMerchants.find((m) => m.id === activeMerchant.id) ?? activeMerchant)
+    : (allMerchants.find((m) => m.id === linkedChannel) ?? null)
+
+  function closeMerchant() {
+    setActiveMerchant(null)
+    if (!linkedChannel) return
+    const next = new URLSearchParams(searchParams)
+    next.delete("channel")
+    setSearchParams(next, { replace: true })
   }
 
   function openMerchant(merchant: MarketMerchant) {
@@ -625,7 +642,7 @@ export function MarketPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索商户编号、渠道类型或模型..."
+                  placeholder={isGuest ? "搜索渠道类型或模型..." : "搜索商户编号、渠道类型或模型..."}
                   className="h-8 rounded-xl pl-8 text-xs"
                 />
               </div>
@@ -708,27 +725,47 @@ export function MarketPage() {
                 )}
               </div>
               <p className="text-xs text-muted-foreground">
-                直接请求标准模型 ID 按价格或延迟自动选路；也可点击任意商户复制{" "}
-                <code className="font-mono text-foreground">slug/model</code> 锁定专线直连。
+                {isGuest ? (
+                  "一个 API 密钥就能调用全部模型，按价格或延迟自动选择商户，也可以指定商户。"
+                ) : (
+                  <>
+                    直接请求标准模型 ID 按价格或延迟自动选路；也可点击任意商户复制{" "}
+                    <code className="font-mono text-foreground">slug/model</code> 锁定专线直连。
+                  </>
+                )}
               </p>
             </div>
           </div>
 
-          <Link
-            to="/console/keys?mode=smart"
-            className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-          >
-            <KeyRoundIcon className="size-3.5" />
-            创建 API 密钥
-          </Link>
+          {requireLogin ? (
+            <Button size="sm" className="shrink-0" onClick={() => requireLogin()}>
+              <KeyRoundIcon />
+              登录后创建 API 密钥
+            </Button>
+          ) : (
+            <Link
+              to="/console/keys?mode=smart"
+              className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <KeyRoundIcon className="size-3.5" />
+              创建 API 密钥
+            </Link>
+          )}
         </div>
 
         {loadError && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
             <span>{loadError}</span>
-            <Button size="xs" variant="outline" onClick={handleRefresh}>
-              重新加载
-            </Button>
+            <div className="flex gap-2">
+              {requireLogin && (
+                <Button size="xs" onClick={() => requireLogin()}>
+                  登录查看
+                </Button>
+              )}
+              <Button size="xs" variant="outline" onClick={handleRefresh}>
+                重新加载
+              </Button>
+            </div>
           </div>
         )}
 
@@ -796,14 +833,11 @@ export function MarketPage() {
 
         {/* 商户在售模型与调用示例弹窗 */}
         <MarketMerchantDialog
-          open={activeMerchant !== null}
+          open={shownMerchant !== null}
           onOpenChange={(open) => {
-            if (!open) setActiveMerchant(null)
+            if (!open) closeMerchant()
           }}
-          merchant={
-            activeMerchant &&
-            (allMerchants.find((m) => m.id === activeMerchant.id) ?? activeMerchant)
-          }
+          merchant={shownMerchant}
           initialModelFilter={modelFilter}
         />
       </div>
@@ -827,6 +861,7 @@ function MerchantGridCard({
   const healthMeta = MARKET_HEALTH_META[merchant.health]
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
+  const requireLogin = useMarketGuest()
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
   return (
@@ -885,7 +920,9 @@ function MerchantGridCard({
                 render={
                   <button
                     type="button"
-                    onClick={() => setLightboxOpen(true)}
+                    onClick={() =>
+                      requireLogin ? requireLogin(merchant.id) : setLightboxOpen(true)
+                    }
                     className="relative h-[120px] w-28 shrink-0 overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50"
                   >
                     <img
@@ -908,7 +945,8 @@ function MerchantGridCard({
                 }
               />
               <TooltipContent className="text-xs">
-                点击查看绘图历史 · 最新 {formatSlotTime(merchant.latest_pelican.created_at_ms)} ·{" "}
+                {requireLogin ? "登录后查看绘图历史" : "点击查看绘图历史"} · 最新{" "}
+                {formatSlotTime(merchant.latest_pelican.created_at_ms)} ·{" "}
                 {merchant.latest_pelican.base_model_id}
               </TooltipContent>
             </Tooltip>
@@ -1003,7 +1041,10 @@ function MerchantGridCard({
           </Button>
         </div>
 
-        <Button size="xs" onClick={onOpenDetail}>
+        <Button
+          size="xs"
+          onClick={() => (requireLogin ? requireLogin(merchant.id) : onOpenDetail())}
+        >
           使用此商户
         </Button>
       </div>
@@ -1081,6 +1122,7 @@ function MerchantTableView({
   anchor: TimelineAnchor
   onOpenDetail: (merchant: MarketMerchant) => void
 }) {
+  const requireLogin = useMarketGuest()
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
       <div className="border-b bg-muted/20 px-4 py-2 text-[12px] text-muted-foreground">
@@ -1223,7 +1265,12 @@ function MerchantTableView({
                   </td>
 
                   <td className="px-4 py-3.5 text-right">
-                    <Button size="xs" onClick={() => onOpenDetail(merchant)}>
+                    <Button
+                      size="xs"
+                      onClick={() =>
+                        requireLogin ? requireLogin(merchant.id) : onOpenDetail(merchant)
+                      }
+                    >
                       使用此商户
                     </Button>
                   </td>

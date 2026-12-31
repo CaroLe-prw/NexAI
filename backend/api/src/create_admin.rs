@@ -32,6 +32,8 @@ pub async fn run(db: &PgPool, email: Option<String>) -> Result<(), Box<dyn Error
     sqlx::query(
         "WITH new_user AS (
             INSERT INTO users (email, password_hash, role) VALUES ($1, $2, 'admin') RETURNING id
+        ), new_grant AS (
+            INSERT INTO admin_grants (user_id, is_super) SELECT id, TRUE FROM new_user
         ) INSERT INTO wallets (user_id, kind) SELECT id, 'consumer' FROM new_user",
     )
     .bind(&email)

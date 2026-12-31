@@ -43,6 +43,7 @@ import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { TimePriceBadge } from "./time-price-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
+import { useMarketGuest } from "./market-guest"
 
 const HEALTH_META: Record<
   MarketHealth,
@@ -98,6 +99,7 @@ function MarketMerchantDialogBody({
   onClose: () => void
 }) {
   const { toast } = useToast()
+  const requireLogin = useMarketGuest()
   const sortedListings = useMemo(
     () =>
       [...merchant.listings].sort(
@@ -284,7 +286,9 @@ resp = client.chat.completions.create(
                           ? `${listing.rpm_limit.toLocaleString("en-US")} RPM`
                           : "不限 RPM"}
                       </span>
-                      <span>今日 {listing.today_requests.toLocaleString("en-US")} 次</span>
+                      {!requireLogin && (
+                        <span>今日 {listing.today_requests.toLocaleString("en-US")} 次</span>
+                      )}
                     </div>
                   </div>
 
@@ -303,23 +307,25 @@ resp = client.chat.completions.create(
                       </div>
                     </div>
 
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setSelectedModelId(listing.base_model_id)
-                        void copyText(prefixed, listing.id, "指定商户调用名")
-                      }}
-                    >
-                      {copiedId === listing.id ? (
-                        <CheckIcon className="text-success" />
-                      ) : (
-                        <CopyIcon />
-                      )}
-                      {copiedId === listing.id ? "已复制" : "复制 slug/model"}
-                    </Button>
+                    {!requireLogin && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          setSelectedModelId(listing.base_model_id)
+                          void copyText(prefixed, listing.id, "指定商户调用名")
+                        }}
+                      >
+                        {copiedId === listing.id ? (
+                          <CheckIcon className="text-success" />
+                        ) : (
+                          <CopyIcon />
+                        )}
+                        {copiedId === listing.id ? "已复制" : "复制 slug/model"}
+                      </Button>
+                    )}
                   </div>
                 </div>
               )
@@ -329,77 +335,93 @@ resp = client.chat.completions.create(
 
         <FingerprintSection listings={sortedListings} formatTime={formatProbeTime} />
 
-        <QualitySection channelId={merchant.id} />
+        {!requireLogin && (
+          <>
+            <QualitySection channelId={merchant.id} />
 
-        {/* 快速调用示例 */}
-        <section className="space-y-2.5 rounded-2xl border bg-background p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <TerminalIcon className="size-3.5 text-primary" />
-              <span>锁定此商户调用示例</span>
-              <code className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[12px] text-primary">
-                {prefixedTarget}
-              </code>
-            </div>
+            {/* 快速调用示例 */}
+            <section className="space-y-2.5 rounded-2xl border bg-background p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <TerminalIcon className="size-3.5 text-primary" />
+                  <span>锁定此商户调用示例</span>
+                  <code className="rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[12px] text-primary">
+                    {prefixedTarget}
+                  </code>
+                </div>
 
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ["curl", "cURL"],
-                  ["python", "OpenAI Python"],
-                ] as const
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      ["curl", "cURL"],
+                      ["python", "OpenAI Python"],
+                    ] as const
+                  ).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setSnippetMode(mode)}
+                      className={cn(
+                        "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
+                        snippetMode === mode
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-card text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative">
+                <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3 font-mono text-[12px] leading-relaxed text-foreground">
+                  <code>{snippet}</code>
+                </pre>
+                <Button
                   type="button"
-                  onClick={() => setSnippetMode(mode)}
-                  className={cn(
-                    "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",
-                    snippetMode === mode
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "bg-card text-muted-foreground hover:text-foreground",
-                  )}
+                  size="xs"
+                  variant="outline"
+                  className="absolute top-2 right-2 bg-card"
+                  onClick={() => void copyText(snippet, "snippet", "调用示例")}
                 >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="relative">
-            <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3 font-mono text-[12px] leading-relaxed text-foreground">
-              <code>{snippet}</code>
-            </pre>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              className="absolute top-2 right-2 bg-card"
-              onClick={() => void copyText(snippet, "snippet", "调用示例")}
-            >
-              {copiedId === "snippet" ? <CheckIcon /> : <CopyIcon />}
-              {copiedId === "snippet" ? "已复制" : "复制"}
-            </Button>
-          </div>
-        </section>
+                  {copiedId === "snippet" ? <CheckIcon /> : <CopyIcon />}
+                  {copiedId === "snippet" ? "已复制" : "复制"}
+                </Button>
+              </div>
+            </section>
+          </>
+        )}
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-muted/15 px-6 py-3">
         <span className="text-[12px] text-muted-foreground">
-          点击任意模型行即可切换下方代码片段的调用目标
+          {requireLogin ? "登录后可以查看检测详情和调用示例" : "点击任意模型行即可切换下方代码片段的调用目标"}
         </span>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={onClose}>
             关闭
           </Button>
-          <Link
-            to={`/console/keys?merchant=${encodeURIComponent(merchant.id)}`}
-            onClick={onClose}
-            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
-          >
-            <KeyRoundIcon className="size-3.5" />
-            用此商户创建密钥
-          </Link>
+          {requireLogin ? (
+            <Button
+              onClick={() => {
+                onClose()
+                requireLogin(merchant.id)
+              }}
+            >
+              <KeyRoundIcon />
+              登录后使用此商户
+            </Button>
+          ) : (
+            <Link
+              to={`/console/keys?merchant=${encodeURIComponent(merchant.id)}`}
+              onClick={onClose}
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+            >
+              <KeyRoundIcon className="size-3.5" />
+              用此商户创建密钥
+            </Link>
+          )}
         </div>
       </div>
     </>

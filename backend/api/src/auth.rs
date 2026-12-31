@@ -1,4 +1,5 @@
 pub mod account;
+pub mod admin;
 pub mod change_password;
 pub mod email;
 pub mod login;
@@ -10,4 +11,5 @@ pub mod register;
 pub mod session;
 pub mod share;
 
-pub use middleware::{require_admin, require_auth};
+pub use admin::require_admin;
+pub use middleware::require_auth;

@@ -234,7 +234,7 @@ export function longContextSurcharge(listings: MarketListing[]): LongContextSurc
 }
 
 export function merchantCode(merchant: Pick<MarketMerchant, "slug">): string {
-  return merchant.slug || "未编号"
+  return merchant.slug || "认证商户"
 }
 
 export type MarketSummary = {
@@ -268,9 +268,9 @@ function normalizeTimeline(slots: MarketTimelineSlot[] | undefined): MarketTimel
   return (slots ?? []).map((slot) => ({ ...slot, failed_models: slot.failed_models ?? [] }))
 }
 
-export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
+export async function getMarket(window: MarketWindow, signal?: AbortSignal, guest = false) {
   const view = await request<MarketView>(
-    `/api/market/merchants?window=${encodeURIComponent(window)}`,
+    `${guest ? "/api/public/market" : "/api/market/merchants"}?window=${encodeURIComponent(window)}`,
     { signal },
   )
   return {
@@ -302,6 +302,21 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
       multiplier_change: merchant.multiplier_change ?? null,
     })),
   }
+}
+
+const GUEST_SETTINGS_PATH = "/api/admin/guest-market"
+
+export async function getGuestMarketEnabled(signal?: AbortSignal): Promise<boolean> {
+  const data = await request<{ enabled?: boolean }>(GUEST_SETTINGS_PATH, { signal })
+  return data?.enabled ?? false
+}
+
+export async function setGuestMarketEnabled(enabled: boolean): Promise<boolean> {
+  const data = await request<{ enabled?: boolean }>(GUEST_SETTINGS_PATH, {
+    method: "PUT",
+    body: { enabled },
+  })
+  return data?.enabled ?? enabled
 }
 
 export function listQualityProbes(

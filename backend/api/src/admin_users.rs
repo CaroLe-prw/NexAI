@@ -9,7 +9,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    auth::{middleware::CurrentUser, session},
+    auth::{
+        admin::{AdminAccess, protect_admin_target},
+        middleware::CurrentUser,
+        session,
+    },
     catalog::handlers::escape_like,
     finance::referral,
     response::{ApiError, ApiResponse, internal},
@@ -408,6 +412,7 @@ pub async fn list_ledger(
 pub async fn update_status(
     State(state): State<AppState>,
     current: CurrentUser,
+    access: AdminAccess,
     Path(id): Path<Uuid>,
     payload: Result<Json<StatusInput>, JsonRejection>,
 ) -> Result<ApiResponse<StatusChanged>, ApiError> {
@@ -420,14 +425,21 @@ pub async fn update_status(
     if id == current.user_id {
         return Err(ApiError::UserSelfModification);
     }
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin user status"))?;
+    protect_admin_target(&mut tx, &access, current.user_id, id).await?;
     let updated: Option<Uuid> =
         sqlx::query_scalar("UPDATE users SET status = $2 WHERE id = $1 RETURNING id")
             .bind(id)
             .bind(status)
-            .fetch_optional(&state.db)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(internal("update user status"))?;
     updated.ok_or(ApiError::UserNotFound)?;
+    tx.commit().await.map_err(internal("commit user status"))?;
     let revoked_sessions = if status == "disabled" {
         session::revoke_all(&state.redis, id).await?
     } else {
@@ -444,6 +456,7 @@ pub async fn update_status(
 pub async fn revoke_sessions(
     State(state): State<AppState>,
     current: CurrentUser,
+    access: AdminAccess,
     Path(id): Path<Uuid>,
 ) -> Result<ApiResponse<SessionsRevoked>, ApiError> {
     if id == current.user_id {
@@ -457,6 +470,12 @@ pub async fn revoke_sessions(
     if !exists {
         return Err(ApiError::UserNotFound);
     }
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin session revoke"))?;
+    protect_admin_target(&mut tx, &access, current.user_id, id).await?;
     let revoked_sessions = session::revoke_all(&state.redis, id).await?;
     tracing::info!(user_id = %id, revoked_sessions, operator = %current.user_id, "admin revoked user sessions");
     Ok(ApiResponse::ok(SessionsRevoked {
@@ -468,6 +487,7 @@ pub async fn revoke_sessions(
 pub async fn adjust_wallet(
     State(state): State<AppState>,
     current: CurrentUser,
+    access: AdminAccess,
     payload: Result<Json<AdjustmentInput>, JsonRejection>,
 ) -> Result<ApiResponse<AdjustmentResult>, ApiError> {
     let Json(input) = payload?;
@@ -487,6 +507,7 @@ pub async fn adjust_wallet(
     if !exists {
         return Err(ApiError::UserNotFound);
     }
+    protect_admin_target(&mut tx, &access, current.user_id, user_id).await?;
     if adjustment.wallet_kind == "consumer" {
         sqlx::query(
             "INSERT INTO wallets (user_id, kind) VALUES ($1, 'consumer')

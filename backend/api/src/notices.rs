@@ -21,7 +21,8 @@ macro_rules! visible_notices {
          AND (n.starts_at IS NULL OR n.starts_at <= now())
          AND (n.ends_at IS NULL OR n.ends_at > now())
          AND (n.audience = 'all'
-              OR (n.audience = 'admins' AND $2 = 'admin')
+              OR (n.audience = 'admins' AND EXISTS (
+                      SELECT 1 FROM admin_grants g WHERE g.user_id = $1))
               OR (n.audience = 'merchants' AND EXISTS (
                       SELECT 1 FROM merchants m
                       WHERE m.owner_user_id = $1 AND m.status IN ('approved', 'suspended'))))"
@@ -75,10 +76,9 @@ pub async fn list(
          WHERE ",
         visible_notices!(),
         " ORDER BY GREATEST(n.created_at, n.starts_at) DESC, n.id DESC
-         LIMIT $3"
+         LIMIT $2"
     ))
     .bind(current.user_id)
-    .bind(&current.role)
     .bind(MAX_VISIBLE)
     .fetch_all(&state.db)
     .await
@@ -103,7 +103,7 @@ pub async fn mark_read(
     let marked = sqlx::query(concat!(
         "INSERT INTO notice_reads (notice_id, user_id, revision)
          SELECT DISTINCT ON (n.id) n.id, $1, LEAST(i.revision, n.revision)
-         FROM UNNEST($3::bigint[], $4::int[]) AS i(id, revision)
+         FROM UNNEST($2::bigint[], $3::int[]) AS i(id, revision)
          JOIN notices n ON n.id = i.id
          WHERE ",
         visible_notices!(),
@@ -113,7 +113,6 @@ pub async fn mark_read(
          WHERE notice_reads.revision < EXCLUDED.revision"
     ))
     .bind(current.user_id)
-    .bind(&current.role)
     .bind(ids)
     .bind(revisions)
     .execute(&state.db)

@@ -1,5 +1,5 @@
 import { MoonIcon, SunIcon } from "lucide-react"
-import { useNavigate } from "react-router"
+import { Link, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/brand/logo"
 import { Button } from "@/components/ui/button"
@@ -13,13 +13,24 @@ export function SiteHeader() {
   const { user, status, openAuthDialog, logout } = useAuth()
   const { toast } = useToast()
   const isDark = theme === "dark"
+  const onMarket = useLocation().pathname === "/market"
+  const redirectTo = onMarket ? "/console/market" : undefined
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Logo />
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
+        <div className="flex items-center gap-3 sm:gap-6">
+          <Logo />
+          <Link
+            to="/market"
+            aria-current={onMarket ? "page" : undefined}
+            className="text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary sm:text-sm"
+          >
+            模型广场
+          </Link>
+        </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <Button
             variant="outline"
             size="sm"
@@ -60,12 +71,12 @@ export function SiteHeader() {
                 variant="outline"
                 size="sm"
                 className="bg-card px-3.5 text-xs"
-                onClick={() => openAuthDialog("login")}
+                onClick={() => openAuthDialog("login", redirectTo)}
               >
                 登录
               </Button>
-              <Button size="sm" className="px-3.5 text-xs" onClick={() => openAuthDialog("register")}>
-                免费注册
+              <Button size="sm" className="px-3.5 text-xs" onClick={() => openAuthDialog("register", redirectTo)}>
+                <span className="hidden sm:inline">免费</span>注册
               </Button>
             </div>
           )}

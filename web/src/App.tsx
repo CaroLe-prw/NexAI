@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/layout/site-header"
 import { AdminMockProvider } from "@/pages/console/admin/admin-mock-provider"
 import { HomePage } from "@/pages/home"
 import { SharePage } from "@/pages/share-page"
+import { adminHomePath } from "@/lib/admin-access"
 import { useAuth } from "@/providers/auth-context"
 import { AuthProvider } from "@/providers/auth-provider"
 import { ThemeProvider } from "@/providers/theme-provider"
@@ -72,8 +73,14 @@ const MerchantUsagePage = lazy(() =>
 const OAuthCallbackPage = lazy(() =>
   import("@/pages/oauth-callback-page").then((m) => ({ default: m.OAuthCallbackPage })),
 )
+const AdminsPage = lazy(() =>
+  import("@/pages/console/admin/admins-page").then((m) => ({ default: m.AdminsPage })),
+)
 const AdminNoticesPage = lazy(() =>
   import("@/pages/console/admin/notices-page").then((m) => ({ default: m.AdminNoticesPage })),
+)
+const PublicMarketPage = lazy(() =>
+  import("@/pages/public-market-page").then((m) => ({ default: m.PublicMarketPage })),
 )
 const ReferralPage = lazy(() =>
   import("@/pages/console/account/referral-page").then((m) => ({ default: m.ReferralPage })),
@@ -118,7 +125,7 @@ function RequireAuth() {
 
 function ConsoleIndexRedirect() {
   const { user } = useAuth()
-  return <Navigate to={user?.role === "admin" ? "/console/admin" : "/console/keys"} replace />
+  return <Navigate to={adminHomePath(user) ?? "/console/keys"} replace />
 }
 
 function App() {
@@ -142,6 +149,14 @@ function App() {
               {/* 公开官网首页 */}
               <Route element={<MarketingShell />}>
                 <Route path="/" element={<HomePage />} />
+                <Route
+                  path="/market"
+                  element={
+                    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                      <PublicMarketPage />
+                    </Suspense>
+                  }
+                />
               </Route>
 
               {/* 共用控制台（普通用户 + 商户 + 底部 Admin 平台管理菜单） */}
@@ -166,6 +181,7 @@ function App() {
                   <Route path="admin/users" element={<AdminUsersPage />} />
                   <Route path="admin/finance" element={<AdminFinancePage />} />
                   <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
+                  <Route path="admin/admins" element={<AdminsPage />} />
                   <Route path="admin/notices" element={<AdminNoticesPage />} />
                   <Route path="admin/logs" element={<AdminLogsPage />} />
 

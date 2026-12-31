@@ -21,6 +21,7 @@ use crate::{
 };
 
 const ALLOWED_DAYS: [u64; 3] = [1, 7, 30];
+const ADMIN_ROLE: &str = "admin";
 const DAY_SECS: u64 = 24 * 60 * 60;
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const CATALOG_PATH: &str = "/api/admin/model-catalog";
@@ -80,7 +81,7 @@ pub async fn create(
     let (token, link) = session::create_share(
         &state.redis,
         current.user_id,
-        &current.role,
+        ADMIN_ROLE,
         input.days * DAY_SECS,
     )
     .await?;

@@ -31,8 +31,10 @@ import {
   type OverviewRange,
 } from "@/lib/admin-overview"
 import { errorMessage } from "@/lib/api"
+import { canAdmin } from "@/lib/admin-access"
 import { formatMoneyByCurrency } from "@/lib/finance"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 import { useAdminMock } from "./admin-mock-context"
@@ -64,6 +66,10 @@ const MAX_UNHEALTHY_CHANNELS = 5
 export function AdminOverviewPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { user } = useAuth()
+  const canModels = canAdmin(user, "models")
+  const canMerchants = canAdmin(user, "merchants")
+  const canFinance = canAdmin(user, "finance")
   const {
     baseModels,
     refreshBaseModels,
@@ -84,11 +90,20 @@ export function AdminOverviewPage() {
     const controller = new AbortController()
     void refreshBaseModels(controller.signal)
     void refreshTimePrices(controller.signal)
-    void refreshMerchants(controller.signal)
-    void refreshChannels(controller.signal)
+    if (canMerchants) {
+      void refreshMerchants(controller.signal)
+      void refreshChannels(controller.signal)
+    }
     void refreshListings(controller.signal)
     return () => controller.abort()
-  }, [refreshBaseModels, refreshTimePrices, refreshMerchants, refreshChannels, refreshListings])
+  }, [
+    canMerchants,
+    refreshBaseModels,
+    refreshTimePrices,
+    refreshMerchants,
+    refreshChannels,
+    refreshListings,
+  ])
 
   const [range, setRange] = useState<OverviewRange>("today")
   const [chartMetric, setChartMetric] = useState<ChartMetric>("revenue")
@@ -199,9 +214,16 @@ export function AdminOverviewPage() {
             ))}
           </div>
 
-          <Button size="sm" variant="outline" className="bg-card text-xs" onClick={() => navigate("/console/admin/models")}>
-            维护标准模型
-          </Button>
+          {canModels && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="bg-card text-xs"
+              onClick={() => navigate("/console/admin/models")}
+            >
+              维护标准模型
+            </Button>
+          )}
         </div>
       </div>
 
@@ -292,25 +314,27 @@ export function AdminOverviewPage() {
               {activeListings.length}
             </span>
             <span className="text-xs text-muted-foreground">
-              个在售报价 / {approvedMerchants.length} 家认证商户
+              个在售报价{canMerchants && ` / ${approvedMerchants.length} 家认证商户`}
             </span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-xs">
-            {unhealthyChannels.length > 0 ? (
-              <span className="inline-flex items-center gap-1 font-medium text-destructive">
-                <AlertTriangleIcon className="size-3.5" />
-                {unhealthyChannels.length} 条上游渠道自动熔断中
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 font-medium text-success">
-                <CheckCircle2Icon className="size-3.5" />
-                全部上游渠道健康在线
-              </span>
-            )}
-            <Link to="/console/admin/merchants" className="text-primary hover:underline">
-              查看
-            </Link>
-          </div>
+          {canMerchants && (
+            <div className="mt-2 flex items-center justify-between text-xs">
+              {unhealthyChannels.length > 0 ? (
+                <span className="inline-flex items-center gap-1 font-medium text-destructive">
+                  <AlertTriangleIcon className="size-3.5" />
+                  {unhealthyChannels.length} 条上游渠道自动熔断中
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 font-medium text-success">
+                  <CheckCircle2Icon className="size-3.5" />
+                  全部上游渠道健康在线
+                </span>
+              )}
+              <Link to="/console/admin/merchants" className="text-primary hover:underline">
+                查看
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 
@@ -480,193 +504,204 @@ export function AdminOverviewPage() {
 
         {/* 右侧 5 列：待办审核与熔断告警 */}
         <div className="space-y-4 lg:col-span-5">
-          {/* 1. 待审核入驻商户 */}
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold">待审核商户入驻</h2>
-                <Badge variant={pendingMerchants.length > 0 ? "warning" : "secondary"}>
-                  {pendingMerchants.length}
-                </Badge>
-              </div>
-              <Link
-                to="/console/admin/merchants"
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                全部审核
-                <ArrowRightIcon className="size-3" />
-              </Link>
+          {!canMerchants && !canFinance && (
+            <div className="rounded-2xl border border-dashed bg-card p-6 text-center text-xs text-muted-foreground">
+              商户审核、渠道告警和提现待办需要对应模块的权限
             </div>
-
-            {pendingMerchants.length === 0 ? (
-              <div className="mt-3 rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">
-                暂无待审核的商户申请
+          )}
+          {/* 1. 待审核入驻商户 */}
+          {canMerchants && (
+            <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold">待审核商户入驻</h2>
+                  <Badge variant={pendingMerchants.length > 0 ? "warning" : "secondary"}>
+                    {pendingMerchants.length}
+                  </Badge>
+                </div>
+                <Link
+                  to="/console/admin/merchants"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  全部审核
+                  <ArrowRightIcon className="size-3" />
+                </Link>
               </div>
-            ) : (
-              <div className="mt-3 space-y-2.5">
-                {pendingMerchants.slice(0, 3).map((m) => (
+
+              {pendingMerchants.length === 0 ? (
+                <div className="mt-3 rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">
+                  暂无待审核的商户申请
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2.5">
+                  {pendingMerchants.slice(0, 3).map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-start justify-between gap-3 rounded-xl border bg-background p-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold">{m.name}</span>
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                            {m.slug || "待分配前缀"}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-[12px] text-muted-foreground">
+                          {m.description}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() => navigate("/console/admin/merchants")}
+                        >
+                          去审核
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2. 渠道熔断巡检 */}
+          {canMerchants && (
+            <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold">上游渠道熔断巡检</h2>
+                  {unhealthyChannels.length > 0 && (
+                    <Badge variant="destructive">{unhealthyChannels.length} 异常</Badge>
+                  )}
+                </div>
+                <Link
+                  to="/console/admin/merchants?tab=channels"
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                >
+                  渠道监控
+                </Link>
+              </div>
+
+              {unhealthyChannels.length === 0 ? (
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-success/25 bg-success/8 px-3 py-2.5 text-xs text-success">
+                  <CheckCircle2Icon className="size-4 shrink-0" />
+                  <span>当前无熔断告警渠道，网关探针全部正常</span>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {unhealthyChannels.slice(0, MAX_UNHEALTHY_CHANNELS).map((ch) => {
+                    return (
+                      <div
+                        key={ch.id}
+                        className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 font-semibold text-destructive">
+                            <ShieldAlertIcon className="size-3.5 shrink-0" />
+                            <span>{ch.name}</span>
+                          </div>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className="bg-card"
+                            onClick={() => {
+                              probeChannel(ch.id)
+                                .then((saved) => {
+                                  if (saved.status === "unhealthy") {
+                                    toast.error(saved.last_error ?? "上游仍不可用", `渠道 ${ch.name} 重测失败`)
+                                  } else {
+                                    toast.success(
+                                      `渠道 ${ch.name} 测速正常（${saved.last_latency_ms ?? "—"} ms）`,
+                                      "探针重测成功",
+                                    )
+                                  }
+                                })
+                                .catch((error: unknown) =>
+                                  toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败"),
+                                )
+                            }}
+                          >
+                            <RefreshCwIcon />
+                            重测恢复
+                          </Button>
+                        </div>
+                        <div className="mt-1 text-[12px] text-muted-foreground">
+                          商户：{ch.merchant_name} · {ch.last_error ?? "未知错误"}
+                        </div>
+                      </div>
+                    )
+                  })}
+                  {unhealthyChannels.length > MAX_UNHEALTHY_CHANNELS && (
+                    <Link
+                      to="/console/admin/merchants?tab=channels"
+                      className="block text-center text-xs font-medium text-primary hover:underline"
+                    >
+                      查看全部 {unhealthyChannels.length} 条
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. 待处理提现 */}
+          {canFinance && (
+            <div className="rounded-2xl border bg-card p-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold">商户提现队列</h2>
+                  <Badge variant="outline">{withdrawalQueueTotal} 笔待办</Badge>
+                </div>
+                <Link
+                  to="/console/admin/finance"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  财务审核
+                  <ArrowUpRightIcon className="size-3" />
+                </Link>
+              </div>
+
+              <div className="mt-3 space-y-2">
+                {withdrawalQueue.length === 0 && (
+                  <div className="rounded-xl border border-dashed bg-background px-3 py-4 text-center text-xs text-muted-foreground">
+                    暂无待审核或待打款的提现申请
+                  </div>
+                )}
+                {withdrawalQueue.map((wd) => (
                   <div
-                    key={m.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border bg-background p-3"
+                    key={wd.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-xs font-semibold">{m.name}</span>
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                          {m.slug || "待分配前缀"}
+                    <div>
+                      <div className="font-medium">
+                        {wd.merchant_name}
+                        <span className="ml-1.5 text-[12px] text-muted-foreground">
+                          · {wd.method_name}
                         </span>
                       </div>
-                      <p className="mt-1 line-clamp-1 text-[12px] text-muted-foreground">
-                        {m.description}
-                      </p>
+                      <div className="mt-0.5 text-[12px] text-muted-foreground">
+                        实打 {formatMoneyByCurrency(wd.payout_amount_micros, wd.payout_currency)} ·{" "}
+                        {formatTimestampMinutes(wd.created_at_ms)}
+                      </div>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        size="xs"
-                        variant="outline"
-                        onClick={() => navigate("/console/admin/merchants")}
+                    <div className="text-right">
+                      <div className="font-mono font-semibold">
+                        {formatUsdFromMicros(wd.amount_micros)}
+                      </div>
+                      <Badge
+                        variant={wd.status === "pending" ? "warning" : "default"}
+                        className="mt-0.5 text-[11px]"
                       >
-                        去审核
-                      </Button>
+                        {wd.status === "pending" ? "待审核" : "待打款"}
+                      </Badge>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
-          </div>
-
-          {/* 2. 渠道熔断巡检 */}
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold">上游渠道熔断巡检</h2>
-                {unhealthyChannels.length > 0 && (
-                  <Badge variant="destructive">{unhealthyChannels.length} 异常</Badge>
-                )}
-              </div>
-              <Link
-                to="/console/admin/merchants?tab=channels"
-                className="text-xs text-muted-foreground hover:text-foreground"
-              >
-                渠道监控
-              </Link>
             </div>
-
-            {unhealthyChannels.length === 0 ? (
-              <div className="mt-3 flex items-center gap-2 rounded-xl border border-success/25 bg-success/8 px-3 py-2.5 text-xs text-success">
-                <CheckCircle2Icon className="size-4 shrink-0" />
-                <span>当前无熔断告警渠道，网关探针全部正常</span>
-              </div>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {unhealthyChannels.slice(0, MAX_UNHEALTHY_CHANNELS).map((ch) => {
-                  return (
-                    <div
-                      key={ch.id}
-                      className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 font-semibold text-destructive">
-                          <ShieldAlertIcon className="size-3.5 shrink-0" />
-                          <span>{ch.name}</span>
-                        </div>
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          className="bg-card"
-                          onClick={() => {
-                            probeChannel(ch.id)
-                              .then((saved) => {
-                                if (saved.status === "unhealthy") {
-                                  toast.error(saved.last_error ?? "上游仍不可用", `渠道 ${ch.name} 重测失败`)
-                                } else {
-                                  toast.success(
-                                    `渠道 ${ch.name} 测速正常（${saved.last_latency_ms ?? "—"} ms）`,
-                                    "探针重测成功",
-                                  )
-                                }
-                              })
-                              .catch((error: unknown) =>
-                                toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败"),
-                              )
-                          }}
-                        >
-                          <RefreshCwIcon />
-                          重测恢复
-                        </Button>
-                      </div>
-                      <div className="mt-1 text-[12px] text-muted-foreground">
-                        商户：{ch.merchant_name} · {ch.last_error ?? "未知错误"}
-                      </div>
-                    </div>
-                  )
-                })}
-                {unhealthyChannels.length > MAX_UNHEALTHY_CHANNELS && (
-                  <Link
-                    to="/console/admin/merchants?tab=channels"
-                    className="block text-center text-xs font-medium text-primary hover:underline"
-                  >
-                    查看全部 {unhealthyChannels.length} 条
-                  </Link>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* 3. 待处理提现 */}
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold">商户提现队列</h2>
-                <Badge variant="outline">{withdrawalQueueTotal} 笔待办</Badge>
-              </div>
-              <Link
-                to="/console/admin/finance"
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                财务审核
-                <ArrowUpRightIcon className="size-3" />
-              </Link>
-            </div>
-
-            <div className="mt-3 space-y-2">
-              {withdrawalQueue.length === 0 && (
-                <div className="rounded-xl border border-dashed bg-background px-3 py-4 text-center text-xs text-muted-foreground">
-                  暂无待审核或待打款的提现申请
-                </div>
-              )}
-              {withdrawalQueue.map((wd) => (
-                <div
-                  key={wd.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2 text-xs"
-                >
-                  <div>
-                    <div className="font-medium">
-                      {wd.merchant_name}
-                      <span className="ml-1.5 text-[12px] text-muted-foreground">
-                        · {wd.method_name}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">
-                      实打 {formatMoneyByCurrency(wd.payout_amount_micros, wd.payout_currency)} ·{" "}
-                      {formatTimestampMinutes(wd.created_at_ms)}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="font-mono font-semibold">
-                      {formatUsdFromMicros(wd.amount_micros)}
-                    </div>
-                    <Badge
-                      variant={wd.status === "pending" ? "warning" : "default"}
-                      className="mt-0.5 text-[11px]"
-                    >
-                      {wd.status === "pending" ? "待审核" : "待打款"}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -679,13 +714,15 @@ export function AdminOverviewPage() {
               实付单价 = 平台基准单价 × 长上下文倍数 × 分时倍数 × 商户倍率
             </p>
           </div>
-          <Link
-            to="/console/admin/models"
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-          >
-            管理全部模型与分时策略
-            <ArrowRightIcon className="size-3.5" />
-          </Link>
+          {canModels && (
+            <Link
+              to="/console/admin/models"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              管理全部模型与分时策略
+              <ArrowRightIcon className="size-3.5" />
+            </Link>
+          )}
         </div>
 
         <div className="overflow-x-auto">

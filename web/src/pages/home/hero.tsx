@@ -65,6 +65,14 @@ export function Hero() {
             size="lg"
             variant="outline"
             className="h-10 rounded-xl bg-card px-6"
+            onClick={() => navigate("/market")}
+          >
+            先看看模型广场
+          </Button>
+          <Button
+            size="lg"
+            variant="ghost"
+            className="h-10 rounded-xl px-6"
             onClick={() => enter("/console/merchant/apply")}
           >
             我是商户，我要上架模型

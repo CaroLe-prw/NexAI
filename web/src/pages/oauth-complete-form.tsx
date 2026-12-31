@@ -1,5 +1,5 @@
 import { Loader2Icon } from "lucide-react"
-import { useEffect, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link, useNavigate } from "react-router"
 
 import { InviteCodeField } from "@/components/auth/invite-code-field"
@@ -7,7 +7,7 @@ import { LogoMark } from "@/components/brand/logo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { errorMessage } from "@/lib/api"
+import { ApiError, errorMessage } from "@/lib/api"
 import { setToken } from "@/lib/auth-token"
 import { getAuthFeatures, sendRegisterCode } from "@/lib/email"
 import { takeLoginRedirect } from "@/lib/login-redirect"
@@ -18,6 +18,7 @@ import { useToast } from "@/providers/toast-context"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const CODE_COOLDOWN_SECONDS = 60
+const INVITE_INVALID_CODE = 10028
 
 export function OAuthCompleteForm({ ticket }: { ticket: string }) {
   const navigate = useNavigate()
@@ -30,34 +31,56 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
   const [inviteCode, setInviteCode] = useState(getInviteCode)
   const [email, setEmail] = useState("")
   const [code, setCode] = useState("")
-  const [password, setPassword] = useState("")
-  const [confirm, setConfirm] = useState("")
   const [countdown, setCountdown] = useState(0)
   const [sendingCode, setSendingCode] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
+  const started = useRef(false)
+
+  const finish = useCallback(
+    async (verifiedEmail: string, emailCode: string, invite: string) => {
+      const result = await completeOAuthSignup({
+        ticket,
+        email: verifiedEmail,
+        code: emailCode,
+        invite_code: invite,
+      })
+      clearInviteCode()
+      setToken(result.token)
+      await reloadUser()
+      toast.success("欢迎使用 GoLLM", "注册成功")
+      navigate(takeLoginRedirect(), { replace: true })
+    },
+    [ticket, reloadUser, toast, navigate],
+  )
+
   useEffect(() => {
-    let cancelled = false
+    if (started.current) return
+    started.current = true
     getPendingOAuthSignup(ticket)
-      .then((data) => {
-        if (cancelled) return
-        setSignup(data)
-        setEmail(data.email ?? "")
+      .then(async (data) => {
+        if (!data.email) {
+          setSignup(data)
+          return
+        }
+        try {
+          await finish(data.email, "", getInviteCode())
+        } catch (cause) {
+          if (!(cause instanceof ApiError) || cause.code !== INVITE_INVALID_CODE) throw cause
+          clearInviteCode()
+          await finish(data.email, "", "")
+        }
       })
-      .catch((cause: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(cause, "登录信息加载失败，请重新登录"))
-      })
+      .catch((cause: unknown) =>
+        setLoadError(errorMessage(cause, "登录信息加载失败，请重新登录")),
+      )
     getAuthFeatures()
       .then((features) => {
-        if (cancelled) return
         setEmailEnabled(features.email_enabled)
         setReferralEnabled(features.referral_enabled)
       })
       .catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [ticket])
+  }, [ticket, finish])
 
   useEffect(() => {
     if (countdown <= 0) return
@@ -78,14 +101,12 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
     return (
       <div className="flex min-h-screen items-center justify-center gap-2 text-sm text-muted-foreground">
         <Loader2Icon className="size-5 animate-spin" />
-        正在加载…
+        正在完成注册…
       </div>
     )
   }
 
   const trimmedEmail = email.trim().toLowerCase()
-  const emailLocked = signup.email_locked || (signup.email !== null && !emailEnabled)
-  const needsCode = !signup.email_locked && trimmedEmail !== signup.email
 
   async function handleSendCode() {
     if (sendingCode || countdown > 0) return
@@ -112,35 +133,15 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
       toast.error("请输入有效的邮箱地址", "邮箱格式有误")
       return
     }
-    if (needsCode && !/^\d{6}$/.test(code.trim())) {
+    if (!/^\d{6}$/.test(code.trim())) {
       toast.error("请输入 6 位邮箱验证码", "无法继续")
-      return
-    }
-    const length = [...password].length
-    if (length < 8 || length > 128) {
-      toast.error("密码长度须为 8 至 128 个字符", "无法继续")
-      return
-    }
-    if (password !== confirm) {
-      toast.error("两次输入的密码不一致", "无法继续")
       return
     }
     setSubmitting(true)
     try {
-      const result = await completeOAuthSignup({
-        ticket,
-        email: trimmedEmail,
-        code: code.trim(),
-        password,
-        invite_code: referralEnabled ? inviteCode.trim() : "",
-      })
-      clearInviteCode()
-      setToken(result.token)
-      await reloadUser()
-      toast.success("以后也可以用邮箱和密码登录", "设置完成")
-      navigate(takeLoginRedirect(), { replace: true })
+      await finish(trimmedEmail, code.trim(), referralEnabled ? inviteCode.trim() : "")
     } catch (cause) {
-      toast.error(errorMessage(cause, "提交失败，请重试"), "设置失败")
+      toast.error(errorMessage(cause, "提交失败，请重试"), "注册失败")
     } finally {
       setSubmitting(false)
     }
@@ -156,7 +157,7 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
         <div className="flex flex-col items-center gap-2 text-center">
           <LogoMark className="size-10 rounded-xl" />
           <h1 className="text-lg font-semibold">
-            {signup.email_locked ? "设置登录密码" : "绑定邮箱并设置密码"}
+            绑定邮箱
           </h1>
           <p className="text-xs text-muted-foreground">
             已通过 {signup.provider_name} 验证身份，完成这一步即可开始使用
@@ -170,20 +171,18 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
             type="email"
             autoComplete="email"
             placeholder="name@company.com"
-            disabled={submitting || emailLocked}
+            disabled={submitting}
             value={email}
             onValueChange={setEmail}
           />
           <p className="text-[12px] text-muted-foreground">
-            {!needsCode
-              ? `该邮箱已由 ${signup.provider_name} 验证，无需验证码。`
-              : emailEnabled
-                ? "需要用验证码确认该邮箱归你所有。"
-                : "平台尚未开启邮件服务，暂时无法验证邮箱，请联系管理员。"}
+            {emailEnabled
+              ? "需要用验证码确认该邮箱归你所有。"
+              : "平台尚未开启邮件服务，暂时无法验证邮箱，请联系管理员。"}
           </p>
         </div>
 
-        {needsCode && emailEnabled && (
+        {emailEnabled && (
           <div className="space-y-1.5">
             <Label htmlFor="complete-code">邮箱验证码</Label>
             <div className="flex gap-2">
@@ -211,31 +210,7 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <Label htmlFor="complete-password">登录密码</Label>
-          <Input
-            id="complete-password"
-            type="password"
-            autoComplete="new-password"
-            placeholder="8 至 128 个字符"
-            disabled={submitting}
-            value={password}
-            onValueChange={setPassword}
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="complete-confirm">确认密码</Label>
-          <Input
-            id="complete-confirm"
-            type="password"
-            autoComplete="new-password"
-            disabled={submitting}
-            value={confirm}
-            onValueChange={setConfirm}
-          />
-        </div>
-
-        {referralEnabled && !signup.email_locked && (
+        {referralEnabled && (
           <InviteCodeField
             id="complete-invite"
             value={inviteCode}
@@ -246,7 +221,7 @@ export function OAuthCompleteForm({ ticket }: { ticket: string }) {
 
         <Button
           type="submit"
-          disabled={submitting || (needsCode && !emailEnabled)}
+          disabled={submitting || !emailEnabled}
           className="h-10 w-full rounded-xl font-semibold"
         >
           {submitting && <Loader2Icon className="animate-spin" />}

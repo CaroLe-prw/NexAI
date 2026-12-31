@@ -8,7 +8,7 @@ use common::PgPool;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{middleware::CurrentUser, oauth};
+use super::{admin, middleware::CurrentUser, oauth};
 use crate::{
     response::{ApiError, ApiResponse, internal},
     state::AppState,
@@ -57,6 +57,7 @@ pub struct AccountView {
     email: String,
     display_name: Option<String>,
     role: String,
+    is_super_admin: bool,
     has_password: bool,
     created_at_ms: i64,
     last_login_at_ms: Option<i64>,
@@ -120,6 +121,9 @@ async fn load(db: &PgPool, user_id: Uuid) -> Result<AccountView, ApiError> {
         email: row.email,
         display_name: row.display_name,
         role: row.role,
+        is_super_admin: admin::load(db, row.id)
+            .await?
+            .is_some_and(|access| access.is_super),
         has_password: row.has_password,
         created_at_ms: row.created_at_ms,
         last_login_at_ms: row.last_login_at_ms,

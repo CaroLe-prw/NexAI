@@ -17,6 +17,11 @@ const LOCK_SECS: u64 = 15 * 60;
 const CLAIM_SCRIPT: &str = "local count = redis.call('INCR', KEYS[1]) if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return count";
 
 #[derive(Deserialize)]
+pub struct SetInput {
+    new_password: String,
+}
+
+#[derive(Deserialize)]
 pub struct ChangeInput {
     current_password: String,
     new_password: String,
@@ -42,7 +47,7 @@ pub async fn change(
         .ok_or(ApiError::Unauthorized)?
         .ok_or(ApiError::PasswordNotSet)?;
 
-    claim_attempt(&state, current.user_id).await?;
+    limit_attempts(&state, current.user_id).await?;
     if input.current_password.chars().count() > 128
         || !password::verify(input.current_password, Some(stored.clone())).await?
     {
@@ -65,7 +70,53 @@ pub async fn change(
     Ok(ApiResponse::ok(()))
 }
 
-async fn claim_attempt(state: &AppState, user_id: Uuid) -> Result<(), ApiError> {
+pub async fn set_first(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    payload: Result<Json<SetInput>, JsonRejection>,
+) -> Result<ApiResponse<()>, ApiError> {
+    let Json(input) = payload?;
+    password::validate(&input.new_password)?;
+    let hash = password::hash(input.new_password).await?;
+    let updated = sqlx::query(
+        "UPDATE users SET password_hash = $1
+         WHERE id = $2 AND password_hash IS NULL AND status = 'active'",
+    )
+    .bind(hash)
+    .bind(current.user_id)
+    .execute(&state.db)
+    .await
+    .map_err(internal("set first password"))?;
+    if updated.rows_affected() != 1 {
+        return Err(ApiError::PasswordAlreadySet);
+    }
+    tracing::info!(user_id = %current.user_id, "first password set");
+    Ok(ApiResponse::ok(()))
+}
+
+pub async fn confirm_password(
+    state: &AppState,
+    user_id: Uuid,
+    raw: String,
+) -> Result<(), ApiError> {
+    let stored: Option<Option<String>> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1 AND status = 'active'")
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(internal("load password for confirmation"))?;
+    let stored = stored
+        .ok_or(ApiError::Unauthorized)?
+        .ok_or(ApiError::PasswordNotSet)?;
+    limit_attempts(state, user_id).await?;
+    if raw.chars().count() > 128 || !password::verify(raw, Some(stored)).await? {
+        return Err(ApiError::CurrentPasswordInvalid);
+    }
+    clear_attempts(state, user_id).await;
+    Ok(())
+}
+
+async fn limit_attempts(state: &AppState, user_id: Uuid) -> Result<(), ApiError> {
     let mut conn = state.redis.get().await.map_err(internal("redis pool"))?;
     let count: u32 = redis::cmd("EVAL")
         .arg(CLAIM_SCRIPT)

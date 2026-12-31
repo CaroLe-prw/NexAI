@@ -9,6 +9,7 @@ export type ApiResult<T> = {
 
 export const NETWORK_ERROR_CODE = -1
 export const UNAUTHORIZED_CODE = 40100
+const FORBIDDEN_CODE = 40300
 
 export class ApiError extends Error {
   readonly code: number
@@ -32,6 +33,15 @@ export function onUnauthorized(listener: () => void) {
   unauthorizedListeners.add(listener)
   return () => {
     unauthorizedListeners.delete(listener)
+  }
+}
+
+const forbiddenListeners = new Set<() => void>()
+
+export function onForbidden(listener: () => void) {
+  forbiddenListeners.add(listener)
+  return () => {
+    forbiddenListeners.delete(listener)
   }
 }
 
@@ -67,6 +77,9 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (result.code === UNAUTHORIZED_CODE && token && token === getToken()) {
     clearToken()
     unauthorizedListeners.forEach((listener) => listener())
+  }
+  if (result.code === FORBIDDEN_CODE && token === getToken()) {
+    forbiddenListeners.forEach((listener) => listener())
   }
   if (result.code !== 0) {
     throw new ApiError(result.code, result.message || "请求失败，请重试")

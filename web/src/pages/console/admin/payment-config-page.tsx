@@ -14,6 +14,7 @@ import {
   SlidersHorizontalIcon,
   Trash2Icon,
   WalletIcon,
+  CompassIcon,
   UsersRoundIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -54,12 +55,15 @@ import {
   type WithdrawalMethodInput,
 } from "@/lib/withdrawal-methods"
 import { cn } from "@/lib/utils"
+import { isSuperAdmin } from "@/lib/admin-access"
+import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 import { PaymentMethodFormDialog, WithdrawalMethodFormDialog } from "./payment-config-dialogs"
 import { EmailSettingsPanel } from "./email-settings-panel"
 import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
+import { GuestMarketPanel } from "./guest-market-panel"
 import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
 import { ReferralPanel } from "./referral-panel"
 import {
@@ -78,6 +82,7 @@ type ConfigTab =
   | "email"
   | "subsidy"
   | "referral"
+  | "market"
 
 export function AdminPaymentConfigPage() {
   const { toast } = useToast()
@@ -229,14 +234,15 @@ export function AdminPaymentConfigPage() {
     setPmReloadToken((n) => n + 1)
   }
 
+  const isSuper = isSuperAdmin(useAuth().user)
   const rawTab = searchParams.get("tab")
   const tab: ConfigTab =
     rawTab === "withdrawal" ||
     rawTab === "gateway" ||
-    rawTab === "oauth" ||
-    rawTab === "email" ||
+    (isSuper && (rawTab === "oauth" || rawTab === "email")) ||
     rawTab === "subsidy" ||
-    rawTab === "referral"
+    rawTab === "referral" ||
+    rawTab === "market"
       ? rawTab
       : "payment"
 
@@ -523,33 +529,37 @@ export function AdminPaymentConfigPage() {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => switchTab("oauth")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "oauth"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <ShieldCheckIcon className="size-3.5" />
-            <span>第三方登录</span>
-          </button>
+          {isSuper && (
+            <>
+              <button
+                type="button"
+                onClick={() => switchTab("oauth")}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+                  tab === "oauth"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <ShieldCheckIcon className="size-3.5" />
+                <span>第三方登录</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => switchTab("email")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "email"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <MailIcon className="size-3.5" />
-            <span>邮件设置</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => switchTab("email")}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+                  tab === "email"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "border bg-card text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <MailIcon className="size-3.5" />
+                <span>邮件设置</span>
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -577,6 +587,20 @@ export function AdminPaymentConfigPage() {
           >
             <UsersRoundIcon className="size-3.5" />
             <span>邀请返利</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab("market")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "market"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <CompassIcon className="size-3.5" />
+            <span>模型广场</span>
           </button>
         </div>
       </div>
@@ -655,6 +679,8 @@ export function AdminPaymentConfigPage() {
         <ProbeSubsidyPanel />
       ) : tab === "referral" ? (
         <ReferralPanel />
+      ) : tab === "market" ? (
+        <GuestMarketPanel />
       ) : tab === "gateway" ? (
         gwLoading || gwLoadError || gateways.length === 0 ? (
           <ListPlaceholder

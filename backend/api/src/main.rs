@@ -114,6 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/auth/oauth/{provider}/callback",
             get(auth::oauth::callback),
         )
+        .route("/api/public/market", get(market::guest::merchants))
         .route("/api/health", get(health))
         .route("/api/secure/handshake", post(secure::handshake))
         .route("/api/ready", get(ready))
@@ -145,6 +146,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/auth/password/change",
             post(auth::change_password::change),
+        )
+        .route(
+            "/api/auth/password/set",
+            post(auth::change_password::set_first),
         )
         .route("/api/platform-settings", get(settings::get))
         .route("/api/models", get(api_keys::models))
@@ -451,6 +456,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/merchants/{id}/suspension",
             patch(merchants::admin::set_suspension),
         )
+        .route("/api/admin/admins", get(auth::admin::grants::list))
+        .route("/api/admin/admins/logs", get(auth::admin::grants::logs))
+        .route("/api/admin/admins/{id}", put(auth::admin::grants::save))
+        .route(
+            "/api/admin/admins/{id}/revoke",
+            post(auth::admin::grants::revoke),
+        )
         .route(
             "/api/admin/notices",
             get(notices::admin::list).post(notices::admin::create),
@@ -462,6 +474,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/admin/notices/{id}/active",
             patch(notices::admin::set_active),
+        )
+        .route(
+            "/api/admin/guest-market",
+            get(market::guest::admin_get).put(market::guest::admin_update),
         )
         .route(
             "/api/admin/referral",
@@ -499,7 +515,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/channels/{id}/probe",
             post(merchants::supervision::probe_channel),
         )
-        .route_layer(middleware::from_fn(auth::require_admin))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_admin,
+        ))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

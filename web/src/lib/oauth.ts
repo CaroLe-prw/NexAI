@@ -66,7 +66,6 @@ export function exchangeOAuthTicket(ticket: string) {
 export type PendingOAuthSignup = {
   provider_name: string
   email: string | null
-  email_locked: boolean
 }
 
 export function getPendingOAuthSignup(ticket: string) {
@@ -77,7 +76,7 @@ export function completeOAuthSignup(input: {
   ticket: string
   email: string
   code: string
-  password: string
+  password?: string
   invite_code: string
 }) {
   return request<{ token: string }>("/api/auth/oauth/complete", { method: "POST", body: input })

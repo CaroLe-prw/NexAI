@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
-import { onUnauthorized, request } from "@/lib/api"
+import { onForbidden, onUnauthorized, request } from "@/lib/api"
 import { clearToken, getToken, setToken } from "@/lib/auth-token"
 import { setAmountsHidden } from "@/lib/format"
 import { setLoginRedirect } from "@/lib/login-redirect"
@@ -87,6 +87,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(next)
     setStatus("ready")
   }, [setUser])
+
+  useEffect(() => {
+    let refreshing = false
+    return onForbidden(() => {
+      if (refreshing || userRef.current?.role !== "admin") return
+      refreshing = true
+      reloadUser()
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing = false
+        })
+    })
+  }, [reloadUser])
 
   const logout = useCallback(async () => {
     const readOnly = userRef.current?.read_only

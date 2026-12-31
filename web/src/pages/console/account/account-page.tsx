@@ -2,6 +2,7 @@ import { CheckIcon, CopyIcon, Loader2Icon, RefreshCwIcon } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 
 import { ChangePasswordForm } from "@/components/auth/change-password-form"
+import { SetPasswordForm } from "@/components/auth/set-password-form"
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -113,7 +114,11 @@ export function AccountPage() {
             <dl className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
               <InfoTile label="登录邮箱">
                 <span className="min-w-0 break-all">{account.email}</span>
-                {account.role === "admin" && <Badge variant="default">平台管理员</Badge>}
+                {account.role === "admin" && (
+                  <Badge variant="default">
+                    {account.is_super_admin ? "超级管理员" : "普通管理员"}
+                  </Badge>
+                )}
               </InfoTile>
               <InfoTile label="用户 ID">
                 <UserId id={account.id} />
@@ -173,18 +178,26 @@ export function AccountPage() {
               )}
             </Section>
 
-            <Section title="修改密码" description="修改后其他设备需要重新登录，当前设备保持登录">
+            <Section
+              title={account.has_password ? "修改密码" : "设置登录密码"}
+              description={
+                account.has_password
+                  ? "修改后其他设备需要重新登录，当前设备保持登录"
+                  : "设置后也可以用邮箱和密码登录，第三方登录照常可用"
+              }
+            >
               {account.has_password ? (
                 <ChangePasswordForm email={account.email} />
               ) : (
-                <div className="rounded-xl border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
-                  当前账号未设置登录密码
-                </div>
+                <SetPasswordForm
+                  email={account.email}
+                  onDone={() => setAccount({ ...account, has_password: true })}
+                />
               )}
             </Section>
           </div>
 
-          {account.role === "admin" && <ShareLinkCard />}
+          {account.is_super_admin && <ShareLinkCard />}
         </>
       )}
 
@@ -196,7 +209,7 @@ export function AccountPage() {
         title={`解绑 ${unlinkTarget?.method.name ?? ""}？`}
         description={`解绑后将不能再用${
           unlinkTarget?.linked.account_name ? ` ${unlinkTarget.linked.account_name} ` : "该账号"
-        }直接登录，仍可用邮箱和密码登录。`}
+        }直接登录${account?.has_password ? "，仍可用邮箱和密码登录" : ""}。`}
         confirmLabel="确认解绑"
         tone="destructive"
         onConfirm={() => {

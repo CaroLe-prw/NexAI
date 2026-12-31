@@ -93,8 +93,15 @@ export function captureInviteCode(): boolean {
   if (raw === null) return false
   url.searchParams.delete(INVITE_PARAM)
   window.history.replaceState(window.history.state, "", url)
+  return saveInviteCode(raw)
+}
+
+export function saveInviteCode(raw: string): boolean {
   const code = raw.trim().toUpperCase()
-  if (!INVITE_PATTERN.test(code)) return false
+  if (!INVITE_PATTERN.test(code)) {
+    if (!code) clearInviteCode()
+    return false
+  }
   try {
     localStorage.setItem(INVITE_KEY, JSON.stringify({ code, at: Date.now() }))
   } catch {

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
+    admin::{self, AdminAccess},
     middleware::CurrentUser,
     password,
     session::{self, SESSION_TTL_SECS},
@@ -30,6 +31,7 @@ pub struct UserView {
     display_name: Option<String>,
     role: String,
     read_only: bool,
+    admin: Option<AdminAccess>,
 }
 
 #[derive(Serialize)]
@@ -49,15 +51,16 @@ struct UserRow {
     status: String,
 }
 
-impl From<UserRow> for UserView {
-    fn from(row: UserRow) -> Self {
-        Self {
+impl UserView {
+    async fn build(state: &AppState, row: UserRow, read_only: bool) -> Result<Self, ApiError> {
+        Ok(Self {
+            admin: admin::load(&state.db, row.id).await?,
             id: row.id,
             email: row.email,
             display_name: row.display_name,
             role: row.role,
-            read_only: false,
-        }
+            read_only,
+        })
     }
 }
 
@@ -109,7 +112,7 @@ pub async fn login(
     Ok(ApiResponse::ok(LoginResult {
         token,
         expires_in: SESSION_TTL_SECS,
-        user: user.into(),
+        user: UserView::build(&state, user, false).await?,
     }))
 }
 
@@ -139,7 +142,7 @@ pub(crate) async fn establish_session(
     Ok(LoginResult {
         token,
         expires_in: SESSION_TTL_SECS,
-        user: user.into(),
+        user: UserView::build(state, user, false).await?,
     })
 }
 
@@ -163,10 +166,9 @@ pub async fn me(
     .await
     .map_err(internal("load current user"))?;
     match row {
-        Some(user) if user.status == "active" => Ok(ApiResponse::ok(UserView {
-            read_only: current.read_only,
-            ..user.into()
-        })),
+        Some(user) if user.status == "active" => Ok(ApiResponse::ok(
+            UserView::build(&state, user, current.read_only).await?,
+        )),
         _ => {
             session::revoke(&state.redis, &current.token, current.user_id).await?;
             Err(ApiError::Unauthorized)

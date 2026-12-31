@@ -12,6 +12,7 @@ const IP_PER_MINUTE: u64 = 1_200;
 const HANDSHAKE_PER_MINUTE: u64 = 120;
 const USER_PER_MINUTE: u64 = 300;
 const MARKET_PER_MINUTE: u64 = 60;
+const GUEST_MARKET_PER_MINUTE: u64 = 30;
 const LOGIN_WINDOW_SECS: u64 = 15 * 60;
 const LOGIN_PER_ACCOUNT_AND_IP: u64 = 5;
 const LOGIN_PER_ACCOUNT: u64 = 50;
@@ -63,6 +64,16 @@ pub async fn handshake(state: &AppState, headers: &HeaderMap) -> Result<(), ApiE
         Some(ip) => {
             let key = format!("handshake:{ip}");
             check(state, &key, MINUTE_SECS, HANDSHAKE_PER_MINUTE).await
+        }
+        None => Ok(()),
+    }
+}
+
+pub async fn guest_market(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    match client_ip(headers) {
+        Some(ip) => {
+            let key = format!("guest-market:{ip}");
+            check(state, &key, MINUTE_SECS, GUEST_MARKET_PER_MINUTE).await
         }
         None => Ok(()),
     }

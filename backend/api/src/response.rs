@@ -77,8 +77,13 @@ pub enum ApiError {
     ReferralCodeInvalid,
     ReferralNothingToTransfer,
     ReferralSettingsInvalid,
+    GuestMarketClosed,
+    PasswordAlreadySet,
     NoticeInvalid,
     NoticeNotFound,
+    AdminGrantInvalid,
+    AdminNotFound,
+    AdminProtected,
     EmailSettingsInvalid,
     EmailPasswordRequired,
     CatalogSyncRunning,
@@ -215,7 +220,12 @@ impl ApiError {
             Self::ReferralNothingToTransfer => 48001,
             Self::ReferralSettingsInvalid => 48002,
             Self::NoticeInvalid => 49001,
+            Self::GuestMarketClosed => 30101,
+            Self::PasswordAlreadySet => 10029,
             Self::NoticeNotFound => 49002,
+            Self::AdminGrantInvalid => 46010,
+            Self::AdminNotFound => 46011,
+            Self::AdminProtected => 46012,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -338,6 +348,8 @@ impl ApiError {
             | Self::ReferralNothingToTransfer
             | Self::ReferralSettingsInvalid
             | Self::NoticeInvalid
+            | Self::PasswordAlreadySet
+            | Self::AdminGrantInvalid
             | Self::EmailSettingsInvalid
             | Self::EmailPasswordRequired
             | Self::TagInvalid
@@ -378,6 +390,8 @@ impl ApiError {
             | Self::SecureRejected => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
             | Self::Forbidden
+            | Self::AdminProtected
+            | Self::GuestMarketClosed
             | Self::ReadOnlyAccess
             | Self::MerchantNotApproved
             | Self::MerchantReadOnly => StatusCode::FORBIDDEN,
@@ -438,6 +452,7 @@ impl ApiError {
             | Self::OAuthLinkNotFound
             | Self::WalletNotFound
             | Self::NoticeNotFound
+            | Self::AdminNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
             Self::TooManyRequests | Self::PasswordAttemptsExceeded | Self::LoginLocked => {
@@ -474,9 +489,7 @@ impl ApiError {
             Self::LoginLocked => "密码错误次数过多，请 15 分钟后再试，或使用忘记密码",
             Self::PasswordUnchanged => "新密码不能与当前密码相同",
             Self::PasswordAttemptsExceeded => "密码错误次数过多，请 15 分钟后再试",
-            Self::PasswordNotSet => {
-                "该账号尚未设置密码，请退出后重新使用第三方登录，按提示设置密码"
-            }
+            Self::PasswordNotSet => "该账号尚未设置密码，请先到个人中心设置登录密码",
             Self::OAuthPendingInvalid => "登录信息已过期，请重新使用第三方登录",
             Self::OAuthLinkExpired => "绑定请求无效或已过期，请回到个人中心重新绑定",
             Self::OAuthLinkTaken => "该第三方账号已绑定到其他用户，请先在原账号解绑",
@@ -491,6 +504,11 @@ impl ApiError {
             Self::NoticeInvalid => {
                 "通知内容不合法：标题 1-100 字且不换行，内容 1-5000 字，结束时间须晚于开始时间"
             }
+            Self::AdminGrantInvalid => "普通管理员至少需要勾选一个有效模块",
+            Self::AdminNotFound => "该用户不是管理员",
+            Self::AdminProtected => "对方是管理员，只有超级管理员可以操作",
+            Self::GuestMarketClosed => "模型广场需要登录后查看",
+            Self::PasswordAlreadySet => "账号已有密码，请使用修改密码",
             Self::NoticeNotFound => "通知不存在或已删除",
             Self::DisplayNameInvalid => "显示名称最多 50 个字符，且不能包含换行等控制字符",
             Self::ResetTokenInvalid => "重置链接无效或已过期，请重新申请",
