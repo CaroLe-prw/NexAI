@@ -119,10 +119,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(auth::oauth::callback),
         )
         .route("/api/public/market", get(market::guest::merchants))
-        .route(
-            "/api/public/market/drawings",
-            get(market::drawings::guest_list),
-        )
         .route("/api/public/legal/{kind}", get(legal::get))
         .route("/api/health", get(health))
         .route("/api/secure/handshake", post(secure::handshake))
@@ -221,7 +217,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(finance::referral::account::transfer),
         )
         .route("/api/market/merchants", get(market::merchants))
-        .route("/api/market/drawings", get(market::drawings::list))
         .route(
             "/api/market/channels/{id}/quality-probes",
             get(market::quality_probes),

@@ -35,7 +35,9 @@ pub async fn merchants(
 ) -> Result<ApiResponse<MarketView>, ApiError> {
     limit::guest_market(&state, &headers).await?;
     let window = parse_window(params)?;
-    ensure_enabled(&state.db).await?;
+    if !is_enabled(&state.db).await? {
+        return Err(ApiError::GuestMarketClosed);
+    }
     let mut view = cache::view(&state, window).await?;
     view.merchants.iter_mut().for_each(hide_private);
     Ok(ApiResponse::ok(view))
@@ -65,13 +67,6 @@ pub async fn admin_update(
     Ok(ApiResponse::ok(GuestMarketSettings {
         enabled: input.enabled,
     }))
-}
-
-pub async fn ensure_enabled(db: &PgPool) -> Result<(), ApiError> {
-    if is_enabled(db).await? {
-        return Ok(());
-    }
-    Err(ApiError::GuestMarketClosed)
 }
 
 async fn is_enabled(db: &PgPool) -> Result<bool, ApiError> {

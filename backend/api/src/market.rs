@@ -1,5 +1,4 @@
 pub mod cache;
-pub mod drawings;
 pub mod guest;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -236,6 +235,7 @@ pub struct LatestPelican {
     id: i64,
     verdict: String,
     base_model_id: String,
+    svg: String,
     created_at_ms: i64,
 }
 
@@ -545,6 +545,9 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     );
     for merchant in &mut merchants {
         merchant.quality_kinds = quality_kinds.remove(&merchant.id).unwrap_or_default();
+        if !merchant.quality_kinds.iter().any(|kind| kind == "pelican") {
+            merchant.latest_pelican = None;
+        }
     }
     for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
         if let Some(rules) = time_prices.get(&listing.base_model_id) {
@@ -1041,7 +1044,7 @@ struct RecentHealth {
 async fn load_latest_pelicans(state: &AppState) -> Result<HashMap<Uuid, LatestPelican>, ApiError> {
     let rows: Vec<LatestPelicanRow> = sqlx::query_as(
         "SELECT DISTINCT ON (channel_id)
-                channel_id, id, verdict, base_model_id,
+                channel_id, id, verdict, base_model_id, svg,
                 (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
          FROM listing_quality_probes
          WHERE kind = 'pelican' AND svg IS NOT NULL

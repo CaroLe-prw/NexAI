@@ -166,6 +166,7 @@ export type MarketLatestPelican = {
   id: number
   verdict: MarketQualityVerdict
   base_model_id: string
+  svg: string
   created_at_ms: number
 }
 

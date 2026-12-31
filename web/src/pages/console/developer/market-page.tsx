@@ -38,6 +38,7 @@ import {
   vendorCategories,
   getMarket,
   recentMarket,
+  svgDataUrl,
   MARKET_WINDOWS,
   RECENT_PELICAN_LIMIT,
   type MarketQualityVerdict,
@@ -57,7 +58,6 @@ import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
 import { MultiplierChangeBadge } from "../multiplier-change-badge"
-import { LatestDrawing } from "./latest-drawing"
 import { LongContextBadge } from "./long-context-badge"
 import { useMarketGuest } from "./market-guest"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
@@ -210,7 +210,11 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
                   latest.verdict !== "passed" && "border-destructive/60",
                 )}
               >
-                <LatestDrawing drawingId={latest.id} merchant={merchant} />
+                <img
+                  src={svgDataUrl(latest.svg)}
+                  alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
+                  className="size-full object-cover"
+                />
               </button>
             }
           />
@@ -938,7 +942,11 @@ function MerchantGridCard({
                     }
                     className="relative h-[120px] w-28 shrink-0 overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50"
                   >
-                    <LatestDrawing drawingId={merchant.latest_pelican.id} merchant={merchant} />
+                    <img
+                      src={svgDataUrl(merchant.latest_pelican.svg)}
+                      alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
+                      className="size-full object-cover"
+                    />
                     <span
                       className={cn(
                         "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow-sm",
