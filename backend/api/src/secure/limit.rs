@@ -13,6 +13,8 @@ const HANDSHAKE_PER_MINUTE: u64 = 120;
 const USER_PER_MINUTE: u64 = 300;
 const MARKET_PER_MINUTE: u64 = 60;
 const GUEST_MARKET_PER_MINUTE: u64 = 30;
+const GUEST_DRAWINGS_PER_MINUTE: u64 = 60;
+const DRAWINGS_PATH: &str = "/api/market/drawings";
 const LOGIN_WINDOW_SECS: u64 = 15 * 60;
 const LOGIN_PER_ACCOUNT_AND_IP: u64 = 5;
 const LOGIN_PER_ACCOUNT: u64 = 50;
@@ -79,6 +81,16 @@ pub async fn guest_market(state: &AppState, headers: &HeaderMap) -> Result<(), A
     }
 }
 
+pub async fn guest_drawings(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    match client_ip(headers) {
+        Some(ip) => {
+            let key = format!("guest-drawings:{ip}");
+            check(state, &key, MINUTE_SECS, GUEST_DRAWINGS_PER_MINUTE).await
+        }
+        None => Ok(()),
+    }
+}
+
 pub async fn user(state: &AppState, user_id: Uuid, path: &str) -> Result<(), ApiError> {
     check(
         state,
@@ -87,7 +99,7 @@ pub async fn user(state: &AppState, user_id: Uuid, path: &str) -> Result<(), Api
         USER_PER_MINUTE,
     )
     .await?;
-    if path.starts_with("/api/market/") {
+    if path.starts_with("/api/market/") && path != DRAWINGS_PATH {
         let key = format!("market:{user_id}");
         check(state, &key, MINUTE_SECS, MARKET_PER_MINUTE).await?;
     }

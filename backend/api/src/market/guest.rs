@@ -10,7 +10,7 @@ use common::PgPool;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{MarketMerchant, MarketParams, MarketView, cached_view, parse_window};
+use super::{MarketMerchant, MarketParams, MarketView, cache, parse_window};
 use crate::{
     auth::middleware::CurrentUser,
     response::{ApiError, ApiResponse, internal},
@@ -35,10 +35,8 @@ pub async fn merchants(
 ) -> Result<ApiResponse<MarketView>, ApiError> {
     limit::guest_market(&state, &headers).await?;
     let window = parse_window(params)?;
-    if !is_enabled(&state.db).await? {
-        return Err(ApiError::GuestMarketClosed);
-    }
-    let mut view = cached_view(&state, window).await?;
+    ensure_enabled(&state.db).await?;
+    let mut view = cache::view(&state, window).await?;
     view.merchants.iter_mut().for_each(hide_private);
     Ok(ApiResponse::ok(view))
 }
@@ -67,6 +65,13 @@ pub async fn admin_update(
     Ok(ApiResponse::ok(GuestMarketSettings {
         enabled: input.enabled,
     }))
+}
+
+pub async fn ensure_enabled(db: &PgPool) -> Result<(), ApiError> {
+    if is_enabled(db).await? {
+        return Ok(());
+    }
+    Err(ApiError::GuestMarketClosed)
 }
 
 async fn is_enabled(db: &PgPool) -> Result<bool, ApiError> {
@@ -145,6 +150,7 @@ mod tests {
                 "verdict": "failed", "reasons": ["缺少元素"], "base_model_id": "gpt",
                 "created_at_ms": 1,
             }],
+            "quality_kinds": ["candy"],
             "quality": [{
                 "kind": "candy", "passed": 3, "failed": 1, "errors": 0,
                 "last": {

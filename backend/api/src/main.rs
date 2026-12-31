@@ -84,6 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         http,
         catalog: Arc::new(catalog_cfg),
         cipher: Arc::new(cipher),
+        market: Arc::default(),
     };
 
     let secure_policy = secure::SecurePolicy {
@@ -93,6 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(required = secure_policy.required, "api encryption policy");
 
     let catalog_scheduler = catalog::sync::spawn_scheduler(state.clone());
+    let market_refresher = market::cache::spawn_refresher(state.clone());
 
     let public = Router::new()
         .route("/api/auth/register", post(auth::register::register))
@@ -117,6 +119,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(auth::oauth::callback),
         )
         .route("/api/public/market", get(market::guest::merchants))
+        .route(
+            "/api/public/market/drawings",
+            get(market::drawings::guest_list),
+        )
         .route("/api/public/legal/{kind}", get(legal::get))
         .route("/api/health", get(health))
         .route("/api/secure/handshake", post(secure::handshake))
@@ -215,6 +221,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(finance::referral::account::transfer),
         )
         .route("/api/market/merchants", get(market::merchants))
+        .route("/api/market/drawings", get(market::drawings::list))
         .route(
             "/api/market/channels/{id}/quality-probes",
             get(market::quality_probes),
@@ -550,6 +557,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    market_refresher.abort();
     if let Some(handle) = catalog_scheduler {
         handle.abort();
     }

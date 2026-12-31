@@ -339,7 +339,9 @@ resp = client.chat.completions.create(
 
         {!requireLogin && (
           <>
-            <QualitySection channelId={merchant.id} />
+            {merchant.quality_kinds.length > 0 && (
+              <QualitySection key={merchant.id} channelId={merchant.id} kinds={merchant.quality_kinds} />
+            )}
 
             {/* 快速调用示例 */}
             <section className="space-y-2.5 rounded-2xl border bg-background p-4">
@@ -469,8 +471,16 @@ function formatProbeTime(ms: number): string {
   return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function QualitySection({ channelId }: { channelId: string }) {
-  const [kind, setKind] = useState<MarketQualityKind>("pelican")
+function QualitySection({
+  channelId,
+  kinds,
+}: {
+  channelId: string
+  kinds: MarketQualityKind[]
+}) {
+  const shownKinds = (["pelican", "candy"] as const).filter((k) => kinds.includes(k))
+  const [selected, setSelected] = useState<MarketQualityKind>("pelican")
+  const kind = kinds.includes(selected) ? selected : shownKinds[0]
   const [items, setItems] = useState<QualityProbe[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -498,7 +508,7 @@ function QualitySection({ channelId }: { channelId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xs font-semibold text-foreground">{t("质量检测记录（最近 12 次）")}</h3>
         <div className="flex items-center gap-1">
-          {(["pelican", "candy"] as const).map((k) => (
+          {shownKinds.map((k) => (
             <button
               key={k}
               type="button"
@@ -506,7 +516,7 @@ function QualitySection({ channelId }: { channelId: string }) {
                 if (k === kind) return
                 setLoading(true)
                 setPreview(null)
-                setKind(k)
+                setSelected(k)
               }}
               className={cn(
                 "rounded-md border px-2 py-0.5 text-[12px] font-medium transition-colors",

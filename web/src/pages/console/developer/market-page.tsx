@@ -37,11 +37,11 @@ import {
   merchantsOfVendor,
   vendorCategories,
   getMarket,
+  recentMarket,
   MARKET_WINDOWS,
   RECENT_PELICAN_LIMIT,
   type MarketQualityVerdict,
   type MarketRecentPelican,
-  svgDataUrl,
   merchantMultiplierRange,
   type MarketMerchant,
   type MarketSlotState,
@@ -57,6 +57,7 @@ import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
 import { MultiplierChangeBadge } from "../multiplier-change-badge"
+import { LatestDrawing } from "./latest-drawing"
 import { LongContextBadge } from "./long-context-badge"
 import { useMarketGuest } from "./market-guest"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
@@ -77,6 +78,9 @@ const SORT_LABELS: Record<SortMode, string> = localized(() => ({
   cache: t("最高缓存命中"),
   tps: t("最高输出速度"),
 }))
+
+const FOLLOW_UP_DELAY_MS = 3_000
+const MAX_FOLLOW_UPS = 2
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
   ok: "bg-success",
@@ -206,12 +210,7 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
                   latest.verdict !== "passed" && "border-destructive/60",
                 )}
               >
-                <img
-                  src={svgDataUrl(latest.svg)}
-                  alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
-                  className="size-full object-cover"
-                  loading="lazy"
-                />
+                <LatestDrawing drawingId={latest.id} merchant={merchant} />
               </button>
             }
           />
@@ -287,18 +286,24 @@ export function MarketPage() {
   const [modelFilter, setModelFilter] = useState<string>("all")
   const [search, setSearch] = useState("")
   const [activeMerchant, setActiveMerchant] = useState<MarketMerchant | null>(null)
-  const [market, setMarket] = useState<MarketView | null>(null)
+  const [market, setMarket] = useState<MarketView | null>(() => recentMarket("2h", isGuest))
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
-    getMarket(timeWindow, controller.signal, isGuest)
-      .then((next) => {
-        setMarket(next)
-        setLoadError(null)
-      })
+    let followUp: ReturnType<typeof setTimeout> | undefined
+    const load = async (followUps: number) => {
+      const next = await getMarket(timeWindow, controller.signal, isGuest)
+      setMarket(next)
+      setLoadError(null)
+      if (!next.refreshing || followUps === 0 || controller.signal.aborted) return
+      followUp = setTimeout(() => {
+        load(followUps - 1).catch(() => undefined)
+      }, FOLLOW_UP_DELAY_MS)
+    }
+    load(MAX_FOLLOW_UPS)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
         setLoadError(errorMessage(error, t("加载商户广场失败，请稍后重试")))
@@ -306,7 +311,10 @@ export function MarketPage() {
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      clearTimeout(followUp)
+    }
   }, [timeWindow, reloadToken, isGuest])
 
   const allMerchants = useMemo(() => market?.merchants ?? [], [market])
@@ -431,6 +439,8 @@ export function MarketPage() {
     if (next === timeWindow) return
     setLoading(true)
     setTimeWindow(next)
+    const recent = recentMarket(next, isGuest)
+    if (recent) setMarket(recent)
   }
 
   function handleVendorChange(next: string) {
@@ -863,6 +873,7 @@ function MerchantGridCard({
   const healthMeta = MARKET_HEALTH_META[merchant.health]
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
+  const hasDrawings = merchant.quality_kinds.includes("pelican")
   const requireLogin = useMarketGuest()
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
@@ -916,7 +927,7 @@ function MerchantGridCard({
 
         {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
         <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-background/60 p-2.5">
-          {merchant.latest_pelican ? (
+          {hasDrawings && (merchant.latest_pelican ? (
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -927,12 +938,7 @@ function MerchantGridCard({
                     }
                     className="relative h-[120px] w-28 shrink-0 overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50"
                   >
-                    <img
-                      src={svgDataUrl(merchant.latest_pelican.svg)}
-                      alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
-                      className="size-full object-cover"
-                      loading="lazy"
-                    />
+                    <LatestDrawing drawingId={merchant.latest_pelican.id} merchant={merchant} />
                     <span
                       className={cn(
                         "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow-sm",
@@ -955,9 +961,9 @@ function MerchantGridCard({
               <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
               <span className="text-[11px] text-muted-foreground">{t("暂无绘图")}</span>
             </div>
-          )}
+          ))}
 
-          <PelicanDots probes={merchant.recent_pelicans} />
+          {hasDrawings && <PelicanDots probes={merchant.recent_pelicans} />}
 
           <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
             <div className="flex items-center justify-between gap-2">
@@ -973,12 +979,14 @@ function MerchantGridCard({
                 {formatPct(merchant.success_rate_pct)}
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">{t("糖果题")}</span>
-              <span className="font-mono font-semibold text-foreground">
-                {candyScore(merchant)}
-              </span>
-            </div>
+            {merchant.quality_kinds.includes("candy") && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">{t("糖果题")}</span>
+                <span className="font-mono font-semibold text-foreground">
+                  {candyScore(merchant)}
+                </span>
+              </div>
+            )}
             <InjectionRow listings={pricedListings(merchant, modelFilter)} />
             <FingerprintRow listings={pricedListings(merchant, modelFilter)} />
           </div>
@@ -1121,6 +1129,8 @@ function MerchantTableView({
   anchor: TimelineAnchor
   onOpenDetail: (merchant: MarketMerchant) => void
 }) {
+  const showCandy = merchants.some((merchant) => merchant.quality_kinds.includes("candy"))
+  const showDrawings = merchants.some((merchant) => merchant.quality_kinds.includes("pelican"))
   const requireLogin = useMarketGuest()
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
@@ -1142,8 +1152,8 @@ function MerchantTableView({
               <th className="px-3 py-3">{t("在售模型")}</th>
               <th className="px-3 py-3">{t("分时趋势")}</th>
               <th className="px-3 py-3 text-right">{t("注入")}</th>
-              <th className="px-3 py-3 text-right">{t("糖果题")}</th>
-              <th className="px-3 py-3">{t("绘图")}</th>
+              {showCandy && <th className="px-3 py-3 text-right">{t("糖果题")}</th>}
+              {showDrawings && <th className="px-3 py-3">{t("绘图")}</th>}
               <th className="px-4 py-3 text-right">{t("操作")}</th>
             </tr>
           </thead>
@@ -1255,13 +1265,21 @@ function MerchantTableView({
                     <InjectionValue listings={pricedListings(merchant, modelFilter)} />
                   </td>
 
-                  <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
-                    {candyScore(merchant)}
-                  </td>
+                  {showCandy && (
+                    <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
+                      {merchant.quality_kinds.includes("candy") ? candyScore(merchant) : "—"}
+                    </td>
+                  )}
 
-                  <td className="px-3 py-3.5">
-                    <PelicanCell merchant={merchant} />
-                  </td>
+                  {showDrawings && (
+                    <td className="px-3 py-3.5">
+                      {merchant.quality_kinds.includes("pelican") ? (
+                        <PelicanCell merchant={merchant} />
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                  )}
 
                   <td className="px-4 py-3.5 text-right">
                     <Button

@@ -1,14 +1,14 @@
+pub mod cache;
+pub mod drawings;
 pub mod guest;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
-use common::redis;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    api_keys::now_ms,
     auth::middleware::CurrentUser,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
@@ -20,7 +20,6 @@ const MIN_INJECTION_USER_SAMPLES: i64 = 3;
 const FINGERPRINT_ROUNDS: i64 = 3;
 const UNIT_BPS: i32 = 10_000;
 const FINGERPRINT_CONFIDENT: f64 = 0.75;
-const CACHE_TTL_SECS: u64 = 30;
 const DEGRADED_BELOW_PCT: f64 = 85.0;
 const FLUCTUATING_BELOW_PCT: f64 = 90.0;
 const TODAY_TIMEZONE: &str = "Asia/Shanghai";
@@ -128,6 +127,8 @@ pub struct MarketParams {
 pub struct MarketView {
     window: MarketWindow,
     generated_at_ms: i64,
+    #[serde(default)]
+    refreshing: bool,
     window_start_ms: i64,
     slot_seconds: i64,
     summary: MarketSummary,
@@ -203,6 +204,7 @@ pub struct MarketMerchant {
     timeline: Vec<TimelineSlot>,
     recent_pelicans: Vec<RecentPelican>,
     quality: Vec<QualityStat>,
+    quality_kinds: Vec<String>,
     listings: Vec<MarketListing>,
 }
 
@@ -234,7 +236,6 @@ pub struct LatestPelican {
     id: i64,
     verdict: String,
     base_model_id: String,
-    svg: String,
     created_at_ms: i64,
 }
 
@@ -475,7 +476,7 @@ pub async fn merchants(
     params: Result<Query<MarketParams>, QueryRejection>,
 ) -> Result<ApiResponse<MarketView>, ApiError> {
     let window = parse_window(params)?;
-    Ok(ApiResponse::ok(cached_view(&state, window).await?))
+    Ok(ApiResponse::ok(cache::view(&state, window).await?))
 }
 
 fn parse_window(
@@ -483,18 +484,6 @@ fn parse_window(
 ) -> Result<MarketWindow, ApiError> {
     let Query(params) = params.map_err(|_| ApiError::BadRequest)?;
     MarketWindow::parse(params.window.as_deref()).ok_or(ApiError::BadRequest)
-}
-
-async fn cached_view(state: &AppState, window: MarketWindow) -> Result<MarketView, ApiError> {
-    let cache_key = format!("market:merchants:{}", window.as_str());
-    if let Some(view) = read_cache(state, &cache_key).await
-        && !view.has_due_multiplier(now_ms())
-    {
-        return Ok(view);
-    }
-    let view = build_view(state, window).await?;
-    write_cache(state, &cache_key, &view).await;
-    Ok(view)
 }
 
 async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView, ApiError> {
@@ -505,7 +494,106 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
             .await
             .map_err(internal("market clock"))?;
     let window_start_ms = generated_at_ms - window.seconds() * 1000;
-    let listings: Vec<ListingRow> = sqlx::query_as(
+    let (
+        (listings, all_tags, vendor_orders, abnormal_channels, time_prices),
+        probes,
+        timelines,
+        usage,
+        injections,
+        (quality, mut quality_kinds, recent, latest_pelicans, recent_pelicans, mut fingerprints),
+    ) = tokio::try_join!(
+        async {
+            Ok::<_, ApiError>((
+                load_listings(state).await?,
+                load_tags(state).await?,
+                load_vendor_orders(state).await?,
+                count_abnormal_channels(state).await?,
+                load_time_prices(state).await?,
+            ))
+        },
+        load_probes(state, window_secs),
+        load_timelines(state, window, window_start_ms),
+        load_usage(state, window_secs),
+        load_injections(state, window_secs),
+        async {
+            Ok::<_, ApiError>((
+                load_quality(state, window_start_ms).await?,
+                load_quality_kinds(state).await?,
+                load_recent_health(state).await?,
+                load_latest_pelicans(state).await?,
+                load_recent_pelicans(state).await?,
+                load_fingerprints(state).await?,
+            ))
+        },
+    )?;
+    let used_tags: HashSet<&str> = listings
+        .iter()
+        .flat_map(|l| l.tag_ids.iter().map(String::as_str))
+        .collect();
+    let tags: Vec<MarketTag> = all_tags
+        .into_iter()
+        .filter(|t| used_tags.contains(t.id.as_str()))
+        .collect();
+    let mut merchants = assemble(
+        listings,
+        &probes,
+        &usage,
+        &timelines,
+        &quality,
+        &recent,
+        (&latest_pelicans, &recent_pelicans),
+    );
+    for merchant in &mut merchants {
+        merchant.quality_kinds = quality_kinds.remove(&merchant.id).unwrap_or_default();
+    }
+    for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
+        if let Some(rules) = time_prices.get(&listing.base_model_id) {
+            listing.time_prices.clone_from(rules);
+            (listing.time_input_bps, listing.time_output_bps) =
+                effective_time_bps(&listing.time_price_mode, rules);
+        }
+        if let Some(injection) = injections.get(&listing.id) {
+            listing.injected_probe = injection.probe_median;
+            listing.injected_user = injection.user_median;
+            listing.injected_user_samples = injection.user_samples;
+        }
+        listing.fingerprint = fingerprints.remove(&listing.id);
+    }
+    let mut summary = MarketSummary {
+        merchant_total: merchants.len(),
+        abnormal_channels,
+        ..MarketSummary::default()
+    };
+    for merchant in &merchants {
+        match merchant.health {
+            MerchantHealth::Healthy => summary.healthy += 1,
+            MerchantHealth::Fluctuating => summary.fluctuating += 1,
+            MerchantHealth::Degraded => summary.degraded += 1,
+            MerchantHealth::Unknown => summary.unknown += 1,
+        }
+        if let Some(passed) = merchant.latest_round_passed {
+            summary.probe_channels_total += 1;
+            if passed {
+                summary.probe_channels_passed += 1;
+            }
+        }
+    }
+
+    Ok(MarketView {
+        window,
+        generated_at_ms,
+        refreshing: false,
+        window_start_ms,
+        slot_seconds: window.slot_seconds(),
+        summary,
+        tags,
+        vendor_orders,
+        merchants,
+    })
+}
+
+async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
+    sqlx::query_as(
         "SELECT l.id, l.merchant_id, l.channel_id,
                 CASE
                     WHEN t.id IS NULL THEN c.name
@@ -561,8 +649,13 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     )
     .fetch_all(&state.db)
     .await
-    .map_err(internal("list market listings"))?;
+    .map_err(internal("list market listings"))
+}
 
+async fn load_probes(
+    state: &AppState,
+    window_secs: f64,
+) -> Result<HashMap<Uuid, ProbeAgg>, ApiError> {
     let probes: Vec<ProbeAggRow> = sqlx::query_as(
         "SELECT listing_id,
                 count(*) AS total,
@@ -583,11 +676,16 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     .fetch_all(&state.db)
     .await
     .map_err(internal("aggregate market probes"))?;
-    let probes: HashMap<Uuid, ProbeAgg> = probes
+    Ok(probes
         .into_iter()
         .map(|row| (row.listing_id, row.agg))
-        .collect();
+        .collect())
+}
 
+async fn load_usage(
+    state: &AppState,
+    window_secs: f64,
+) -> Result<HashMap<Uuid, UsageAgg>, ApiError> {
     let usage: Vec<UsageAggRow> = sqlx::query_as(
         "WITH bounds AS (
              SELECT now() - make_interval(secs => $1) AS window_start,
@@ -618,11 +716,17 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     .fetch_all(&state.db)
     .await
     .map_err(internal("aggregate market usage"))?;
-    let usage: HashMap<Uuid, UsageAgg> = usage
+    Ok(usage
         .into_iter()
         .map(|row| (row.listing_id, row.agg))
-        .collect();
+        .collect())
+}
 
+async fn load_timelines(
+    state: &AppState,
+    window: MarketWindow,
+    window_start_ms: i64,
+) -> Result<SlotMap, ApiError> {
     let slots: Vec<SlotRow> = sqlx::query_as(
         "SELECT l.channel_id,
                 least($3, greatest(0, floor(
@@ -642,59 +746,28 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     .fetch_all(&state.db)
     .await
     .map_err(internal("aggregate market timeline"))?;
-    let timelines = bucket_slots(slots);
+    Ok(bucket_slots(slots))
+}
 
-    let used_tags: HashSet<&str> = listings
-        .iter()
-        .flat_map(|l| l.tag_ids.iter().map(String::as_str))
-        .collect();
-    let all_tags: Vec<MarketTag> =
-        sqlx::query_as("SELECT id, name, category FROM tags ORDER BY sort_order, id")
-            .fetch_all(&state.db)
-            .await
-            .map_err(internal("list market tags"))?;
-    let tags: Vec<MarketTag> = all_tags
-        .into_iter()
-        .filter(|t| used_tags.contains(t.id.as_str()))
-        .collect();
-    let vendor_orders: Vec<VendorOrder> = sqlx::query_as(
+async fn load_tags(state: &AppState) -> Result<Vec<MarketTag>, ApiError> {
+    sqlx::query_as("SELECT id, name, category FROM tags ORDER BY sort_order, id")
+        .fetch_all(&state.db)
+        .await
+        .map_err(internal("list market tags"))
+}
+
+async fn load_vendor_orders(state: &AppState) -> Result<Vec<VendorOrder>, ApiError> {
+    sqlx::query_as(
         "SELECT lower(trim(vendor)) AS vendor, min(sort_order) AS sort_order
          FROM channel_tiers GROUP BY 1 ORDER BY 2, 1",
     )
     .fetch_all(&state.db)
     .await
-    .map_err(internal("list market vendor orders"))?;
+    .map_err(internal("list market vendor orders"))
+}
 
-    let quality = load_quality(state, window_start_ms).await?;
-    let recent = load_recent_health(state).await?;
-    let latest_pelicans = load_latest_pelicans(state).await?;
-    let recent_pelicans = load_recent_pelicans(state).await?;
-    let time_prices = load_time_prices(state).await?;
-    let injections = load_injections(state, window_secs).await?;
-    let mut fingerprints = load_fingerprints(state).await?;
-    let mut merchants = assemble(
-        listings,
-        &probes,
-        &usage,
-        &timelines,
-        &quality,
-        &recent,
-        (&latest_pelicans, &recent_pelicans),
-    );
-    for listing in merchants.iter_mut().flat_map(|m| m.listings.iter_mut()) {
-        if let Some(rules) = time_prices.get(&listing.base_model_id) {
-            listing.time_prices.clone_from(rules);
-            (listing.time_input_bps, listing.time_output_bps) =
-                effective_time_bps(&listing.time_price_mode, rules);
-        }
-        if let Some(injection) = injections.get(&listing.id) {
-            listing.injected_probe = injection.probe_median;
-            listing.injected_user = injection.user_median;
-            listing.injected_user_samples = injection.user_samples;
-        }
-        listing.fingerprint = fingerprints.remove(&listing.id);
-    }
-    let abnormal_channels: i64 = sqlx::query_scalar(
+async fn count_abnormal_channels(state: &AppState) -> Result<i64, ApiError> {
+    sqlx::query_scalar(
         "SELECT count(*) FROM channels c
          JOIN merchants m ON m.id = c.merchant_id
          WHERE c.status = 'disabled' AND c.breaker_tripped_at IS NOT NULL
@@ -703,37 +776,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     )
     .fetch_one(&state.db)
     .await
-    .map_err(internal("count abnormal channels"))?;
-    let mut summary = MarketSummary {
-        merchant_total: merchants.len(),
-        abnormal_channels,
-        ..MarketSummary::default()
-    };
-    for merchant in &merchants {
-        match merchant.health {
-            MerchantHealth::Healthy => summary.healthy += 1,
-            MerchantHealth::Fluctuating => summary.fluctuating += 1,
-            MerchantHealth::Degraded => summary.degraded += 1,
-            MerchantHealth::Unknown => summary.unknown += 1,
-        }
-        if let Some(passed) = merchant.latest_round_passed {
-            summary.probe_channels_total += 1;
-            if passed {
-                summary.probe_channels_passed += 1;
-            }
-        }
-    }
-
-    Ok(MarketView {
-        window,
-        generated_at_ms,
-        window_start_ms,
-        slot_seconds: window.slot_seconds(),
-        summary,
-        tags,
-        vendor_orders,
-        merchants,
-    })
+    .map_err(internal("count abnormal channels"))
 }
 
 fn assemble(
@@ -861,6 +904,7 @@ fn assemble(
                     .cloned()
                     .unwrap_or_default(),
                 quality: quality.get(&channel_id).cloned().unwrap_or_default(),
+                quality_kinds: Vec::new(),
                 listings: views,
             })
         })
@@ -922,6 +966,34 @@ async fn load_quality(
     Ok(result)
 }
 
+async fn load_quality_kinds(state: &AppState) -> Result<HashMap<Uuid, Vec<String>>, ApiError> {
+    let rows: Vec<(Uuid, Vec<String>)> = sqlx::query_as(
+        "SELECT c.id, array_agg(k.kind ORDER BY k.kind)
+         FROM channels c
+         CROSS JOIN (VALUES ('candy'), ('pelican')) AS k(kind)
+         JOIN LATERAL (
+             SELECT r.model_ids, r.fallback_any
+             FROM quality_probe_rules r
+             WHERE r.enabled AND r.kind = k.kind
+               AND (r.tier_id IS NULL OR r.tier_id = c.tier_id)
+             ORDER BY r.tier_id IS NULL
+             LIMIT 1
+         ) rule ON true
+         WHERE c.status = 'active'
+           AND EXISTS (
+               SELECT 1 FROM listings l
+               JOIN base_models b ON b.id = l.base_model_id
+               WHERE l.channel_id = c.id AND l.status = 'active' AND b.is_active
+                 AND (rule.fallback_any OR l.base_model_id = ANY(rule.model_ids))
+           )
+         GROUP BY c.id",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("load market quality kinds"))?;
+    Ok(rows.into_iter().collect())
+}
+
 pub async fn quality_probes(
     State(state): State<AppState>,
     _current: CurrentUser,
@@ -969,7 +1041,7 @@ struct RecentHealth {
 async fn load_latest_pelicans(state: &AppState) -> Result<HashMap<Uuid, LatestPelican>, ApiError> {
     let rows: Vec<LatestPelicanRow> = sqlx::query_as(
         "SELECT DISTINCT ON (channel_id)
-                channel_id, id, verdict, base_model_id, svg,
+                channel_id, id, verdict, base_model_id,
                 (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS created_at_ms
          FROM listing_quality_probes
          WHERE kind = 'pelican' AND svg IS NOT NULL
@@ -1343,36 +1415,6 @@ fn average(sum: i64, n: i64) -> Option<i64> {
 
 fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
-}
-
-async fn read_cache(state: &AppState, key: &str) -> Option<MarketView> {
-    let mut conn = state.redis.get().await.ok()?;
-    let raw: Option<String> = redis::cmd("GET")
-        .arg(key)
-        .query_async(&mut conn)
-        .await
-        .ok()?;
-    serde_json::from_str(&raw?).ok()
-}
-
-async fn write_cache(state: &AppState, key: &str, view: &MarketView) {
-    let Ok(raw) = serde_json::to_string(view) else {
-        return;
-    };
-    let result = match state.redis.get().await {
-        Ok(mut conn) => redis::cmd("SET")
-            .arg(key)
-            .arg(raw)
-            .arg("EX")
-            .arg(CACHE_TTL_SECS)
-            .query_async::<()>(&mut conn)
-            .await
-            .map_err(|e| e.to_string()),
-        Err(e) => Err(e.to_string()),
-    };
-    if let Err(error) = result {
-        tracing::warn!(%error, "failed to cache market view");
-    }
 }
 
 #[cfg(test)]

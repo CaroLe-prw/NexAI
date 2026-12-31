@@ -166,7 +166,6 @@ export type MarketLatestPelican = {
   id: number
   verdict: MarketQualityVerdict
   base_model_id: string
-  svg: string
   created_at_ms: number
 }
 
@@ -208,6 +207,7 @@ export type MarketMerchant = {
   timeline: MarketTimelineSlot[]
   recent_pelicans: MarketRecentPelican[]
   quality: MarketQualityStat[]
+  quality_kinds: MarketQualityKind[]
   listings: MarketListing[]
 }
 
@@ -258,6 +258,7 @@ export type MarketVendorOrder = {
 export type MarketView = {
   window: MarketWindow
   generated_at_ms: number
+  refreshing: boolean
   window_start_ms: number
   slot_seconds: number
   summary: MarketSummary
@@ -270,13 +271,41 @@ function normalizeTimeline(slots: MarketTimelineSlot[] | undefined): MarketTimel
   return (slots ?? []).map((slot) => ({ ...slot, failed_models: slot.failed_models ?? [] }))
 }
 
-export async function getMarket(window: MarketWindow, signal?: AbortSignal, guest = false) {
+const RECENT_MARKET_MS = 10 * 60_000
+
+const recentMarkets = new Map<string, { view: MarketView; loadedAt: number }>()
+
+function recentMarketKey(window: MarketWindow, guest: boolean): string {
+  return `${guest ? "guest" : "member"}:${window}`
+}
+
+export function recentMarket(window: MarketWindow, guest: boolean): MarketView | null {
+  const recent = recentMarkets.get(recentMarketKey(window, guest))
+  return recent && Date.now() - recent.loadedAt < RECENT_MARKET_MS ? recent.view : null
+}
+
+export async function getMarket(
+  window: MarketWindow,
+  signal?: AbortSignal,
+  guest = false,
+): Promise<MarketView> {
+  const view = await fetchMarket(window, signal, guest)
+  recentMarkets.set(recentMarketKey(window, guest), { view, loadedAt: Date.now() })
+  return view
+}
+
+async function fetchMarket(
+  window: MarketWindow,
+  signal: AbortSignal | undefined,
+  guest: boolean,
+): Promise<MarketView> {
   const view = await request<MarketView>(
     `${guest ? "/api/public/market" : "/api/market/merchants"}?window=${encodeURIComponent(window)}`,
     { signal },
   )
   return {
     ...view,
+    refreshing: view.refreshing ?? false,
     tags: view.tags ?? [],
     vendor_orders: view.vendor_orders ?? [],
     merchants: (view.merchants ?? []).map((merchant) => ({
@@ -288,6 +317,7 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal, gues
         reasons: probe.reasons ?? [],
       })),
       quality: merchant.quality ?? [],
+      quality_kinds: merchant.quality_kinds ?? [],
       listings: (merchant.listings ?? []).map((l) => ({
         ...l,
         available: l.available ?? null,
