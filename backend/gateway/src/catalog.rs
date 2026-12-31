@@ -86,7 +86,9 @@ pub async fn load_candidates(
     sqlx::query_as(
         "SELECT l.id AS listing_id, c.id AS channel_id, m.id AS merchant_id,
             m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
-            c.api_key_ciphertext, c.api_key_nonce, l.multiplier_bps, m.fee_bps,
+            c.api_key_ciphertext, c.api_key_nonce,
+            effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
+                c.multiplier_effective_at) AS multiplier_bps, m.fee_bps,
             c.long_context_surcharge, c.time_price_mode,
             l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
             CASE WHEN lm.probe_total > 0

@@ -177,6 +177,11 @@ export type MarketRecentPelican = {
   created_at_ms: number
 }
 
+export type MarketMultiplierChange = {
+  to_bps: number
+  effective_at_ms: number
+}
+
 export type MarketMerchant = {
   id: string
   merchant_id: string
@@ -197,6 +202,7 @@ export type MarketMerchant = {
   recent_success_pct: number | null
   latest_round_passed: boolean | null
   latest_pelican: MarketLatestPelican | null
+  multiplier_change: MarketMultiplierChange | null
   timeline: MarketTimelineSlot[]
   recent_pelicans: MarketRecentPelican[]
   quality: MarketQualityStat[]
@@ -286,6 +292,7 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
         fingerprint: l.fingerprint ?? null,
       })),
       latest_pelican: merchant.latest_pelican ?? null,
+      multiplier_change: merchant.multiplier_change ?? null,
     })),
   }
 }

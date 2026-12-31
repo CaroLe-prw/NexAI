@@ -62,6 +62,8 @@ export type MerchantChannel = {
   description: string | null
   long_context_surcharge?: boolean
   time_price_mode?: TimePriceMode
+  pending_multiplier_bps?: number | null
+  multiplier_effective_at_ms?: number | null
   status: ChannelStatus
   last_latency_ms: number | null
   last_error: string | null
@@ -113,12 +115,12 @@ export type ChannelInput = {
   description: string | null
   long_context_surcharge: boolean
   time_price_mode: TimePriceMode
+  multiplier_bps?: number
   models: ListingInput[]
 }
 
 export type ListingPatch = {
-  multiplier_bps?: number
-  status?: "active" | "paused"
+  status: "active" | "paused"
 }
 
 export const MAX_CHANNEL_DESCRIPTION_CHARS = 200

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     OwnedMerchant,
-    channels::{ListingView, select_listings, validate_listing_status, validate_multiplier},
+    channels::{ListingView, select_listings, validate_listing_status},
 };
 use crate::{
     auth::middleware::CurrentUser,
@@ -17,11 +17,9 @@ use crate::{
 };
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ListingPatch {
-    #[serde(default)]
-    multiplier_bps: Option<i32>,
-    #[serde(default)]
-    status: Option<String>,
+    status: String,
 }
 
 #[derive(Serialize)]
@@ -37,33 +35,24 @@ pub async fn update(
 ) -> Result<ApiResponse<ListingView>, ApiError> {
     let Json(input) = payload?;
     let listing_id = parse_listing_id(&id)?;
-    if input.multiplier_bps.is_none() && input.status.is_none() {
-        return Err(ApiError::BadRequest);
-    }
-    let multiplier_bps = input.multiplier_bps.map(validate_multiplier).transpose()?;
-    let status = input
-        .status
-        .as_deref()
-        .map(validate_listing_status)
-        .transpose()?;
+    let status = validate_listing_status(&input.status)?;
     let merchant = OwnedMerchant::load(&state.db, current.user_id)
         .await?
         .writable()?;
 
     let updated: Option<Uuid> = sqlx::query_scalar(
         "UPDATE listings
-         SET multiplier_bps = COALESCE($3, multiplier_bps),
-             status = CASE WHEN $4::text = 'paused' THEN 'paused' ELSE status END,
+         SET status = CASE WHEN $3::text = 'paused' THEN 'paused' ELSE status END,
              test_status = CASE
-                 WHEN $4::text = 'paused' AND test_status = 'pending' THEN NULL
-                 WHEN $4::text = 'active' AND status <> 'active' THEN 'pending'
+                 WHEN $3::text = 'paused' AND test_status = 'pending' THEN NULL
+                 WHEN $3::text = 'active' AND status <> 'active' THEN 'pending'
                  ELSE test_status END,
              test_error = CASE
-                 WHEN $4::text = 'active' AND status <> 'active' THEN NULL
+                 WHEN $3::text = 'active' AND status <> 'active' THEN NULL
                  ELSE test_error END,
              test_claimed_at = CASE
-                 WHEN $4::text = 'paused' THEN NULL
-                 WHEN $4::text = 'active' AND status <> 'active'
+                 WHEN $3::text = 'paused' THEN NULL
+                 WHEN $3::text = 'active' AND status <> 'active'
                       AND test_status IS DISTINCT FROM 'pending' THEN NULL
                  ELSE test_claimed_at END
          WHERE id = $1 AND merchant_id = $2 AND status <> 'banned'
@@ -71,7 +60,6 @@ pub async fn update(
     )
     .bind(listing_id)
     .bind(merchant.id)
-    .bind(multiplier_bps)
     .bind(status)
     .fetch_optional(&state.db)
     .await

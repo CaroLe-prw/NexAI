@@ -15,7 +15,7 @@ import {
   StoreIcon,
   Trash2Icon,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
@@ -47,10 +47,12 @@ import {
   formatMultiplierFromBps,
   formatPercentFromBps,
 } from "@/lib/format"
+import { useReloadAtChange } from "@/lib/use-multiplier-change"
 import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useToast } from "@/providers/toast-context"
 
+import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { ChannelFormDialog } from "./channel-form-dialog"
 import { ListingPrice } from "./listing-price"
 
@@ -96,6 +98,12 @@ export function MerchantChannelsPage() {
   const isSuspended = myMerchant?.status === "suspended"
   const canLoad =
     myMerchantLoaded && (myMerchant?.status === "approved" || myMerchant?.status === "suspended")
+
+  const reloadChannels = useCallback(() => setReloadToken((t) => t + 1), [])
+  useReloadAtChange(
+    channels.map((c) => c.multiplier_effective_at_ms ?? null),
+    reloadChannels,
+  )
 
   const channelsRef = useRef(channels)
   useEffect(() => {
@@ -296,6 +304,11 @@ export function MerchantChannelsPage() {
       isEdit ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved],
     )
     const pendingCount = saved.models.filter(isTestPending).length
+    if (isEdit && saved.pending_multiplier_bps != null && !editingChannel?.pending_multiplier_bps) {
+      toast(
+        `新倍率 ${formatMultiplierFromBps(saved.pending_multiplier_bps)} 已在模型广场预告，约 10 分钟后生效`,
+      )
+    }
     const prefix = isEdit ? `渠道「${saved.name}」已更新` : `渠道「${saved.name}」已创建`
     toast.success(
       pendingCount > 0
@@ -657,6 +670,14 @@ export function MerchantChannelsPage() {
                       <Badge variant={statusMeta.variant} className="shrink-0">
                         {statusMeta.label}
                       </Badge>
+                      {channel.pending_multiplier_bps != null &&
+                        channel.multiplier_effective_at_ms != null && (
+                          <MultiplierChangeBadge
+                            fromBps={channel.models[0]?.multiplier_bps ?? 0}
+                            toBps={channel.pending_multiplier_bps}
+                            effectiveAtMs={channel.multiplier_effective_at_ms}
+                          />
+                        )}
                       <span className="shrink-0 text-[12px] text-muted-foreground">
                         {activeCount}/{channel.models.length} 个模型在售
                       </span>

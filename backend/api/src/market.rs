@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
+    api_keys::now_ms,
     auth::middleware::CurrentUser,
     response::{ApiError, ApiResponse, internal},
     state::AppState,
@@ -132,6 +133,15 @@ pub struct MarketView {
     merchants: Vec<MarketMerchant>,
 }
 
+impl MarketView {
+    fn has_due_multiplier(&self, now_ms: i64) -> bool {
+        self.merchants
+            .iter()
+            .filter_map(|merchant| merchant.multiplier_change)
+            .any(|change| change.effective_at_ms <= now_ms)
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct MarketSummary {
     merchant_total: usize,
@@ -149,6 +159,12 @@ pub struct MarketTag {
     id: String,
     name: String,
     category: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MultiplierChange {
+    to_bps: i32,
+    effective_at_ms: i64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -172,6 +188,8 @@ pub struct MarketMerchant {
     recent_success_pct: Option<f64>,
     latest_round_passed: Option<bool>,
     latest_pelican: Option<LatestPelican>,
+    #[serde(default)]
+    multiplier_change: Option<MultiplierChange>,
     timeline: Vec<TimelineSlot>,
     recent_pelicans: Vec<RecentPelican>,
     quality: Vec<QualityStat>,
@@ -350,6 +368,8 @@ struct ListingRow {
     tier_name: Option<String>,
     protocol: String,
     multiplier_bps: i32,
+    pending_multiplier_bps: Option<i32>,
+    multiplier_effective_at_ms: Option<i64>,
     time_price_mode: String,
     rpm_limit: Option<i32>,
     long_context_threshold: Option<i32>,
@@ -448,7 +468,9 @@ pub async fn merchants(
     let window = MarketWindow::parse(params.window.as_deref()).ok_or(ApiError::BadRequest)?;
     let cache_key = format!("market:merchants:{}", window.as_str());
 
-    if let Some(view) = read_cache(&state, &cache_key).await {
+    if let Some(view) = read_cache(&state, &cache_key).await
+        && !view.has_due_multiplier(now_ms())
+    {
         return Ok(ApiResponse::ok(view));
     }
     let view = build_view(&state, window).await?;
@@ -482,7 +504,14 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
                 COALESCE((SELECT array_agg(bt.tag_id ORDER BY bt.tag_id)
                           FROM base_model_tags bt WHERE bt.base_model_id = b.id), '{}') AS tag_ids,
-                t.vendor AS tier_vendor, t.name AS tier_name, c.protocol, l.multiplier_bps,
+                t.vendor AS tier_vendor, t.name AS tier_name, c.protocol,
+                effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
+                    c.multiplier_effective_at) AS multiplier_bps,
+                CASE WHEN c.multiplier_effective_at > now()
+                     THEN c.pending_multiplier_bps END AS pending_multiplier_bps,
+                CASE WHEN c.multiplier_effective_at > now()
+                     THEN (EXTRACT(EPOCH FROM c.multiplier_effective_at) * 1000)::bigint
+                     END AS multiplier_effective_at_ms,
                 c.time_price_mode,
                 COALESCE(l.rpm_limit, c.rpm_limit) AS rpm_limit,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
@@ -509,7 +538,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
          WHERE l.status = 'active' AND c.status = 'active'
            AND m.status = 'approved' AND b.is_active
          ORDER BY m.slug, m.id, t.sort_order NULLS LAST, t.name, c.tier_seq, c.id,
-                  l.multiplier_bps, l.base_model_id",
+                  multiplier_bps, l.base_model_id",
     )
     .fetch_all(&state.db)
     .await
@@ -711,6 +740,13 @@ fn assemble(
             let protocol = first.protocol.clone();
             let slug = first.merchant_slug.clone();
             let description = first.channel_description.clone();
+            let multiplier_change = first
+                .pending_multiplier_bps
+                .zip(first.multiplier_effective_at_ms)
+                .map(|(to_bps, effective_at_ms)| MultiplierChange {
+                    to_bps,
+                    effective_at_ms,
+                });
 
             let mut totals = Totals::default();
             let mut vendor_counts: BTreeMap<String, usize> = BTreeMap::new();
@@ -780,6 +816,7 @@ fn assemble(
                 description,
                 primary_vendor,
                 tier_badges,
+                multiplier_change,
                 health: health_of(recent_success_pct.or(success_rate_pct)),
                 recent_success_pct,
                 latest_round_passed: channel_recent.latest_passed,

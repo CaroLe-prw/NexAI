@@ -23,6 +23,7 @@ import {
 import { errorMessage } from "@/lib/api"
 import {
   merchantCode,
+  merchantMultiplierRange,
   effectivePriceMicros,
   listQualityProbes,
   MODEL_SOURCE_LABEL,
@@ -38,6 +39,7 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { FingerprintSection } from "./fingerprint-status"
+import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { TimePriceBadge } from "./time-price-badge"
 import { GATEWAY_BASE_URL } from "./api-keys-shared"
@@ -162,6 +164,13 @@ resp = client.chat.completions.create(
           <DialogTitle className="font-mono">{merchantCode(merchant)}</DialogTitle>
           <Badge variant="default">{merchant.channel_label}</Badge>
           <Badge variant={healthMeta.variant}>{healthMeta.label}</Badge>
+          {merchant.multiplier_change && (
+            <MultiplierChangeBadge
+              fromBps={merchantMultiplierRange(merchant).minBps}
+              toBps={merchant.multiplier_change.to_bps}
+              effectiveAtMs={merchant.multiplier_change.effective_at_ms}
+            />
+          )}
         </div>
         <DialogDescription className="mt-1.5">
           {merchant.description || "该渠道暂未填写描述"}

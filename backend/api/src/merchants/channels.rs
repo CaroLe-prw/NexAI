@@ -27,6 +27,7 @@ const MAX_LAST_ERROR_CHARS: usize = 300;
 const MAX_DESCRIPTION_CHARS: usize = 200;
 const MAX_BASE_MODEL_ID_CHARS: usize = 128;
 const MAX_UPSTREAM_MODEL_CHARS: usize = 128;
+const MULTIPLIER_NOTICE_MINUTES: i32 = 10;
 pub(super) const MIN_MULTIPLIER_BPS: i32 = 10;
 pub(super) const MAX_MULTIPLIER_BPS: i32 = 50_000;
 const LISTING_UNIQUE: &str = "listings_channel_id_base_model_id_key";
@@ -60,6 +61,11 @@ macro_rules! select_channels {
                 c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
                 c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.description,
                 c.long_context_surcharge, c.time_price_mode, c.status,
+                CASE WHEN c.multiplier_effective_at > now()
+                     THEN c.pending_multiplier_bps END AS pending_multiplier_bps,
+                CASE WHEN c.multiplier_effective_at > now()
+                     THEN (EXTRACT(EPOCH FROM c.multiplier_effective_at) * 1000)::bigint
+                     END AS multiplier_effective_at_ms,
                 c.last_latency_ms, c.last_error, c.breaker_reason,
                 (EXTRACT(EPOCH FROM c.breaker_tripped_at) * 1000)::bigint AS breaker_tripped_at_ms,
                 (EXTRACT(EPOCH FROM c.last_checked_at) * 1000)::bigint AS last_checked_at_ms,
@@ -78,12 +84,14 @@ macro_rules! select_listings {
         concat!(
             "SELECT l.id, l.channel_id, l.base_model_id, b.display_name AS base_model_name,
                 b.vendor AS base_model_vendor, b.is_active AS base_model_active,
-                l.upstream_model, l.multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
+                l.upstream_model, effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
+                    c.multiplier_effective_at) AS multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
                 l.test_status, l.test_error,
                 (EXTRACT(EPOCH FROM l.tested_at) * 1000)::bigint AS tested_at_ms,
                 b.input_price_micros, b.output_price_micros
              FROM listings l
+             JOIN channels c ON c.id = l.channel_id
              JOIN base_models b ON b.id = l.base_model_id ",
             $tail
         )
@@ -106,6 +114,8 @@ struct ChannelRow {
     description: Option<String>,
     long_context_surcharge: bool,
     time_price_mode: String,
+    pending_multiplier_bps: Option<i32>,
+    multiplier_effective_at_ms: Option<i64>,
     status: String,
     last_latency_ms: Option<i32>,
     last_error: Option<String>,
@@ -191,6 +201,8 @@ pub struct ChannelInput {
     #[serde(default)]
     time_price_mode: Option<String>,
     #[serde(default)]
+    multiplier_bps: Option<i32>,
+    #[serde(default)]
     models: Vec<ListingInput>,
 }
 
@@ -229,6 +241,7 @@ struct ChannelFields {
     description: Option<String>,
     long_context_surcharge: Option<bool>,
     time_price_mode: Option<&'static str>,
+    multiplier_bps: Option<i32>,
     models: Vec<ListingFields>,
 }
 
@@ -258,9 +271,18 @@ impl TestMark {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct PriorRow {
+    base_model_id: String,
+    #[sqlx(flatten)]
+    listing: PriorListing,
+}
+
+#[derive(sqlx::FromRow)]
 struct PriorListing {
     id: Uuid,
     upstream_model: String,
+    multiplier_bps: i32,
     status: String,
     test_pending: bool,
 }
@@ -302,6 +324,39 @@ fn plan_listing(
         (_, true, false) => ("paused", TestMark::Keep),
         _ => ("paused", TestMark::Pending),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MultiplierPlan {
+    added_bps: Option<i32>,
+    scheduled_bps: Option<i32>,
+}
+
+fn plan_multiplier(
+    requested: Option<i32>,
+    prior: &[PriorListing],
+    waiting: bool,
+) -> Result<MultiplierPlan, ApiError> {
+    let current = prior
+        .iter()
+        .find(|listing| listing.status != "banned")
+        .or(prior.first())
+        .map(|listing| listing.multiplier_bps);
+    let scheduled_bps =
+        requested.filter(|bps| prior.iter().any(|listing| listing.multiplier_bps != *bps));
+    if waiting && scheduled_bps.is_some() {
+        return Err(ApiError::ChannelMultiplierPending);
+    }
+    Ok(MultiplierPlan {
+        added_bps: current,
+        scheduled_bps,
+    })
+}
+
+fn same_multiplier(models: &[ListingFields]) -> bool {
+    models
+        .windows(2)
+        .all(|pair| pair[0].multiplier_bps == pair[1].multiplier_bps)
 }
 
 struct SealedKey {
@@ -381,7 +436,7 @@ pub async fn create(
         .await?
         .writable()?;
     let mut fields = validate_channel(input)?;
-    if fields.models.is_empty() {
+    if fields.models.is_empty() || !same_multiplier(&fields.models) {
         return Err(ApiError::ListingInvalid);
     }
     let api_key = fields
@@ -507,30 +562,32 @@ pub async fn update(
     .await
     .map_err(write_error("update channel"))?;
 
-    let existing: Vec<(Uuid, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, base_model_id, upstream_model, status, test_status IS NOT DISTINCT FROM 'pending'
-         FROM listings WHERE channel_id = $1",
+    let waiting = settle_multiplier(&mut tx, channel_id).await?;
+    let existing: Vec<(String, PriorListing)> = sqlx::query_as::<_, PriorRow>(
+        "SELECT id, base_model_id, upstream_model, multiplier_bps, status,
+                test_status IS NOT DISTINCT FROM 'pending' AS test_pending
+         FROM listings WHERE channel_id = $1
+         ORDER BY created_at, base_model_id",
     )
     .bind(channel_id)
     .fetch_all(&mut *tx)
     .await
-    .map_err(internal("fetch channel listings"))?;
-    let existing: HashMap<String, PriorListing> = existing
-        .into_iter()
-        .map(
-            |(id, base_model_id, upstream_model, status, test_pending)| {
-                (
-                    base_model_id,
-                    PriorListing {
-                        id,
-                        upstream_model,
-                        status,
-                        test_pending,
-                    },
-                )
-            },
-        )
-        .collect();
+    .map_err(internal("fetch channel listings"))?
+    .into_iter()
+    .map(|row| (row.base_model_id, row.listing))
+    .collect();
+    let (names, prior): (Vec<String>, Vec<PriorListing>) = existing.into_iter().unzip();
+    let plan = plan_multiplier(fields.multiplier_bps, &prior, waiting)?;
+    if prior.is_empty() {
+        if !same_multiplier(&fields.models) {
+            return Err(ApiError::ListingInvalid);
+        }
+        clear_multiplier_change(&mut tx, channel_id).await?;
+    }
+    if let Some(bps) = plan.scheduled_bps {
+        schedule_multiplier(&mut tx, channel_id, bps).await?;
+    }
+    let existing: HashMap<String, PriorListing> = names.into_iter().zip(prior).collect();
     let known: HashSet<String> = existing.keys().cloned().collect();
     ensure_models_available(&mut tx, &fields.models, &known).await?;
 
@@ -549,6 +606,9 @@ pub async fn update(
     for model in &mut fields.models {
         let prior = existing.get(&model.base_model_id);
         model.plan_test(prior, channel_changed);
+        if let Some(bps) = plan.added_bps {
+            model.multiplier_bps = bps;
+        }
     }
     let mut changed: Vec<(Uuid, &ListingFields)> = Vec::new();
     let mut added: Vec<&ListingFields> = Vec::new();
@@ -882,6 +942,63 @@ async fn insert_listings(
     Ok(())
 }
 
+async fn settle_multiplier(conn: &mut PgConnection, channel_id: Uuid) -> Result<bool, ApiError> {
+    let waiting: Option<bool> =
+        sqlx::query_scalar("SELECT multiplier_effective_at > now() FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(internal("fetch multiplier change"))?;
+    if waiting != Some(false) {
+        return Ok(waiting.is_some());
+    }
+    sqlx::query(
+        "UPDATE listings l SET multiplier_bps = c.pending_multiplier_bps
+         FROM channels c WHERE c.id = $1 AND l.channel_id = c.id",
+    )
+    .bind(channel_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(internal("apply multiplier change"))?;
+    clear_multiplier_change(conn, channel_id).await?;
+    Ok(false)
+}
+
+async fn clear_multiplier_change(
+    conn: &mut PgConnection,
+    channel_id: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE channels SET pending_multiplier_bps = NULL, multiplier_effective_at = NULL
+         WHERE id = $1 AND multiplier_effective_at IS NOT NULL",
+    )
+    .bind(channel_id)
+    .execute(conn)
+    .await
+    .map_err(internal("clear multiplier change"))?;
+    Ok(())
+}
+
+async fn schedule_multiplier(
+    conn: &mut PgConnection,
+    channel_id: Uuid,
+    bps: i32,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE channels
+         SET pending_multiplier_bps = $2,
+             multiplier_effective_at = now() + make_interval(mins => $3)
+         WHERE id = $1",
+    )
+    .bind(channel_id)
+    .bind(bps)
+    .bind(MULTIPLIER_NOTICE_MINUTES)
+    .execute(conn)
+    .await
+    .map_err(internal("schedule multiplier change"))?;
+    Ok(())
+}
+
 async fn update_listings(
     conn: &mut PgConnection,
     changes: &[(Uuid, &ListingFields)],
@@ -894,26 +1011,23 @@ async fn update_listings(
         .iter()
         .map(|(_, m)| m.upstream_model.as_str())
         .collect();
-    let multipliers: Vec<i32> = changes.iter().map(|(_, m)| m.multiplier_bps).collect();
     let rpm_limits: Vec<Option<i32>> = changes.iter().map(|(_, m)| m.rpm_limit).collect();
     let statuses: Vec<&str> = changes.iter().map(|(_, m)| m.status).collect();
     let marks: Vec<&str> = changes.iter().map(|(_, m)| m.test_mark.as_str()).collect();
     sqlx::query(
         "UPDATE listings l
-         SET upstream_model = v.upstream_model, multiplier_bps = v.multiplier_bps,
-             rpm_limit = v.rpm_limit, status = v.status,
+         SET upstream_model = v.upstream_model, rpm_limit = v.rpm_limit, status = v.status,
              test_status = CASE v.mark WHEN 'pending' THEN 'pending'
                                        WHEN 'cancel' THEN NULL
                                        ELSE l.test_status END,
              test_error = CASE WHEN v.mark = 'pending' THEN NULL ELSE l.test_error END,
              test_claimed_at = CASE WHEN v.mark = 'keep' THEN l.test_claimed_at ELSE NULL END
-         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::int[], $5::text[], $6::text[])
-              AS v(id, upstream_model, multiplier_bps, rpm_limit, status, mark)
+         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::text[], $5::text[])
+              AS v(id, upstream_model, rpm_limit, status, mark)
          WHERE l.id = v.id AND l.status <> 'banned'",
     )
     .bind(&ids)
     .bind(&upstream_models)
-    .bind(&multipliers)
     .bind(&rpm_limits)
     .bind(&statuses)
     .bind(&marks)
@@ -1023,6 +1137,7 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         .as_deref()
         .map(validate_time_price_mode)
         .transpose()?;
+    let multiplier_bps = input.multiplier_bps.map(validate_multiplier).transpose()?;
     if input.models.len() > MAX_LISTINGS_PER_CHANNEL {
         return Err(ApiError::ListingInvalid);
     }
@@ -1044,6 +1159,7 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         description,
         long_context_surcharge,
         time_price_mode,
+        multiplier_bps,
         models,
     })
 }
@@ -1146,6 +1262,7 @@ mod tests {
             description: Some(" 官方直连通道，稳定低延迟 ".into()),
             long_context_surcharge: None,
             time_price_mode: None,
+            multiplier_bps: None,
             models,
         }
     }
@@ -1279,6 +1396,7 @@ mod tests {
         PriorListing {
             id: Uuid::nil(),
             upstream_model: upstream.into(),
+            multiplier_bps: 800,
             status: status.into(),
             test_pending,
         }
@@ -1336,6 +1454,41 @@ mod tests {
         assert_eq!(
             plan_listing("paused", "m", Some(&waiting), false),
             ("paused", TestMark::Cancel)
+        );
+    }
+
+    #[test]
+    fn multiplier_change_is_scheduled_once() {
+        let listings = [prior("banned", "a", false), prior("active", "b", false)];
+        let plan = |requested, waiting| plan_multiplier(requested, &listings, waiting);
+        let kept = MultiplierPlan {
+            added_bps: Some(800),
+            scheduled_bps: None,
+        };
+        assert_eq!(plan(None, false), Ok(kept));
+        assert_eq!(plan(Some(800), true), Ok(kept));
+        assert_eq!(plan(None, true), Ok(kept));
+        assert_eq!(
+            plan(Some(1200), false),
+            Ok(MultiplierPlan {
+                added_bps: Some(800),
+                scheduled_bps: Some(1200),
+            })
+        );
+        assert_eq!(
+            plan(Some(1200), true),
+            Err(ApiError::ChannelMultiplierPending)
+        );
+    }
+
+    #[test]
+    fn first_multiplier_of_empty_channel_is_immediate() {
+        assert_eq!(
+            plan_multiplier(Some(1200), &[], true),
+            Ok(MultiplierPlan {
+                added_bps: None,
+                scheduled_bps: None,
+            })
         );
     }
 }

@@ -47,6 +47,7 @@ import {
   type TimePriceMode,
 } from "@/lib/channels"
 import { formatMultiplierFromBps, formatPercentFromBps } from "@/lib/format"
+import { useMinutesUntil } from "@/lib/use-multiplier-change"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -245,9 +246,15 @@ function ChannelFormBody({
     (isOpenAIVendor(tierVendor) ||
       rows.some((r) => r.selected && isOpenAIVendor(baseModelMap.get(r.base_model_id)?.vendor)))
   const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
-    const first = editingChannel?.models.find((m) => m.status !== "banned")
+    const first =
+      editingChannel?.models.find((m) => m.status !== "banned") ?? editingChannel?.models[0]
     return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
   })
+  const [multiplierTouched, setMultiplierTouched] = useState(false)
+  const pendingBps = editingChannel?.pending_multiplier_bps ?? null
+  const multiplierLocked = pendingBps !== null
+  const pendingMinutes = useMinutesUntil(editingChannel?.multiplier_effective_at_ms ?? 0)
+  const delaysMultiplier = Boolean(editingChannel && editingChannel.models.length > 0)
   const [fetchingModels, setFetchingModels] = useState(false)
   const [hasFetched, setHasFetched] = useState(() => Boolean(editingChannel))
   const [saving, setSaving] = useState(false)
@@ -394,6 +401,8 @@ function ChannelFormBody({
   })
 
   function changeUnifiedMultiplier(valueStr: string) {
+    if (multiplierLocked) return
+    setMultiplierTouched(true)
     setBatchMultiplierInput(valueStr)
     const bps = parseValidMultiplierBps(valueStr)
     if (bps === null) return
@@ -550,6 +559,8 @@ function ChannelFormBody({
       description: trimmedDescription || null,
       long_context_surcharge: !showLongContextSurcharge || longContextSurcharge,
       time_price_mode: timePriceMode,
+      multiplier_bps:
+        delaysMultiplier && multiplierTouched ? (batchPreviewBps ?? undefined) : undefined,
       models: nextModels,
     }
 
@@ -866,8 +877,9 @@ function ChannelFormBody({
                       <button
                         key={preset}
                         type="button"
+                        disabled={multiplierLocked}
                         onClick={() => changeUnifiedMultiplier(preset.toFixed(2))}
-                        className="rounded-md border bg-background px-2 py-0.5 font-mono text-[12px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                        className="rounded-md border bg-background px-2 py-0.5 font-mono text-[12px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-50"
                       >
                         {preset.toFixed(2)}x
                       </button>
@@ -878,6 +890,7 @@ function ChannelFormBody({
                     <Input
                       value={batchMultiplierInput}
                       onChange={(e) => changeUnifiedMultiplier(e.target.value)}
+                      disabled={multiplierLocked}
                       aria-invalid={batchPreviewBps === null}
                       className="h-7 w-20 rounded-lg px-2 font-mono text-xs"
                       placeholder="1.00"
@@ -890,6 +903,19 @@ function ChannelFormBody({
                       <span className="text-[12px] text-destructive">须在 0.001 ~ 5.00</span>
                     )}
                   </div>
+                  {pendingBps !== null ? (
+                    <p className="w-full text-[12px] text-warning">
+                      已提交调为 {formatMultiplierFromBps(pendingBps)}，
+                      {pendingMinutes > 0 ? `约 ${pendingMinutes} 分钟后生效` : "即将生效"}
+                      ；生效前倍率不能再改，其他设置可以照常保存。
+                    </p>
+                  ) : (
+                    delaysMultiplier && (
+                      <p className="w-full text-[12px] text-muted-foreground">
+                        修改倍率后会先在模型广场预告，10 分钟后才生效；等待期间按原倍率计费，不能再改也不能撤销。
+                      </p>
+                    )
+                  )}
                 </div>
               )}
 

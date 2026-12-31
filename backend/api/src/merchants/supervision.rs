@@ -29,7 +29,8 @@ macro_rules! select_admin_listings {
                 c.status AS channel_status,
                 l.base_model_id, b.display_name AS base_model_name, b.vendor AS base_model_vendor,
                 b.is_active AS base_model_active, b.input_price_micros, b.output_price_micros,
-                l.upstream_model, l.multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
+                l.upstream_model, effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
+                    c.multiplier_effective_at) AS multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
                 u.today_requests, u.avg_ttft_ms,
                 (EXTRACT(EPOCH FROM l.updated_at) * 1000)::bigint AS updated_at_ms

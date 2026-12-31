@@ -10,7 +10,7 @@ import {
   SearchIcon,
   SparklesIcon,
 } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Link } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
@@ -49,8 +49,10 @@ import {
   MODEL_AVAILABILITY_LABEL,
 } from "@/lib/market"
 import { compareRecommended } from "@/lib/market-ranking"
+import { useReloadAtChange } from "@/lib/use-multiplier-change"
 import { cn } from "@/lib/utils"
 
+import { MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { MarketMerchantDialog } from "./market-merchant-dialog"
 import { FingerprintRow } from "./fingerprint-status"
@@ -161,6 +163,65 @@ function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
       </div>
       <div className="font-mono text-[11px] text-muted-foreground">
         {probes.length > 0 ? `最近 ${probes.length} 次 · ${passed} 通过` : "暂无绘图检测"}
+      </div>
+    </div>
+  )
+}
+
+function candyScore(merchant: MarketMerchant): string {
+  const candy = merchant.quality.find((q) => q.kind === "candy")
+  const graded = candy ? candy.passed + candy.failed : 0
+  return candy && graded > 0 ? `${candy.passed}/${graded}` : "—"
+}
+
+function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
+  const [open, setOpen] = useState(false)
+  const latest = merchant.latest_pelican
+  const probes = merchant.recent_pelicans
+  const passed = probes.filter((probe) => probe.verdict === "passed").length
+  return (
+    <div className="flex items-center gap-2">
+      <PelicanLightbox
+        open={open}
+        onClose={() => setOpen(false)}
+        channelId={merchant.id}
+        title={`${merchantCode(merchant)} · ${merchant.channel_label}`}
+      />
+      {latest && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={`查看 ${merchantCode(merchant)} ${merchant.channel_label} 的绘图历史`}
+                onClick={() => setOpen(true)}
+                className={cn(
+                  "size-12 shrink-0 cursor-pointer overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50",
+                  latest.verdict !== "passed" && "border-destructive/60",
+                )}
+              >
+                <img
+                  src={svgDataUrl(latest.svg)}
+                  alt={`${merchantCode(merchant)} 最新绘图检测`}
+                  className="size-full object-cover"
+                  loading="lazy"
+                />
+              </button>
+            }
+          />
+          <TooltipContent className="text-xs">
+            点击查看绘图历史 · 最新一次{latest.verdict === "passed" ? "通过" : "未通过"} ·{" "}
+            {formatSlotTime(latest.created_at_ms)} · {latest.base_model_id}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      <div className="whitespace-nowrap">
+        <div className="font-mono font-semibold text-foreground">
+          {probes.length > 0 ? `${passed}/${probes.length}` : "—"}
+        </div>
+        <div className="text-[11px] text-muted-foreground">
+          {probes.length > 0 ? "通过" : "暂无绘图"}
+        </div>
       </div>
     </div>
   )
@@ -337,6 +398,12 @@ export function MarketPage() {
       return compareRecommended(a, b, (m) => merchantSortPrice(m, modelFilter))
     })
   }, [merchants, modelFilter, search, sortMode])
+
+  const reloadMarket = useCallback(() => setReloadToken((t) => t + 1), [])
+  useReloadAtChange(
+    allMerchants.map((m) => m.multiplier_change?.effective_at_ms ?? null),
+    reloadMarket,
+  )
 
   function handleRefresh() {
     setLoading(true)
@@ -715,7 +782,10 @@ export function MarketPage() {
           onOpenChange={(open) => {
             if (!open) setActiveMerchant(null)
           }}
-          merchant={activeMerchant}
+          merchant={
+            activeMerchant &&
+            (allMerchants.find((m) => m.id === activeMerchant.id) ?? activeMerchant)
+          }
           initialModelFilter={modelFilter}
         />
       </div>
@@ -740,8 +810,6 @@ function MerchantGridCard({
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const candy = merchant.quality.find((q) => q.kind === "candy")
-  const candyGraded = candy ? candy.passed + candy.failed : 0
 
   return (
     <div className="flex flex-col justify-between gap-3.5 rounded-2xl border bg-card p-4 shadow-2xs transition-colors hover:border-border/80">
@@ -778,6 +846,13 @@ function MerchantGridCard({
               </div>
             )}
             <div className="mt-1.5 flex flex-wrap justify-end gap-1.5">
+              {merchant.multiplier_change && (
+                <MultiplierChangeBadge
+                  fromBps={displayBps}
+                  toBps={merchant.multiplier_change.to_bps}
+                  effectiveAtMs={merchant.multiplier_change.effective_at_ms}
+                />
+              )}
               <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
               <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
             </div>
@@ -845,7 +920,7 @@ function MerchantGridCard({
             <div className="flex items-center justify-between gap-2">
               <span className="text-muted-foreground">糖果题</span>
               <span className="font-mono font-semibold text-foreground">
-                {candyGraded > 0 ? `${candy?.passed ?? 0}/${candyGraded}` : "—"}
+                {candyScore(merchant)}
               </span>
             </div>
             <InjectionRow listings={pricedListings(merchant, modelFilter)} />
@@ -994,13 +1069,15 @@ function MerchantTableView({
         左右滚动查看全部商户探测指标与操作（当前时间窗：<span className="font-mono">{timeWindow}</span>）
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1120px] border-collapse text-left text-xs">
+        <table className="w-full min-w-[1300px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
               <th className="px-3 py-3">商户与渠道类型</th>
               <th className="px-3 py-3">倍率</th>
               <th className="px-3 py-3">状态与探测</th>
               <th className="px-3 py-3 text-right">探测成功率</th>
+              <th className="px-3 py-3 text-right">糖果题</th>
+              <th className="px-3 py-3">绘图</th>
               <th className="px-3 py-3 text-right">缓存命中</th>
               <th className="px-3 py-3 text-right">总耗时</th>
               <th className="px-3 py-3 text-right">平均首字</th>
@@ -1046,8 +1123,17 @@ function MerchantTableView({
                           : `均价 ${formatMultiplierFromBps(avgBps)}`}
                       </div>
                     )}
-                    <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
-                    <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
+                    <div className="flex flex-col items-start gap-1">
+                      {merchant.multiplier_change && (
+                        <MultiplierChangeBadge
+                          fromBps={displayBps}
+                          toBps={merchant.multiplier_change.to_bps}
+                          effectiveAtMs={merchant.multiplier_change.effective_at_ms}
+                        />
+                      )}
+                      <TimePriceBadge listings={pricedListings(merchant, modelFilter)} />
+                      <LongContextBadge listings={pricedListings(merchant, modelFilter)} />
+                    </div>
                   </td>
 
                   <td className="px-3 py-3.5">
@@ -1062,6 +1148,14 @@ function MerchantTableView({
 
                   <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
                     {formatPct(merchant.success_rate_pct, 2)}
+                  </td>
+
+                  <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
+                    {candyScore(merchant)}
+                  </td>
+
+                  <td className="px-3 py-3.5">
+                    <PelicanCell merchant={merchant} />
                   </td>
 
                   <td className="px-3 py-3.5 text-right font-mono font-semibold text-success">

@@ -104,6 +104,7 @@ pub enum ApiError {
     ChannelInvalid,
     ChannelUrlInvalid,
     ChannelKeyRequired,
+    ChannelMultiplierPending,
     ChannelTierExists,
     ChannelTierNotFound,
     ChannelTierInvalid,
@@ -237,6 +238,7 @@ impl ApiError {
             Self::ChannelUpstreamAuthFailed => 35106,
             Self::ChannelUpstreamUnreachable => 35107,
             Self::ChannelUpstreamFailed => 35108,
+            Self::ChannelMultiplierPending => 35109,
             Self::ListingNotFound => 36001,
             Self::ListingInvalid => 36002,
             Self::ListingModelUnavailable => 36003,
@@ -362,6 +364,7 @@ impl ApiError {
             | Self::ChannelTierExists
             | Self::ChannelTierInUse
             | Self::ListingModelTaken
+            | Self::ChannelMultiplierPending
             | Self::ListingBanned
             | Self::ListingNotBanned
             | Self::QualityRuleExists
@@ -571,6 +574,7 @@ impl ApiError {
                 "接口地址需为 https 公网地址，不能包含账号密码、查询参数，且不能指向内网或本机"
             }
             Self::ChannelKeyRequired => "请填写有效的上游 API Key（8-512 个字符，不含空白）",
+            Self::ChannelMultiplierPending => "上一次倍率调整还未生效，生效后才能再次修改",
             Self::ChannelTierExists => "该厂商下已存在同名渠道类型",
             Self::ChannelTierNotFound => "渠道类型不存在或已被删除",
             Self::ChannelTierInvalid => {
