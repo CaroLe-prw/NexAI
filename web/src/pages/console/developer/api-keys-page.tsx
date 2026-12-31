@@ -42,7 +42,7 @@ import {
   updateApiKey,
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { getMarket, merchantCode, type MarketMerchant } from "@/lib/market"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
@@ -73,11 +73,11 @@ const MAX_VISIBLE_MODEL_CHIPS = 3
 const STATUS_META: Record<
   ApiKeyStatus,
   { label: string; variant: "success" | "warning" | "destructive" }
-> = {
+> = localized(() => ({
   active: { label: t("启用中"), variant: "success" },
   disabled: { label: t("已禁用"), variant: "warning" },
   revoked: { label: t("已吊销"), variant: "destructive" },
-}
+}))
 
 function getExpiryBadge(
   expiresAtMs: number | null,

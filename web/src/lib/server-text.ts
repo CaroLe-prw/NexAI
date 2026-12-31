@@ -8,6 +8,35 @@ const MEMO_RULES: readonly Rule[] = [
   [/^充值订单退款 (\S+)：([\s\S]+)$/, "充值订单退款 {{value}}：{{value2}}"],
   [/^邀请返利转入余额$/, "邀请返利转入余额"],
   [/^被邀请人的充值已退款，扣回已转入余额的返利$/, "被邀请人的充值已退款，扣回已转入余额的返利"],
+  [/^提现申请冻结 (\S+)（(.+)）$/, "提现申请冻结 {{value}}（{{value2}}）"],
+  [/^提现驳回解冻 (\S+)：([\s\S]+)$/, "提现驳回解冻 {{value}}：{{value2}}"],
+  [/^提现已打款，核销冻结 (\S+)（流水号 (.+)）$/, "提现已打款，核销冻结 {{value}}（流水号 {{value2}}）"],
+  [/^提现已打款，核销冻结 (\S+)$/, "提现已打款，核销冻结 {{value}}"],
+]
+
+const SUBSIDY_MEMO = /^平台检测补贴 · (探测|绘图|糖果题|指纹) · (.+) · (.+) · 输入 (\d+) \/ 输出 (\d+)$/
+
+const IMPORT_REASON_RULES: readonly Rule[] = [
+  [/^模型 ID 不合法$/, "模型 ID 不合法"],
+  [/^本批次内 ID 重复$/, "本批次内 ID 重复"],
+  [/^价格或参数不合法$/, "价格或参数不合法"],
+  [/^模型 ID 已存在$/, "模型 ID 已存在"],
+]
+
+const CATALOG_ERROR_RULES: readonly Rule[] = [
+  [/^另一个价格同步任务正在运行$/, "另一个价格同步任务正在运行"],
+  [/^解析任务异常: ([\s\S]*)$/, "解析任务异常: {{value}}"],
+  [
+    /^价格数据仅解析出 (\d+) 个模型，低于阈值 (\d+)，已保留旧数据$/,
+    "价格数据仅解析出 {{value}} 个模型，低于阈值 {{value2}}，已保留旧数据",
+  ],
+  [/^拉取价格数据失败: ([\s\S]*)$/, "拉取价格数据失败: {{value}}"],
+  [/^价格数据体积超过上限$/, "价格数据体积超过上限"],
+  [/^读取价格数据失败: ([\s\S]*)$/, "读取价格数据失败: {{value}}"],
+  [/^价格数据不是合法 JSON: ([\s\S]*)$/, "价格数据不是合法 JSON: {{value}}"],
+  [/^redis 连接失败: ([\s\S]*)$/, "redis 连接失败: {{value}}"],
+  [/^获取同步锁失败: ([\s\S]*)$/, "获取同步锁失败: {{value}}"],
+  [/^数据库操作失败: ([\s\S]*)$/, "数据库操作失败: {{value}}"],
 ]
 
 const CALL_ERROR_RULES: readonly Rule[] = [
@@ -107,6 +136,17 @@ function translate(text: string, rules: readonly Rule[], nested = false): string
 }
 
 export function localizeMemo(memo: string): string {
+  const subsidy = SUBSIDY_MEMO.exec(memo)
+  if (subsidy) {
+    const [, kind, channel, model, input, output] = subsidy
+    return t("平台检测补贴 · {{kind}} · {{channel}} · {{model}} · 输入 {{input}} / 输出 {{output}}", {
+      kind: t(kind as "探测" | "绘图" | "糖果题" | "指纹"),
+      channel,
+      model,
+      input,
+      output,
+    })
+  }
   return translate(memo, MEMO_RULES)
 }
 
@@ -120,4 +160,12 @@ export function localizeCheckError(message: string): string {
 
 export function localizeBanReason(reason: string): string {
   return translate(reason, BAN_REASON_RULES)
+}
+
+export function localizeImportReason(reason: string): string {
+  return translate(reason, IMPORT_REASON_RULES)
+}
+
+export function localizeCatalogError(message: string): string {
+  return translate(message, CATALOG_ERROR_RULES)
 }

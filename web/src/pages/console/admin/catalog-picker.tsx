@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { errorMessage } from "@/lib/api"
 import { formatTokens, formatUnitPrice } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import { searchCatalog, type CatalogEntry } from "@/lib/model-catalog"
 import { cn } from "@/lib/utils"
 
@@ -44,7 +45,7 @@ export function CatalogPicker({
         .then((result) => setState({ kind: "done", items: result.items }))
         .catch((error: unknown) => {
           if (error instanceof DOMException && error.name === "AbortError") return
-          setState({ kind: "error", message: errorMessage(error, "价格库查询失败") })
+          setState({ kind: "error", message: errorMessage(error, t("价格库查询失败")) })
         })
     }, SEARCH_DEBOUNCE_MS)
     return () => {
@@ -57,10 +58,10 @@ export function CatalogPicker({
     <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3.5">
       <div className="flex items-center gap-2">
         <DatabaseZapIcon className="size-4 text-primary" />
-        <div className="text-xs font-semibold">从价格库选择模型（自动填入价格）</div>
+        <div className="text-xs font-semibold">{t("从价格库选择模型（自动填入价格）")}</div>
       </div>
       <div className="text-[12px] text-muted-foreground">
-        价格库由后台定时从 LiteLLM 拉取；选中后自动填写下方信息，价格库里没有的字段需要手动补齐。
+        {t("价格库由后台定时从 LiteLLM 拉取；选中后自动填写下方信息，价格库里没有的字段需要手动补齐。")}
       </div>
 
       <div className="flex gap-1.5">
@@ -73,21 +74,21 @@ export function CatalogPicker({
               setQuery(e.target.value)
               setExpanded(true)
             }}
-            placeholder="搜索模型名，如 claude-sonnet-4-5、gpt-4.1、deepseek"
+            placeholder={t("搜索模型名，如 claude-sonnet-4-5、gpt-4.1、deepseek")}
             className="h-9 bg-background pl-8 font-mono text-xs"
-            aria-label="搜索价格库模型"
+            aria-label={t("搜索价格库模型")}
           />
         </div>
         <SearchableSelect
-          ariaLabel="按渠道筛选"
+          ariaLabel={t("按渠道筛选")}
           value={provider}
           onValueChange={(next) => {
             setProvider(next)
             setExpanded(true)
           }}
           options={providerOptions}
-          searchPlaceholder="搜索渠道…"
-          emptyText="无匹配渠道"
+          searchPlaceholder={t("搜索渠道…")}
+          emptyText={t("无匹配渠道")}
           className="w-44 shrink-0"
           contentClassName="w-68"
         />
@@ -96,14 +97,14 @@ export function CatalogPicker({
       {expanded && (
         <div className="max-h-56 overflow-y-auto rounded-lg border bg-background">
           {state.kind === "loading" && (
-            <div className="px-3 py-4 text-center text-xs text-muted-foreground">查询中…</div>
+            <div className="px-3 py-4 text-center text-xs text-muted-foreground">{t("查询中…")}</div>
           )}
           {state.kind === "error" && (
             <div className="px-3 py-4 text-center text-xs text-destructive">{state.message}</div>
           )}
           {state.kind === "done" && state.items.length === 0 && (
             <div className="px-3 py-4 text-center text-xs text-muted-foreground">
-              价格库中没有匹配的模型，请直接在下方手动填写
+              {t("价格库中没有匹配的模型，请直接在下方手动填写")}
             </div>
           )}
           {state.kind === "done" &&
@@ -128,15 +129,15 @@ export function CatalogPicker({
                       {entry.provider}
                     </Badge>
                     {entry.max_input_tokens !== null && (
-                      <span>上下文 {formatTokens(entry.max_input_tokens)}</span>
+                      <span>{t("上下文 {{tokens}}", { tokens: formatTokens(entry.max_input_tokens) })}</span>
                     )}
-                    {entry.cache_read_price_micros !== null && <span>· 含缓存价</span>}
-                    {entry.long_context_threshold !== null && <span>· 长上下文阶梯</span>}
+                    {entry.cache_read_price_micros !== null && <span>{t("· 含缓存价")}</span>}
+                    {entry.long_context_threshold !== null && <span>{t("· 长上下文阶梯")}</span>}
                   </div>
                 </div>
                 <div className="shrink-0 text-right font-mono text-[12px]">
-                  <div>入 {formatUnitPrice(entry.input_price_micros)}</div>
-                  <div className="text-muted-foreground">出 {formatUnitPrice(entry.output_price_micros)}</div>
+                  <div>{t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(entry.input_price_micros) })}</div>
+                  <div className="text-muted-foreground">{t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(entry.output_price_micros) })}</div>
                 </div>
               </button>
             ))}

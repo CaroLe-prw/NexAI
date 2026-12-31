@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
+import { t } from "@/lib/i18n"
 import {
   listAdminOAuthProviders,
   setOAuthProviderEnabled,
@@ -31,7 +32,7 @@ export function OAuthProvidersPanel() {
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return
-        setError(errorMessage(cause, "第三方登录配置加载失败"))
+        setError(errorMessage(cause, t("第三方登录配置加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -47,7 +48,7 @@ export function OAuthProvidersPanel() {
     return (
       <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" />
-        正在加载第三方登录配置…
+        {t("正在加载第三方登录配置…")}
       </div>
     )
   }
@@ -56,7 +57,7 @@ export function OAuthProvidersPanel() {
       <div className="rounded-2xl border bg-card p-10 text-center">
         <div className="text-sm font-semibold text-destructive">{error}</div>
         <Button size="xs" variant="outline" className="mt-3" onClick={() => setReloadToken((n) => n + 1)}>
-          重试
+          {t("重试")}
         </Button>
       </div>
     )
@@ -67,7 +68,7 @@ export function OAuthProvidersPanel() {
         <ProviderCard key={item.provider} item={item} onChange={replace} />
       ))}
       <p className="text-[12px] text-muted-foreground">
-        密钥加密保存，保存后不再明文展示。未启用或未填写 Client ID 的方式不会出现在登录页。
+        {t("密钥加密保存，保存后不再明文展示。未启用或未填写 Client ID 的方式不会出现在登录页。")}
       </p>
     </div>
   )
@@ -101,9 +102,9 @@ function ProviderCard({
         }),
       )
       setClientSecret("")
-      toast.success(`${item.name} 配置已保存`, "已保存")
+      toast.success(t("{{name}} 配置已保存", { name: item.name }), t("已保存"))
     } catch (cause) {
-      toast.error(errorMessage(cause), "保存失败")
+      toast.error(errorMessage(cause), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -114,9 +115,9 @@ function ProviderCard({
     setToggling(true)
     try {
       onChange(await setOAuthProviderEnabled(item.provider, checked))
-      toast.success(checked ? `${item.name} 登录已启用` : `${item.name} 登录已停用`)
+      toast.success(checked ? t("{{name}} 登录已启用", { name: item.name }) : t("{{name}} 登录已停用", { name: item.name }))
     } catch (cause) {
-      toast.error(errorMessage(cause), "操作失败")
+      toast.error(errorMessage(cause), t("操作失败"))
     } finally {
       setToggling(false)
     }
@@ -128,7 +129,7 @@ function ProviderCard({
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     } catch {
-      toast.error("复制失败，请手动选中复制")
+      toast.error(t("复制失败，请手动选中复制"))
     }
   }
 
@@ -141,24 +142,24 @@ function ProviderCard({
       <div>
         <div className="flex items-center gap-2">
           <ProviderIcon provider={item.provider} />
-          <h2 className="text-base font-semibold">{item.name} 登录</h2>
+          <h2 className="text-base font-semibold">{t("{{name}} 登录", { name: item.name })}</h2>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          配置 {item.name} OAuth，用于用户登录
+          {t("配置 {{name}} OAuth，用于用户登录", { name: item.name })}
         </p>
       </div>
 
       <div className="flex items-center justify-between gap-4">
         <div>
-          <div className="text-sm font-medium">启用 {item.name} 登录</div>
+          <div className="text-sm font-medium">{t("启用 {{name}} 登录", { name: item.name })}</div>
           <div className="text-xs text-muted-foreground">
-            在登录/注册页面显示 {item.name} 登录入口
+            {t("在登录/注册页面显示 {{name}} 登录入口", { name: item.name })}
           </div>
         </div>
         <Switch
           checked={item.enabled}
           disabled={toggling}
-          aria-label={`启用 ${item.name} 登录`}
+          aria-label={t("启用 {{name}} 登录", { name: item.name })}
           onCheckedChange={(checked: boolean) => void handleToggle(checked)}
         />
       </div>
@@ -169,7 +170,7 @@ function ProviderCard({
           id={`oauth-client-id-${item.provider}`}
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
-          placeholder={`从 ${item.name} 后台获取`}
+          placeholder={t("从 {{name}} 后台获取", { name: item.name })}
           className="font-mono text-xs"
         />
       </div>
@@ -182,28 +183,28 @@ function ProviderCard({
           autoComplete="new-password"
           value={clientSecret}
           onChange={(e) => setClientSecret(e.target.value)}
-          placeholder={item.has_secret ? "••••••••" : "请填写"}
+          placeholder={item.has_secret ? "••••••••" : t("请填写")}
           className="font-mono text-xs"
         />
         <p className="text-[12px] text-muted-foreground">
           {item.has_secret
-            ? `密钥已配置${item.secret_hint ? `（${item.secret_hint}）` : ""}，留空以保留当前值。`
-            : "首次配置必须填写。"}
+            ? t("密钥已配置{{value}}，留空以保留当前值。", { value: item.secret_hint ? t("（{{value}}）", { value: item.secret_hint }) : "" })
+            : t("首次配置必须填写。")}
         </p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor={`oauth-redirect-${item.provider}`}>回调地址（Redirect URL）</Label>
+        <Label htmlFor={`oauth-redirect-${item.provider}`}>{t("回调地址（Redirect URL）")}</Label>
         <Input
           id={`oauth-redirect-${item.provider}`}
           value={redirectUrl}
           onChange={(e) => setRedirectUrl(e.target.value)}
-          placeholder={`https://你的域名${item.callback_path}`}
+          placeholder={t("https://你的域名{{callback_path}}", { callback_path: item.callback_path })}
           className="font-mono text-xs"
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="xs" variant="outline" onClick={fillCurrentSite}>
-            使用当前站点生成
+            {t("使用当前站点生成")}
           </Button>
           <Button
             type="button"
@@ -213,22 +214,22 @@ function ProviderCard({
             onClick={() => void handleCopy()}
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
-            复制
+            {t("复制")}
           </Button>
         </div>
         <p className="text-[12px] text-muted-foreground">
-          需与 {item.name} 后台配置的回调地址完全一致
+          {t("需与 {{name}} 后台配置的回调地址完全一致", { name: item.name })}
         </p>
       </div>
 
       <div className="flex items-center gap-3">
         <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
           {saving && <Loader2Icon className="animate-spin" />}
-          保存
+          {t("保存")}
         </Button>
         {!configured && (
           <span className="text-[12px] text-muted-foreground">
-            填好 Client ID、密钥和回调地址后才能启用
+            {t("填好 Client ID、密钥和回调地址后才能启用")}
           </span>
         )}
       </div>

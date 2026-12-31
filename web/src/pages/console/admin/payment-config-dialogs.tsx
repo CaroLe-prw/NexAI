@@ -24,6 +24,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { microsToUsdInput, percentInputToBps, usdInputToMicros } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   channelLabel,
   channelsFor,
@@ -149,65 +150,65 @@ function PaymentMethodFormInner({
     const cleanCode = code.trim().toLowerCase()
     if (!isEditing) {
       if (!METHOD_CODE_PATTERN.test(cleanCode)) {
-        setError("方式编码需以小写字母开头，由 2-32 位小写字母、数字或下划线组成（如 alipay）。")
+        setError(t("方式编码需以小写字母开头，由 2-32 位小写字母、数字或下划线组成（如 alipay）。"))
         return
       }
       if (existingCodes.has(cleanCode)) {
-        setError(`编码「${cleanCode}」已存在，请更换。`)
+        setError(t("编码「{{cleanCode}}」已存在，请更换。", { cleanCode }))
         return
       }
     }
     const cleanName = name.trim()
     if (!cleanName || Array.from(cleanName).length > 40) {
-      setError("请输入 1-40 字的展示名称。")
+      setError(t("请输入 1-40 字的展示名称。"))
       return
     }
     const cleanDescription = description.trim()
     if (Array.from(cleanDescription).length > 200) {
-      setError("渠道说明不能超过 200 字。")
+      setError(t("渠道说明不能超过 200 字。"))
       return
     }
     if (rateMicros === null) {
-      setError("汇率须大于 0。")
+      setError(t("汇率须大于 0。"))
       return
     }
     if (feeBps === null) {
-      setError("比例手续费须在 0% ~ 100% 之间。")
+      setError(t("比例手续费须在 0% ~ 100% 之间。"))
       return
     }
     if (feeFixedMicros === null || feeFixedMicros < 0) {
-      setError("固定手续费不能为负数。")
+      setError(t("固定手续费不能为负数。"))
       return
     }
     const parsedMin = minUsd.trim() === "" ? null : usdInputToMicros(minUsd)
     const parsedMax = maxUsd.trim() === "" ? null : usdInputToMicros(maxUsd)
     if (minUsd.trim() !== "" && (parsedMin === null || parsedMin <= 0)) {
-      setError("单笔最低金额须大于 $0 或留空。")
+      setError(t("单笔最低金额须大于 $0 或留空。"))
       return
     }
     if (maxUsd.trim() !== "" && (parsedMax === null || parsedMax <= 0)) {
-      setError("单笔最高金额须大于 $0 或留空。")
+      setError(t("单笔最高金额须大于 $0 或留空。"))
       return
     }
     if (parsedMin !== null && parsedMax !== null && parsedMax < parsedMin) {
-      setError("单笔最高限额不能低于最低限额。")
+      setError(t("单笔最高限额不能低于最低限额。"))
       return
     }
     const parsedSort = Number.parseInt(sortOrder, 10)
     if (!Number.isFinite(parsedSort) || parsedSort < 0 || parsedSort > 99999) {
-      setError("排序值须在 0 ~ 99999 之间。")
+      setError(t("排序值须在 0 ~ 99999 之间。"))
       return
     }
     if (gatewayId && !currencyAllowed(selectedGateway?.variant, currency)) {
       setError(
         selectedGateway?.variant === "epusdt"
-          ? "EPUSDT 网关支持 CNY / USD / USDT 计价。"
-          : "标准易支付仅支持人民币结算，关联网关时支付币种须为 CNY。",
+          ? t("EPUSDT 网关支持 CNY / USD / USDT 计价。")
+          : t("标准易支付仅支持人民币结算，关联网关时支付币种须为 CNY。"),
       )
       return
     }
     if (gatewayId && !channelOptions.some((c) => c.value === gatewayChannel)) {
-      setError("请选择该网关支持的支付通道。")
+      setError(t("请选择该网关支持的支付通道。"))
       return
     }
 
@@ -232,7 +233,7 @@ function PaymentMethodFormInner({
         isEditing,
       )
     } catch (err) {
-      setError(errorMessage(err, "保存失败，请重试"))
+      setError(errorMessage(err, t("保存失败，请重试")))
       setSubmitting(false)
     }
   }
@@ -244,10 +245,10 @@ function PaymentMethodFormInner({
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
             <CreditCardIcon className="size-4" />
           </span>
-          <DialogTitle>{isEditing ? `编辑充值方式 · ${editing.name}` : "新增用户充值方式"}</DialogTitle>
+          <DialogTitle>{isEditing ? t("编辑充值方式 · {{name}}", { name: editing.name }) : t("新增用户充值方式")}</DialogTitle>
         </div>
         <DialogDescription>
-          充值手续费由用户在到账金额外额外支付。
+          {t("充值手续费由用户在到账金额外额外支付。")}
         </DialogDescription>
       </div>
 
@@ -255,7 +256,7 @@ function PaymentMethodFormInner({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="pm-code">
-              方式编码（code） <span className="text-destructive">*</span>
+              {t("方式编码（code）")}{" "}<span className="text-destructive">*</span>
             </Label>
             <Input
               id="pm-code"
@@ -265,13 +266,13 @@ function PaymentMethodFormInner({
                 setCode(e.target.value)
                 setError(null)
               }}
-              placeholder="如 alipay / stripe"
+              placeholder={t("如 alipay / stripe")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="pm-name">
-              展示名称 <span className="text-destructive">*</span>
+              {t("展示名称")}{" "}<span className="text-destructive">*</span>
             </Label>
             <Input
               id="pm-name"
@@ -280,26 +281,26 @@ function PaymentMethodFormInner({
                 setName(e.target.value)
                 setError(null)
               }}
-              placeholder="如 支付宝"
+              placeholder={t("如 支付宝")}
               className="text-xs"
             />
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="pm-desc">渠道说明</Label>
+          <Label htmlFor="pm-desc">{t("渠道说明")}</Label>
           <Input
             id="pm-desc"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="如：扫码即时到账，按实时汇率折算"
+            placeholder={t("如：扫码即时到账，按实时汇率折算")}
             className="text-xs"
           />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>支付币种（pay_currency）</Label>
+            <Label>{t("支付币种（pay_currency）")}</Label>
             <div className="grid grid-cols-3 gap-1.5">
               {CURRENCIES.map((c) => (
                 <button
@@ -326,7 +327,7 @@ function PaymentMethodFormInner({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="pm-rate">汇率（1 USD 折合 {currency}）</Label>
+            <Label htmlFor="pm-rate">{t("汇率（1 USD 折合 {{currency}}）", { currency })}</Label>
             <Input
               id="pm-rate"
               type="number"
@@ -344,7 +345,7 @@ function PaymentMethodFormInner({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="pm-gateway">收款网关</Label>
+            <Label htmlFor="pm-gateway">{t("收款网关")}</Label>
             <Select
               value={gatewayId || NO_GATEWAY}
               onValueChange={(next) => {
@@ -366,28 +367,28 @@ function PaymentMethodFormInner({
                 <SelectValue>
                   {(val: string | null) => {
                     const gateway = selectableGateways.find((g) => g.id === val)
-                    return gateway ? gateway.name : "不关联（开发者不可下单）"
+                    return gateway ? gateway.name : t("不关联（开发者不可下单）")
                   }}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NO_GATEWAY}>不关联（开发者不可下单）</SelectItem>
+                <SelectItem value={NO_GATEWAY}>{t("不关联（开发者不可下单）")}</SelectItem>
                 {selectableGateways.map((g) => (
                   <SelectItem key={g.id} value={g.id}>
                     {g.name} ·{" "}
                     {g.variant === "epusdt"
                       ? "EPUSDT"
                       : g.sign_type === "md5"
-                        ? "易支付 V1"
-                        : "易支付 V2"}
-                    {g.is_active ? "" : "（已停用）"}
+                        ? t("易支付 V1")
+                        : t("易支付 V2")}
+                    {g.is_active ? "" : t("（已停用）")}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pm-channel">网关支付通道</Label>
+            <Label htmlFor="pm-channel">{t("网关支付通道")}</Label>
             <Select
               value={gatewayChannel}
               disabled={!gatewayId}
@@ -398,7 +399,7 @@ function PaymentMethodFormInner({
               <SelectTrigger id="pm-channel" className="h-8 w-full text-xs">
                 <SelectValue>
                   {(val: string | null) =>
-                    val ? channelLabel(val, selectedGateway?.variant) : "选择通道"
+                    val ? channelLabel(val, selectedGateway?.variant) : t("选择通道")
                   }
                 </SelectValue>
               </SelectTrigger>
@@ -415,7 +416,7 @@ function PaymentMethodFormInner({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="pm-fee-pct">比例手续费（%，存 fee_bps）</Label>
+            <Label htmlFor="pm-fee-pct">{t("比例手续费（%，存 fee_bps）")}</Label>
             <Input
               id="pm-fee-pct"
               type="number"
@@ -431,7 +432,7 @@ function PaymentMethodFormInner({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pm-fee-fixed">单笔固定手续费（USD）</Label>
+            <Label htmlFor="pm-fee-fixed">{t("单笔固定手续费（USD）")}</Label>
             <Input
               id="pm-fee-fixed"
               type="number"
@@ -449,31 +450,31 @@ function PaymentMethodFormInner({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="pm-min">最低到账 (USD)</Label>
+            <Label htmlFor="pm-min">{t("最低到账 (USD)")}</Label>
             <Input
               id="pm-min"
               type="number"
               step="0.01"
               value={minUsd}
               onChange={(e) => setMinUsd(e.target.value)}
-              placeholder="留空不限"
+              placeholder={t("留空不限")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pm-max">最高到账 (USD)</Label>
+            <Label htmlFor="pm-max">{t("最高到账 (USD)")}</Label>
             <Input
               id="pm-max"
               type="number"
               step="0.01"
               value={maxUsd}
               onChange={(e) => setMaxUsd(e.target.value)}
-              placeholder="留空不限"
+              placeholder={t("留空不限")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="pm-sort">排序权重</Label>
+            <Label htmlFor="pm-sort">{t("排序权重")}</Label>
             <Input
               id="pm-sort"
               type="number"
@@ -491,11 +492,11 @@ function PaymentMethodFormInner({
           <div className="rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                试算：用户充值到账 $100.00 USD
-                {rateMicros !== null && ` · 按 ${formatRateMicros(rateMicros, currency)}`}
+                {t("试算：用户充值到账 $100.00 USD")}
+                {rateMicros !== null && t(" · 按 {{rateMicros}}", { rateMicros: formatRateMicros(rateMicros, currency) })}
               </span>
               <span className="font-mono">
-                手续费 ${(samplePreview.feeMicros / 1_000_000).toFixed(2)} · 实付{" "}
+                {t("手续费 ${{value}} · 实付", { value: (samplePreview.feeMicros / 1_000_000).toFixed(2) })}{" "}
                 <strong className="text-primary">
                   {formatCurrencyAmount(samplePreview.payMicros, currency)}
                 </strong>
@@ -506,9 +507,9 @@ function PaymentMethodFormInner({
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
           <div>
-            <div className="text-xs font-semibold text-foreground">前台启用该充值方式</div>
+            <div className="text-xs font-semibold text-foreground">{t("前台启用该充值方式")}</div>
             <div className="text-[12px] text-muted-foreground">
-              停用后开发者充值页不再展示，已有订单不受影响。
+              {t("停用后开发者充值页不再展示，已有订单不受影响。")}
             </div>
           </div>
           <Switch checked={isActive} onCheckedChange={setIsActive} />
@@ -523,10 +524,10 @@ function PaymentMethodFormInner({
 
       <div className="flex shrink-0 justify-end gap-2 border-t bg-muted/15 px-6 py-3.5">
         <Button type="button" size="sm" variant="outline" onClick={onClose}>
-          取消
+          {t("取消")}
         </Button>
         <Button type="submit" size="sm" disabled={submitting}>
-          {submitting ? "保存中…" : isEditing ? "保存修改" : "创建充值方式"}
+          {submitting ? t("保存中…") : isEditing ? t("保存修改") : t("创建充值方式")}
         </Button>
       </div>
     </form>
@@ -599,7 +600,7 @@ function WithdrawalMethodFormInner({
   const [fields, setFields] = useState<AccountFieldDef[]>(() =>
     editing?.account_fields.length
       ? editing.account_fields.map((f) => ({ ...f }))
-      : [{ key: "address", label: "收款地址", placeholder: "", required: true }],
+      : [{ key: "address", label: t("收款地址"), placeholder: "", required: true }],
   )
   const [showJson, setShowJson] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -645,57 +646,57 @@ function WithdrawalMethodFormInner({
     const cleanCode = code.trim().toLowerCase()
     if (!isEditing) {
       if (!METHOD_CODE_PATTERN.test(cleanCode)) {
-        setError("方式编码需以小写字母开头，由 2-32 位小写字母、数字或下划线组成（如 bank_cn）。")
+        setError(t("方式编码需以小写字母开头，由 2-32 位小写字母、数字或下划线组成（如 bank_cn）。"))
         return
       }
       if (existingCodes.has(cleanCode)) {
-        setError(`编码「${cleanCode}」已存在，请更换。`)
+        setError(t("编码「{{cleanCode}}」已存在，请更换。", { cleanCode }))
         return
       }
     }
     const cleanName = name.trim()
     if (!cleanName || Array.from(cleanName).length > 40) {
-      setError("请输入 1-40 字的展示名称。")
+      setError(t("请输入 1-40 字的展示名称。"))
       return
     }
     const cleanDescription = description.trim()
     if (Array.from(cleanDescription).length > 200) {
-      setError("打款说明不能超过 200 字。")
+      setError(t("打款说明不能超过 200 字。"))
       return
     }
     if (rateMicros === null) {
-      setError("汇率须大于 0。")
+      setError(t("汇率须大于 0。"))
       return
     }
     if (feeBps === null) {
-      setError("比例手续费须在 0% ~ 100% 之间。")
+      setError(t("比例手续费须在 0% ~ 100% 之间。"))
       return
     }
     if (feeFixedMicros === null || feeFixedMicros < 0) {
-      setError("固定手续费不能为负数。")
+      setError(t("固定手续费不能为负数。"))
       return
     }
     const parsedMin = minUsd.trim() === "" ? null : usdInputToMicros(minUsd)
     const parsedMax = maxUsd.trim() === "" ? null : usdInputToMicros(maxUsd)
     if (minUsd.trim() !== "" && (parsedMin === null || parsedMin <= 0)) {
-      setError("单笔最低金额须大于 $0 或留空。")
+      setError(t("单笔最低金额须大于 $0 或留空。"))
       return
     }
     if (maxUsd.trim() !== "" && (parsedMax === null || parsedMax <= 0)) {
-      setError("单笔最高金额须大于 $0 或留空。")
+      setError(t("单笔最高金额须大于 $0 或留空。"))
       return
     }
     if (parsedMin !== null && parsedMax !== null && parsedMax < parsedMin) {
-      setError("单笔最高限额不能低于最低限额。")
+      setError(t("单笔最高限额不能低于最低限额。"))
       return
     }
     const parsedSort = Number.parseInt(sortOrder, 10)
     if (!Number.isFinite(parsedSort) || parsedSort < 0 || parsedSort > 99999) {
-      setError("排序值须在 0 ~ 99999 之间。")
+      setError(t("排序值须在 0 ~ 99999 之间。"))
       return
     }
     if (fields.length === 0 || fields.length > 20) {
-      setError("商户收款表单字段（account_fields）需配置 1-20 个。")
+      setError(t("商户收款表单字段（account_fields）需配置 1-20 个。"))
       return
     }
     const seenKeys = new Set<string>()
@@ -704,19 +705,19 @@ function WithdrawalMethodFormInner({
       const k = f.key.trim().toLowerCase()
       const l = f.label.trim()
       if (!FIELD_KEY_PATTERN.test(k)) {
-        setError(`字段键名「${f.key || "(空)"}」无效：仅限小写字母开头、2-32 位字母/数字/下划线。`)
+        setError(t("字段键名「{{value}}」无效：仅限小写字母开头、2-32 位字母/数字/下划线。", { value: f.key || t("(空)") }))
         return
       }
       if (!l || Array.from(l).length > 32) {
-        setError(`字段「${k}」的展示名称需为 1-32 字。`)
+        setError(t("字段「{{k}}」的展示名称需为 1-32 字。", { k }))
         return
       }
       if (Array.from(f.placeholder?.trim() ?? "").length > 100) {
-        setError(`字段「${k}」的输入提示不能超过 100 字。`)
+        setError(t("字段「{{k}}」的输入提示不能超过 100 字。", { k }))
         return
       }
       if (seenKeys.has(k)) {
-        setError(`字段键名「${k}」重复，请修改。`)
+        setError(t("字段键名「{{k}}」重复，请修改。", { k }))
         return
       }
       seenKeys.add(k)
@@ -748,7 +749,7 @@ function WithdrawalMethodFormInner({
         isEditing,
       )
     } catch (err) {
-      setError(errorMessage(err, "保存失败，请重试"))
+      setError(errorMessage(err, t("保存失败，请重试")))
       setSubmitting(false)
     }
   }
@@ -760,10 +761,10 @@ function WithdrawalMethodFormInner({
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
             <WalletIcon className="size-4" />
           </span>
-          <DialogTitle>{isEditing ? `编辑提现方式 · ${editing.name}` : "新增商户提现方式"}</DialogTitle>
+          <DialogTitle>{isEditing ? t("编辑提现方式 · {{name}}", { name: editing.name }) : t("新增商户提现方式")}</DialogTitle>
         </div>
         <DialogDescription>
-          提现手续费从申请提现总额中扣除。
+          {t("提现手续费从申请提现总额中扣除。")}
         </DialogDescription>
       </div>
 
@@ -771,7 +772,7 @@ function WithdrawalMethodFormInner({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="wm-code">
-              方式编码（code） <span className="text-destructive">*</span>
+              {t("方式编码（code）")}{" "}<span className="text-destructive">*</span>
             </Label>
             <Input
               id="wm-code"
@@ -781,13 +782,13 @@ function WithdrawalMethodFormInner({
                 setCode(e.target.value)
                 setError(null)
               }}
-              placeholder="如 usdt_trc20 / bank_cn"
+              placeholder={t("如 usdt_trc20 / bank_cn")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="wm-name">
-              展示名称 <span className="text-destructive">*</span>
+              {t("展示名称")}{" "}<span className="text-destructive">*</span>
             </Label>
             <Input
               id="wm-name"
@@ -796,26 +797,26 @@ function WithdrawalMethodFormInner({
                 setName(e.target.value)
                 setError(null)
               }}
-              placeholder="如 USDT (TRC20)"
+              placeholder={t("如 USDT (TRC20)")}
               className="text-xs"
             />
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="wm-desc">打款时效与说明</Label>
+          <Label htmlFor="wm-desc">{t("打款时效与说明")}</Label>
           <Input
             id="wm-desc"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="如：审核通过后 2 小时内链上打款"
+            placeholder={t("如：审核通过后 2 小时内链上打款")}
             className="text-xs"
           />
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>打款币种（payout_currency）</Label>
+            <Label>{t("打款币种（payout_currency）")}</Label>
             <div className="grid grid-cols-3 gap-1.5">
               {CURRENCIES.map((c) => (
                 <button
@@ -841,7 +842,7 @@ function WithdrawalMethodFormInner({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="wm-rate">汇率（1 USD 折合 {currency}）</Label>
+            <Label htmlFor="wm-rate">{t("汇率（1 USD 折合 {{currency}}）", { currency })}</Label>
             <Input
               id="wm-rate"
               type="number"
@@ -859,7 +860,7 @@ function WithdrawalMethodFormInner({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="wm-fee-pct">比例手续费（%，存 fee_bps）</Label>
+            <Label htmlFor="wm-fee-pct">{t("比例手续费（%，存 fee_bps）")}</Label>
             <Input
               id="wm-fee-pct"
               type="number"
@@ -872,7 +873,7 @@ function WithdrawalMethodFormInner({
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="wm-fee-fixed">每笔固定手续费（USD）</Label>
+            <Label htmlFor="wm-fee-fixed">{t("每笔固定手续费（USD）")}</Label>
             <Input
               id="wm-fee-fixed"
               type="number"
@@ -887,31 +888,31 @@ function WithdrawalMethodFormInner({
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
-            <Label htmlFor="wm-min">最低提现 (USD)</Label>
+            <Label htmlFor="wm-min">{t("最低提现 (USD)")}</Label>
             <Input
               id="wm-min"
               type="number"
               step="0.01"
               value={minUsd}
               onChange={(e) => setMinUsd(e.target.value)}
-              placeholder="留空不限"
+              placeholder={t("留空不限")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="wm-max">最高提现 (USD)</Label>
+            <Label htmlFor="wm-max">{t("最高提现 (USD)")}</Label>
             <Input
               id="wm-max"
               type="number"
               step="0.01"
               value={maxUsd}
               onChange={(e) => setMaxUsd(e.target.value)}
-              placeholder="留空不限"
+              placeholder={t("留空不限")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="wm-sort">排序权重</Label>
+            <Label htmlFor="wm-sort">{t("排序权重")}</Label>
             <Input
               id="wm-sort"
               type="number"
@@ -929,13 +930,13 @@ function WithdrawalMethodFormInner({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <span>动态收款表单字段（account_fields JSON）</span>
+                <span>{t("动态收款表单字段（account_fields JSON）")}</span>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  {fields.length} 个字段
+                  {t("{{count}} 个字段", { count: fields.length })}
                 </Badge>
               </div>
               <p className="mt-0.5 text-[12px] text-muted-foreground">
-                商户申请提现时前端按此渲染表单，后端据此校验 <code className="font-mono">account_info</code>
+                {t("商户申请提现时前端按此渲染表单，后端据此校验")}{" "}<code className="font-mono">account_info</code>
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -946,11 +947,11 @@ function WithdrawalMethodFormInner({
                 onClick={() => setShowJson((v) => !v)}
               >
                 <CodeIcon />
-                {showJson ? "隐藏 JSON" : "预览 JSON"}
+                {showJson ? t("隐藏 JSON") : t("预览 JSON")}
               </Button>
               <Button type="button" size="xs" variant="outline" onClick={addField}>
                 <PlusIcon />
-                添加字段
+                {t("添加字段")}
               </Button>
             </div>
           </div>
@@ -965,7 +966,7 @@ function WithdrawalMethodFormInner({
                   <Input
                     value={field.key}
                     onChange={(e) => updateField(index, { key: e.target.value })}
-                    placeholder="键名 如 address"
+                    placeholder={t("键名 如 address")}
                     className="h-8 font-mono text-xs"
                   />
                 </div>
@@ -973,7 +974,7 @@ function WithdrawalMethodFormInner({
                   <Input
                     value={field.label}
                     onChange={(e) => updateField(index, { label: e.target.value })}
-                    placeholder="展示名 如 钱包地址"
+                    placeholder={t("展示名 如 钱包地址")}
                     className="h-8 text-xs"
                   />
                 </div>
@@ -981,7 +982,7 @@ function WithdrawalMethodFormInner({
                   <Input
                     value={field.placeholder ?? ""}
                     onChange={(e) => updateField(index, { placeholder: e.target.value })}
-                    placeholder="填写提示（选填）"
+                    placeholder={t("填写提示（选填）")}
                     className="h-8 text-xs"
                   />
                 </div>
@@ -993,7 +994,7 @@ function WithdrawalMethodFormInner({
                       onChange={(e) => updateField(index, { required: e.target.checked })}
                       className="rounded border-input accent-primary"
                     />
-                    必填
+                    {t("必填")}
                   </label>
                   <div className="flex items-center gap-0.5">
                     <Button
@@ -1042,11 +1043,11 @@ function WithdrawalMethodFormInner({
           <div className="rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                试算：商户申请提现 $1,000.00 USD
-                {rateMicros !== null && ` · 按 ${formatRateMicros(rateMicros, currency)}`}
+                {t("试算：商户申请提现 $1,000.00 USD")}
+                {rateMicros !== null && t(" · 按 {{rateMicros}}", { rateMicros: formatRateMicros(rateMicros, currency) })}
               </span>
               <span className="font-mono">
-                扣除手续费 ${(samplePreview.feeMicros / 1_000_000).toFixed(2)} · 实打{" "}
+                {t("扣除手续费 ${{value}} · 实打", { value: (samplePreview.feeMicros / 1_000_000).toFixed(2) })}{" "}
                 <strong className="text-primary">
                   {formatCurrencyAmount(samplePreview.payoutMicros, currency)}
                 </strong>
@@ -1057,9 +1058,9 @@ function WithdrawalMethodFormInner({
 
         <label className="flex cursor-pointer items-center justify-between rounded-xl border bg-background px-3.5 py-2.5">
           <div>
-            <div className="text-xs font-semibold text-foreground">商户中心启用该提现方式</div>
+            <div className="text-xs font-semibold text-foreground">{t("商户中心启用该提现方式")}</div>
             <div className="text-[12px] text-muted-foreground">
-              停用后商户无法新选此方式提现，已有提现申请不受影响。
+              {t("停用后商户无法新选此方式提现，已有提现申请不受影响。")}
             </div>
           </div>
           <Switch checked={isActive} onCheckedChange={setIsActive} />
@@ -1074,10 +1075,10 @@ function WithdrawalMethodFormInner({
 
       <div className="flex shrink-0 justify-end gap-2 border-t bg-muted/15 px-6 py-3.5">
         <Button type="button" size="sm" variant="outline" onClick={onClose}>
-          取消
+          {t("取消")}
         </Button>
         <Button type="submit" size="sm" disabled={submitting}>
-          {submitting ? "保存中…" : isEditing ? "保存修改" : "创建提现方式"}
+          {submitting ? t("保存中…") : isEditing ? t("保存修改") : t("创建提现方式")}
         </Button>
       </div>
     </form>

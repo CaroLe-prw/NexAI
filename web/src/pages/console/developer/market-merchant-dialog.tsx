@@ -13,7 +13,7 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { localizeReason } from "@/lib/quality-reasons"
 import { PROTOCOL_META } from "@/lib/channels"
 import {
@@ -50,12 +50,12 @@ import { useMarketGuest } from "./market-guest"
 const HEALTH_META: Record<
   MarketHealth,
   { label: string; variant: "success" | "warning" | "destructive" | "secondary" }
-> = {
+> = localized(() => ({
   healthy: { label: t("正常"), variant: "success" },
   fluctuating: { label: t("偶发波动"), variant: "warning" },
   degraded: { label: t("需要关注"), variant: "destructive" },
   unknown: { label: t("暂无数据"), variant: "secondary" },
-}
+}))
 
 function nullableAsc(a: number | null, b: number | null): number {
   if (a === null && b === null) return 0
@@ -457,11 +457,11 @@ function MiniStat({
 const VERDICT_META: Record<
   QualityProbe["verdict"],
   { label: string; variant: "success" | "destructive" | "warning" }
-> = {
+> = localized(() => ({
   passed: { label: t("通过"), variant: "success" },
   failed: { label: t("未通过"), variant: "destructive" },
   error: { label: t("未完成"), variant: "warning" },
-}
+}))
 
 function formatProbeTime(ms: number): string {
   const d = new Date(ms)

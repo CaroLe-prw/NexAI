@@ -1,7 +1,9 @@
+import { adminMessages } from "./en-admin"
 import { consoleMessages } from "./en-console"
 import { merchantMessages } from "./en-merchant"
 
 export const en = {
+  ...adminMessages,
   ...consoleMessages,
   ...merchantMessages,
   "GoLLM — 多商户 AI 模型聚合平台": "GoLLM — Multi-provider AI model gateway",
@@ -218,6 +220,8 @@ export const en = {
   "多商户 AI 模型聚合网关": "Multi-provider AI model gateway",
   "协议": "Legal",
   "切换语言": "Change language",
+  "语言切换失败": "Couldn't change the language",
+  "请检查网络，或刷新页面后重试": "Check your connection, or refresh the page and try again",
   "切换浅色/深色主题": "Switch light/dark theme",
   "浅色": "Light",
   "深色": "Dark",

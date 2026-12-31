@@ -1,6 +1,6 @@
 import { request } from "./api"
 
-import { language, t } from "@/lib/i18n"
+import { language, localized, t } from "@/lib/i18n"
 
 export type OAuthProviderKey = "github" | "google" | "linuxdo"
 
@@ -27,7 +27,7 @@ export type OAuthProviderInput = {
   redirect_url: string
 }
 
-export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+export const OAUTH_ERROR_MESSAGES: Record<string, string> = localized(() => ({
   cancelled: t("已取消登录"),
   invalid_request: t("登录请求不完整，请重试"),
   invalid_state: t("登录已过期或被中断，请重试"),
@@ -36,13 +36,13 @@ export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   userinfo_failed: t("获取第三方账号信息失败，请重试"),
   account_disabled: t("账号已被禁用，请联系管理员"),
   internal: t("登录失败，请稍后重试"),
-}
+}))
 
-export const OAUTH_LINK_ERROR_MESSAGES: Record<string, string> = {
+export const OAUTH_LINK_ERROR_MESSAGES: Record<string, string> = localized(() => ({
   ...OAUTH_ERROR_MESSAGES,
   cancelled: t("已取消绑定"),
   internal: t("绑定失败，请稍后重试"),
-}
+}))
 
 export function oauthLinkErrorMessage(code: string): string {
   return OAUTH_LINK_ERROR_MESSAGES[code] ?? OAUTH_LINK_ERROR_MESSAGES.internal

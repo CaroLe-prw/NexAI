@@ -8,13 +8,18 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { language, LANGUAGES, switchLanguage, t } from "@/lib/i18n"
+import { useToast } from "@/providers/toast-context"
 
 export function LanguageSwitch() {
+  const { toast } = useToast()
   return (
     <Select
       value={language}
       onValueChange={(next) => {
-        if (next) switchLanguage(next)
+        if (!next) return
+        switchLanguage(next).catch(() => {
+          toast.error(t("请检查网络，或刷新页面后重试"), t("语言切换失败"))
+        })
       }}
     >
       <SelectTrigger

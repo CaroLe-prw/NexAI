@@ -36,6 +36,8 @@ import {
 } from "@/lib/admin-users"
 import { isSuperAdmin } from "@/lib/admin-access"
 import { formatTimestampMinutes, formatUsdFromMicros, usdInputToMicros } from "@/lib/format"
+import { t } from "@/lib/i18n"
+import { localizeMemo } from "@/lib/server-text"
 import { usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/providers/auth-context"
@@ -84,7 +86,7 @@ export function UserWalletDetailDialog({
       ),
     [userId, walletFilter, groupFilter],
   )
-  const entries = usePagedList(loadEntries, open && userId !== null, "资金流水加载失败")
+  const entries = usePagedList(loadEntries, open && userId !== null, t("资金流水加载失败"))
   const { reload } = entries
 
   useEffect(() => {
@@ -109,10 +111,10 @@ export function UserWalletDetailDialog({
                   {user.display_name || user.email}
                 </DialogTitle>
                 <Badge variant={user.role === "admin" ? "default" : "secondary"}>
-                  {user.role === "admin" ? "管理员" : "开发者"}
+                  {user.role === "admin" ? t("管理员") : t("开发者")}
                 </Badge>
                 <Badge variant={user.status === "active" ? "success" : "destructive"}>
-                  {user.status === "active" ? "正常" : "已禁用"}
+                  {user.status === "active" ? t("正常", { context: "account" }) : t("已禁用")}
                 </Badge>
                 {user.merchant_name && (
                   <Badge variant="outline">
@@ -126,7 +128,7 @@ export function UserWalletDetailDialog({
                 <span className="font-mono text-foreground">{user.email}</span>
                 {user.oauth_providers.length > 0 && (
                   <span>
-                    第三方登录：{user.oauth_providers.map((p) => p.toUpperCase()).join(" / ")}
+                    {t("第三方登录：{{list}}", { list: user.oauth_providers.map((p) => p.toUpperCase()).join(" / ") })}
                   </span>
                 )}
               </DialogDescription>
@@ -134,7 +136,7 @@ export function UserWalletDetailDialog({
 
             <div className="flex items-center gap-2">
               <div className="rounded-lg border bg-muted/40 px-2.5 py-1 text-[12px] text-muted-foreground">
-                在线会话：
+                {t("在线会话：")}
                 <strong className="font-mono text-foreground">{user.active_sessions}</strong>
               </div>
               {user.active_sessions > 0 && !locked && (
@@ -145,7 +147,7 @@ export function UserWalletDetailDialog({
                   onClick={() => onKickSessions(user)}
                 >
                   <LogOutIcon />
-                  踢出全部会话
+                  {t("踢出全部会话")}
                 </Button>
               )}
             </div>
@@ -153,10 +155,10 @@ export function UserWalletDetailDialog({
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
             <span>
-              用户 ID：<code className="font-mono text-foreground">{user.id}</code>
+              {t("用户 ID：")}<code className="font-mono text-foreground">{user.id}</code>
             </span>
-            <span>注册于 {formatTimestampMinutes(user.created_at_ms)}</span>
-            <span>最近登录 {formatTimestampMinutes(user.last_login_at_ms)}</span>
+            <span>{t("注册于 {{time}}", { time: formatTimestampMinutes(user.created_at_ms) })}</span>
+            <span>{t("最近登录 {{time}}", { time: formatTimestampMinutes(user.last_login_at_ms) })}</span>
           </div>
         </div>
 
@@ -177,11 +179,11 @@ export function UserWalletDetailDialog({
                     <WalletIcon className="size-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-foreground">消费钱包</div>
+                    <div className="text-sm font-semibold text-foreground">{t("消费钱包")}</div>
                     <div className="truncate font-mono text-[11px] text-muted-foreground">
                       {user.consumer_wallet
                         ? `kind = consumer · ${user.consumer_wallet.id}`
-                        : "尚未创建，首次调账时自动创建"}
+                        : t("尚未创建，首次调账时自动创建")}
                     </div>
                   </div>
                 </div>
@@ -192,13 +194,13 @@ export function UserWalletDetailDialog({
                   onClick={() => onOpenAdjust(user, "consumer")}
                 >
                   <CoinsIcon />
-                  调账
+                  {t("调账")}
                 </Button>
               </div>
 
               <div className="grid grid-cols-2 gap-4 border-t pt-3.5">
                 <div>
-                  <div className="text-[12px] text-muted-foreground">可用余额</div>
+                  <div className="text-[12px] text-muted-foreground">{t("可用余额")}</div>
                   <div
                     className={cn(
                       "mt-1 font-mono text-xl font-bold",
@@ -208,11 +210,11 @@ export function UserWalletDetailDialog({
                     {formatUsdFromMicros(consumerBalance)}
                   </div>
                   {consumerNegative && (
-                    <div className="mt-0.5 text-[11px] text-destructive">流式结算短暂透支</div>
+                    <div className="mt-0.5 text-[11px] text-destructive">{t("流式结算短暂透支")}</div>
                   )}
                 </div>
                 <div>
-                  <div className="text-[12px] text-muted-foreground">冻结金额</div>
+                  <div className="text-[12px] text-muted-foreground">{t("冻结金额")}</div>
                   <div className="mt-1 font-mono text-xl font-semibold text-muted-foreground">
                     {formatUsdFromMicros(user.consumer_wallet?.frozen_micros ?? 0)}
                   </div>
@@ -235,11 +237,11 @@ export function UserWalletDetailDialog({
                     <StoreIcon className="size-4" />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-foreground">商户收益钱包</div>
+                    <div className="text-sm font-semibold text-foreground">{t("商户收益钱包")}</div>
                     <div className="truncate font-mono text-[11px] text-muted-foreground">
                       {user.merchant_wallet
                         ? `kind = merchant · ${user.merchant_wallet.id}`
-                        : "尚未开通商户身份"}
+                        : t("尚未开通商户身份")}
                     </div>
                   </div>
                 </div>
@@ -251,7 +253,7 @@ export function UserWalletDetailDialog({
                     onClick={() => onOpenAdjust(user, "merchant")}
                   >
                     <CoinsIcon />
-                    调账
+                    {t("调账")}
                   </Button>
                 )}
               </div>
@@ -259,13 +261,13 @@ export function UserWalletDetailDialog({
               {user.merchant_wallet ? (
                 <div className="grid grid-cols-2 gap-4 border-t pt-3.5">
                   <div>
-                    <div className="text-[12px] text-muted-foreground">可提现收益</div>
+                    <div className="text-[12px] text-muted-foreground">{t("可提现收益")}</div>
                     <div className="mt-1 font-mono text-xl font-bold text-foreground">
                       {formatUsdFromMicros(user.merchant_wallet.balance_micros)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[12px] text-muted-foreground">提现冻结中</div>
+                    <div className="text-[12px] text-muted-foreground">{t("提现冻结中")}</div>
                     <div
                       className={cn(
                         "mt-1 font-mono text-xl font-semibold",
@@ -280,7 +282,7 @@ export function UserWalletDetailDialog({
                 </div>
               ) : (
                 <div className="flex h-[64px] items-center justify-center rounded-lg border border-dashed bg-muted/25 text-xs text-muted-foreground">
-                  仅认证商户拥有收益分账钱包
+                  {t("仅认证商户拥有收益分账钱包")}
                 </div>
               )}
             </div>
@@ -291,9 +293,9 @@ export function UserWalletDetailDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <ReceiptTextIcon className="size-3.5 text-primary" />
-                <span>资金流水账本（ledger_entries）</span>
+                <span>{t("资金流水账本（ledger_entries）")}</span>
                 <Badge variant="outline" className="font-mono text-[11px]">
-                  {entries.total} 条
+                  {t("{{total}} 条", { total: entries.total })}
                 </Badge>
               </div>
 
@@ -301,9 +303,9 @@ export function UserWalletDetailDialog({
                 <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-[12px]">
                   {(
                     [
-                      ["all", "全部钱包"],
-                      ["consumer", "消费钱包"],
-                      ...(user.merchant_wallet ? ([["merchant", "收益钱包"]] as const) : []),
+                      ["all", t("全部钱包")],
+                      ["consumer", t("消费钱包")],
+                      ...(user.merchant_wallet ? ([["merchant", t("收益钱包")]] as const) : []),
                     ] as const
                   ).map(([key, label]) => (
                     <button
@@ -329,12 +331,12 @@ export function UserWalletDetailDialog({
                   }}
                 >
                   <SelectTrigger
-                    aria-label="按流水类型筛选"
+                    aria-label={t("按流水类型筛选")}
                     className="h-7 w-auto min-w-28 rounded-lg px-2.5 text-[12px]"
                   >
                     <SelectValue>
                       {(val: string | null) =>
-                        LEDGER_GROUP_OPTIONS.find(([key]) => key === val)?.[1] ?? "全部类型"
+                        LEDGER_GROUP_OPTIONS.find(([key]) => key === val)?.[1] ?? t("全部类型")
                       }
                     </SelectValue>
                   </SelectTrigger>
@@ -354,7 +356,7 @@ export function UserWalletDetailDialog({
                 {entries.loading ? (
                   <Loader2Icon className="size-5 animate-spin" />
                 ) : (
-                  (entries.error ?? "当前筛选条件下暂无资金流水记录")
+                  (entries.error ?? t("当前筛选条件下暂无资金流水记录"))
                 )}
               </div>
             ) : (
@@ -362,11 +364,11 @@ export function UserWalletDetailDialog({
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="px-3 py-2 font-medium">流水 ID / 时间</th>
-                      <th className="px-3 py-2 font-medium">钱包与类型</th>
-                      <th className="px-3 py-2 text-right font-medium">变动金额</th>
-                      <th className="px-3 py-2 text-right font-medium">变动后余额</th>
-                      <th className="px-3 py-2 font-medium">关联单号与备注</th>
+                      <th className="px-3 py-2 font-medium">{t("流水 ID / 时间")}</th>
+                      <th className="px-3 py-2 font-medium">{t("钱包与类型")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("变动金额")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("变动后余额")}</th>
+                      <th className="px-3 py-2 font-medium">{t("关联单号与备注")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -386,7 +388,7 @@ export function UserWalletDetailDialog({
                                 {meta.label}
                               </Badge>
                               <Badge variant="outline" className="text-[11px]">
-                                {entry.wallet_kind === "consumer" ? "消费" : "收益"}
+                                {entry.wallet_kind === "consumer" ? t("消费") : t("收益")}
                               </Badge>
                             </div>
                           </td>
@@ -414,12 +416,12 @@ export function UserWalletDetailDialog({
                             )}
                             {entry.memo && (
                               <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
-                                {entry.memo}
+                                {localizeMemo(entry.memo)}
                               </div>
                             )}
                             {entry.operator_email && (
                               <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                操作人 {entry.operator_email}
+                                {t("操作人 {{operator_email}}", { operator_email: entry.operator_email })}
                               </div>
                             )}
                           </td>
@@ -436,10 +438,10 @@ export function UserWalletDetailDialog({
 
         <div className="flex shrink-0 items-center justify-between border-t bg-muted/15 px-6 py-3.5">
           <span className="text-[12px] text-muted-foreground">
-            账本流水仅追加写入，不可修改或删除；每次余额变更严格对应一条流水。
+            {t("账本流水仅追加写入，不可修改或删除；每次余额变更严格对应一条流水。")}
           </span>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-            关闭
+            {t("关闭")}
           </Button>
         </div>
       </DialogContent>
@@ -518,36 +520,36 @@ function WalletAdjustmentForm({
 
   function fail(message: string) {
     setError(message)
-    toast.error(message, "调账校验未通过")
+    toast.error(message, t("调账校验未通过"))
   }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
     if (submitting) return
     if (deltaMicros === null) {
-      fail("请输入大于 $0 的有效调账金额。")
+      fail(t("请输入大于 $0 的有效调账金额。"))
       return
     }
     const cleanRef = refId.trim()
     if (!cleanRef) {
-      fail("关联单号（ref_id）不能为空，用于财务核对与幂等防重。")
+      fail(t("关联单号（ref_id）不能为空，用于财务核对与幂等防重。"))
       return
     }
     if ([...cleanRef].length > MAX_REF_ID_CHARS) {
-      fail(`关联单号请控制在 ${MAX_REF_ID_CHARS} 个字符以内。`)
+      fail(t("关联单号请控制在 {{MAX_REF_ID_CHARS}} 个字符以内。", { MAX_REF_ID_CHARS }))
       return
     }
     if (projectedBalanceMicros !== null && deltaMicros < 0 && projectedBalanceMicros < 0) {
-      fail("扣减后钱包余额将小于 $0，请调整扣减金额。")
+      fail(t("扣减后钱包余额将小于 $0，请调整扣减金额。"))
       return
     }
     const cleanMemo = memo.trim()
     if ([...cleanMemo].length < 4) {
-      fail("请填写至少 4 个字的调账原因与审计备注。")
+      fail(t("请填写至少 4 个字的调账原因与审计备注。"))
       return
     }
     if ([...cleanMemo].length > 200) {
-      fail("备注内容不能超过 200 字。")
+      fail(t("备注内容不能超过 200 字。"))
       return
     }
 
@@ -567,13 +569,13 @@ function WalletAdjustmentForm({
           <span className="flex size-7 items-center justify-center rounded-lg bg-primary/12 text-primary">
             <CoinsIcon className="size-4" />
           </span>
-          <DialogTitle>管理员人工调账</DialogTitle>
+          <DialogTitle>{t("管理员人工调账")}</DialogTitle>
           <Badge variant="outline" className="font-mono text-[11px]">
             kind = adjustment
           </Badge>
         </div>
         <DialogDescription>
-          目标账号：<span className="font-medium text-foreground">{user.display_name || user.email}</span>
+          {t("目标账号：")}<span className="font-medium text-foreground">{user.display_name || user.email}</span>
           {" · "}
           <span className="font-mono">{user.email}</span>
         </DialogDescription>
@@ -582,7 +584,7 @@ function WalletAdjustmentForm({
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-7 py-6">
         {/* 选择钱包 */}
         <div className="space-y-2">
-          <Label>目标钱包</Label>
+          <Label>{t("目标钱包")}</Label>
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -598,11 +600,11 @@ function WalletAdjustmentForm({
               )}
             >
               <div className="flex items-center justify-between text-sm font-semibold">
-                <span>消费钱包</span>
+                <span>{t("消费钱包")}</span>
                 {walletKind === "consumer" && <CheckCircle2Icon className="size-4 text-primary" />}
               </div>
               <div className="mt-1 font-mono text-xs text-muted-foreground">
-                余额 {formatUsdFromMicros(user.consumer_wallet?.balance_micros ?? 0)}
+                {t("余额 {{amount}}", { amount: formatUsdFromMicros(user.consumer_wallet?.balance_micros ?? 0) })}
               </div>
             </button>
 
@@ -623,13 +625,13 @@ function WalletAdjustmentForm({
               )}
             >
               <div className="flex items-center justify-between text-sm font-semibold">
-                <span>商户收益钱包</span>
+                <span>{t("商户收益钱包")}</span>
                 {walletKind === "merchant" && <CheckCircle2Icon className="size-4 text-primary" />}
               </div>
               <div className="mt-1 font-mono text-xs text-muted-foreground">
                 {user.merchant_wallet
-                  ? `余额 ${formatUsdFromMicros(user.merchant_wallet.balance_micros)}`
-                  : "未开通商户"}
+                  ? t("余额 {{amount}}", { amount: formatUsdFromMicros(user.merchant_wallet.balance_micros) })
+                  : t("未开通商户")}
               </div>
             </button>
           </div>
@@ -638,7 +640,7 @@ function WalletAdjustmentForm({
         {/* 调账方向 + 金额 */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <Label htmlFor="adjust-amount-usd">调账方向与金额（USD）</Label>
+            <Label htmlFor="adjust-amount-usd">{t("调账方向与金额（USD）")}</Label>
             <div className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
               <button
                 type="button"
@@ -654,7 +656,7 @@ function WalletAdjustmentForm({
                 )}
               >
                 <ArrowUpCircleIcon className="size-3.5" />
-                调增 (+)
+                {t("调增 (+)")}
               </button>
               <button
                 type="button"
@@ -670,7 +672,7 @@ function WalletAdjustmentForm({
                 )}
               >
                 <ArrowDownCircleIcon className="size-3.5" />
-                调减 (-)
+                {t("调减 (-)")}
               </button>
             </div>
           </div>
@@ -710,7 +712,7 @@ function WalletAdjustmentForm({
                 setAmountUsd(e.target.value)
                 setError(null)
               }}
-              placeholder="输入美元金额，例如 25.00"
+              placeholder={t("输入美元金额，例如 25.00")}
               className="pl-10 font-mono"
             />
           </div>
@@ -718,7 +720,7 @@ function WalletAdjustmentForm({
           {/* 实时余额变动预览 */}
           <div className="rounded-xl border bg-muted/30 px-4 py-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-muted-foreground">预计余额变动</span>
+              <span className="text-muted-foreground">{t("预计余额变动")}</span>
               <div className="flex items-center gap-2 font-mono">
                 <span className="text-muted-foreground">
                   {formatUsdFromMicros(targetBalanceMicros)}
@@ -742,7 +744,7 @@ function WalletAdjustmentForm({
             </div>
             {deltaMicros !== null && (
               <div className="mt-1 flex items-center justify-between font-mono text-[12px] text-muted-foreground">
-                <span>写入 amount_micros</span>
+                <span>{t("写入 amount_micros")}</span>
                 <span>{deltaMicros > 0 ? `+${deltaMicros}` : deltaMicros} micros</span>
               </div>
             )}
@@ -751,7 +753,7 @@ function WalletAdjustmentForm({
           {projectedBalanceMicros !== null && projectedBalanceMicros < 0 && (
             <div className="flex items-start gap-2 rounded-xl border border-warning/35 bg-warning/10 px-3 py-2 text-[12px] text-foreground">
               <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
-              <span>扣减后钱包余额将小于 $0，后端会拒绝此次调账，请调整金额。</span>
+              <span>{t("扣减后钱包余额将小于 $0，后端会拒绝此次调账，请调整金额。")}</span>
             </div>
           )}
         </div>
@@ -760,7 +762,7 @@ function WalletAdjustmentForm({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="adjust-ref-id">
-              关联单号（ref_id） <span className="text-destructive">*</span>
+              {t("关联单号（ref_id）")}{" "}<span className="text-destructive">*</span>
             </Label>
             <button
               type="button"
@@ -771,7 +773,7 @@ function WalletAdjustmentForm({
               className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-primary hover:underline"
             >
               <SparklesIcon className="size-3" />
-              生成单号
+              {t("生成单号")}
             </button>
           </div>
           <Input
@@ -781,18 +783,18 @@ function WalletAdjustmentForm({
               setRefId(e.target.value)
               setError(null)
             }}
-            placeholder="例如 ADJ-20261218-001 或工单号 / 银行回单号"
+            placeholder={t("例如 ADJ-20261218-001 或工单号 / 银行回单号")}
             className="font-mono text-xs"
           />
           <p className="text-[12px] text-muted-foreground">
-            与 <code className="font-mono">wallet_id + kind + ref_type</code> 构成唯一幂等键，防止重复记账。
+            {t("与", { context: "unique" })}{" "}<code className="font-mono">wallet_id + kind + ref_type</code>{" "}{t("构成唯一幂等键，防止重复记账。")}
           </p>
         </div>
 
         {/* 调账备注 */}
         <div className="space-y-1.5">
           <Label htmlFor="adjust-memo">
-            调账原因与备注（memo） <span className="text-destructive">*</span>
+            {t("调账原因与备注（memo）")}{" "}<span className="text-destructive">*</span>
           </Label>
           <textarea
             id="adjust-memo"
@@ -802,7 +804,7 @@ function WalletAdjustmentForm({
               setMemo(e.target.value)
               setError(null)
             }}
-            placeholder="请清晰说明调账依据（如客诉工单、银行转账回单号或异常扣费核实结论），将永久写入账本不可篡改"
+            placeholder={t("请清晰说明调账依据（如客诉工单、银行转账回单号或异常扣费核实结论），将永久写入账本不可篡改")}
             className="w-full min-w-0 resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-xs leading-relaxed transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/20"
           />
           <div className="flex flex-wrap gap-2">
@@ -832,7 +834,7 @@ function WalletAdjustmentForm({
 
       <div className="flex shrink-0 items-center justify-end gap-2 border-t bg-muted/15 px-7 py-4">
         <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-          取消
+          {t("取消")}
         </Button>
         <Button
           type="submit"
@@ -840,7 +842,7 @@ function WalletAdjustmentForm({
           variant={direction === "debit" ? "destructive" : "default"}
         >
           {submitting && <Loader2Icon className="animate-spin" />}
-          {direction === "credit" ? "确认调增入账" : "确认调减扣款"}
+          {direction === "credit" ? t("确认调增入账") : t("确认调减扣款")}
         </Button>
       </div>
     </form>

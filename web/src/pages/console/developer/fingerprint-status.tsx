@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import type { FingerprintVerdict, MarketFingerprint, MarketListing } from "@/lib/market"
 import { cn } from "@/lib/utils"
 
@@ -13,14 +13,14 @@ const VERDICT_META: Record<
     textClass: string
     variant: "success" | "warning" | "destructive" | "secondary" | "outline"
   }
-> = {
+> = localized(() => ({
   mismatch: { label: t("不符"), textClass: "text-destructive", variant: "destructive" },
   doubtful: { label: t("存疑"), textClass: "text-muted-foreground", variant: "secondary" },
   near: { label: t("相近"), textClass: "text-warning", variant: "warning" },
   match: { label: t("符合"), textClass: "text-success", variant: "success" },
   failed: { label: t("未完成"), textClass: "text-muted-foreground", variant: "outline" },
   unsupported: { label: t("未收录"), textClass: "text-muted-foreground", variant: "outline" },
-}
+}))
 
 const CONCLUSIVE: readonly FingerprintVerdict[] = ["mismatch", "doubtful", "near", "match"]
 

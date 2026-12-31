@@ -1,6 +1,6 @@
 import { normalizePage, request, withQuery, type Page } from "./api"
 import { formatUsdFromMicros } from "./format"
-import { t } from "./i18n"
+import { localized, t } from "./i18n"
 
 export type ReferralStatus = "available" | "frozen" | "transferred" | "reversed"
 export type ReferralSource = "recharge_order" | "adjustment"
@@ -60,28 +60,28 @@ export type ReferralListQuery = {
 
 export const REFERRAL_PATH = "/console/referral"
 
-export const REFERRAL_STATUS_OPTIONS: readonly (readonly ["all" | ReferralStatus, string])[] = [
+export const REFERRAL_STATUS_OPTIONS: readonly (readonly ["all" | ReferralStatus, string])[] = localized(() => [
   ["all", t("全部")],
   ["available", t("可转入")],
   ["frozen", t("冻结中")],
   ["transferred", t("已转出")],
   ["reversed", t("已扣回")],
-]
+])
 
 export const REFERRAL_STATUS_META: Record<
   ReferralStatus,
   { label: string; variant: "success" | "warning" | "secondary" | "destructive" }
-> = {
+> = localized(() => ({
   available: { label: t("可转入"), variant: "success" },
   frozen: { label: t("冻结中"), variant: "warning" },
   transferred: { label: t("已转出"), variant: "secondary" },
   reversed: { label: t("已扣回"), variant: "destructive" },
-}
+}))
 
-export const REFERRAL_SOURCE_LABEL: Record<ReferralSource, string> = {
+export const REFERRAL_SOURCE_LABEL: Record<ReferralSource, string> = localized(() => ({
   recharge_order: t("在线充值"),
   adjustment: t("管理员充值"),
-}
+}))
 
 const INVITE_PARAM = "ref"
 const INVITE_KEY = "nexai.invite"

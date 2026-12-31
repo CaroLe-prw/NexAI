@@ -1,6 +1,6 @@
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 
-const EXACT: Record<string, string> = Object.fromEntries(
+const EXACT: Record<string, string> = localized(() => Object.fromEntries(
   (
     [
       "渠道协议无效",
@@ -20,7 +20,7 @@ const EXACT: Record<string, string> = Object.fromEntries(
       "画面中缺少本次校验码，可能是缓存或预置答案",
     ] as const
   ).map((reason) => [reason, t(reason)]),
-)
+))
 
 const PATTERNS: readonly (readonly [RegExp, (parts: string[]) => string])[] = [
   [

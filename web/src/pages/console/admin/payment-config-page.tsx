@@ -27,6 +27,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   createPaymentGateway,
   deletePaymentGateway,
@@ -112,7 +113,7 @@ export function AdminPaymentConfigPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setWmLoadError(errorMessage(error, "提现方式加载失败"))
+        setWmLoadError(errorMessage(error, t("提现方式加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setWmLoading(false)
@@ -142,7 +143,7 @@ export function AdminPaymentConfigPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setGwLoadError(errorMessage(error, "支付网关加载失败"))
+        setGwLoadError(errorMessage(error, t("支付网关加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setGwLoading(false)
@@ -172,8 +173,8 @@ export function AdminPaymentConfigPage() {
     setGwDialogOpen(false)
     setEditingGw(null)
     toast.success(
-      editing ? `支付网关「${saved.name}」已更新` : `已新增支付网关「${saved.name}」`,
-      editing ? "保存成功" : "创建成功",
+      editing ? t("支付网关「{{name}}」已更新", { name: saved.name }) : t("已新增支付网关「{{name}}」", { name: saved.name }),
+      editing ? t("保存成功") : t("创建成功"),
     )
   }
 
@@ -183,11 +184,11 @@ export function AdminPaymentConfigPage() {
       replaceGateway(await setPaymentGatewayActive(gateway.id, active))
       toast.success(
         active
-          ? `已启用支付网关「${gateway.name}」`
-          : `已停用支付网关「${gateway.name}」，关联的充值方式将暂停下单`,
+          ? t("已启用支付网关「{{name}}」", { name: gateway.name })
+          : t("已停用支付网关「{{name}}」，关联的充值方式将暂停下单", { name: gateway.name }),
       )
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setTogglingCode(null)
     }
@@ -200,18 +201,18 @@ export function AdminPaymentConfigPage() {
     try {
       await deletePaymentGateway(target.id)
       setGateways((prev) => prev.filter((g) => g.id !== target.id))
-      toast.success(`已删除支付网关「${target.name}」`, "删除成功")
+      toast.success(t("已删除支付网关「{{name}}」", { name: target.name }), t("删除成功"))
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
   async function copyText(text: string) {
     try {
       await navigator.clipboard.writeText(text)
-      toast.success("已复制到剪贴板")
+      toast.success(t("已复制到剪贴板"))
     } catch {
-      toast.error("复制失败，请手动选择复制")
+      toast.error(t("复制失败，请手动选择复制"))
     }
   }
 
@@ -224,7 +225,7 @@ export function AdminPaymentConfigPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setPmLoadError(errorMessage(error, "充值方式加载失败"))
+        setPmLoadError(errorMessage(error, t("充值方式加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setPmLoading(false)
@@ -309,8 +310,8 @@ export function AdminPaymentConfigPage() {
     setPmDialogOpen(false)
     setEditingPm(null)
     toast.success(
-      isEditing ? `充值方式「${saved.name}」配置已更新` : `已新增充值方式「${saved.name}」`,
-      isEditing ? "保存成功" : "创建成功",
+      isEditing ? t("充值方式「{{name}}」配置已更新", { name: saved.name }) : t("已新增充值方式「{{name}}」", { name: saved.name }),
+      isEditing ? t("保存成功") : t("创建成功"),
     )
   }
 
@@ -321,11 +322,11 @@ export function AdminPaymentConfigPage() {
       replacePayment(saved)
       toast.success(
         active
-          ? `已上线充值方式「${method.name}」`
-          : `已停用充值方式「${method.name}」，不影响历史订单`,
+          ? t("已上线充值方式「{{name}}」", { name: method.name })
+          : t("已停用充值方式「{{name}}」，不影响历史订单", { name: method.name }),
       )
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setTogglingCode(null)
     }
@@ -338,9 +339,9 @@ export function AdminPaymentConfigPage() {
     try {
       await deletePaymentMethod(target.code)
       setPaymentMethods((prev) => prev.filter((m) => m.code !== target.code))
-      toast.success(`已删除充值方式「${target.name}」`, "删除成功")
+      toast.success(t("已删除充值方式「{{name}}」", { name: target.name }), t("删除成功"))
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
@@ -355,9 +356,9 @@ export function AdminPaymentConfigPage() {
     try {
       await deleteWithdrawalMethod(target.code)
       setWithdrawalMethods((prev) => prev.filter((m) => m.code !== target.code))
-      toast.success(`已删除提现方式「${target.name}」`, "删除成功")
+      toast.success(t("已删除提现方式「{{name}}」", { name: target.name }), t("删除成功"))
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
@@ -373,8 +374,8 @@ export function AdminPaymentConfigPage() {
     setWmDialogOpen(false)
     setEditingWm(null)
     toast.success(
-      isEditing ? `提现方式「${saved.name}」配置已更新` : `已新增提现方式「${saved.name}」`,
-      isEditing ? "保存成功" : "创建成功",
+      isEditing ? t("提现方式「{{name}}」配置已更新", { name: saved.name }) : t("已新增提现方式「{{name}}」", { name: saved.name }),
+      isEditing ? t("保存成功") : t("创建成功"),
     )
   }
 
@@ -385,11 +386,11 @@ export function AdminPaymentConfigPage() {
       replaceWithdrawal(saved)
       toast.success(
         active
-          ? `已上线提现方式「${method.name}」`
-          : `已停用提现方式「${method.name}」，不影响历史提现单`,
+          ? t("已上线提现方式「{{name}}」", { name: method.name })
+          : t("已停用提现方式「{{name}}」，不影响历史提现单", { name: method.name }),
       )
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setTogglingCode(null)
     }
@@ -412,10 +413,10 @@ export function AdminPaymentConfigPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">系统设置</h1>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("系统设置")}</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            管理充值与提现、支付网关、第三方登录、邮件服务、检测补贴和邀请返利
+            {t("管理充值与提现、支付网关、第三方登录、邮件服务、检测补贴和邀请返利")}
           </p>
         </div>
 
@@ -423,7 +424,7 @@ export function AdminPaymentConfigPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" disabled={listLoading} onClick={reloadCurrentTab}>
               <RefreshCwIcon className={listLoading ? "animate-spin" : undefined} />
-              刷新
+              {t("刷新")}
             </Button>
             {tab === "payment" ? (
               <Button
@@ -434,7 +435,7 @@ export function AdminPaymentConfigPage() {
                 }}
               >
                 <PlusIcon />
-                新增充值方式
+                {t("新增充值方式")}
               </Button>
             ) : tab === "withdrawal" ? (
               <Button
@@ -445,7 +446,7 @@ export function AdminPaymentConfigPage() {
                 }}
               >
                 <PlusIcon />
-                新增提现方式
+                {t("新增提现方式")}
               </Button>
             ) : (
               <Button
@@ -456,7 +457,7 @@ export function AdminPaymentConfigPage() {
                 }}
               >
                 <PlusIcon />
-                新增支付网关
+                {t("新增支付网关")}
               </Button>
             )}
           </div>
@@ -477,7 +478,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <CreditCardIcon className="size-3.5" />
-            <span>用户充值方式</span>
+            <span>{t("用户充值方式")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -499,7 +500,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <SlidersHorizontalIcon className="size-3.5" />
-            <span>商户提现方式与动态表单</span>
+            <span>{t("商户提现方式与动态表单")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -521,7 +522,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <KeyRoundIcon className="size-3.5" />
-            <span>支付网关（易支付）</span>
+            <span>{t("支付网关（易支付）")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -545,7 +546,7 @@ export function AdminPaymentConfigPage() {
                 )}
               >
                 <ShieldCheckIcon className="size-3.5" />
-                <span>第三方登录</span>
+                <span>{t("第三方登录")}</span>
               </button>
 
               <button
@@ -559,7 +560,7 @@ export function AdminPaymentConfigPage() {
                 )}
               >
                 <MailIcon className="size-3.5" />
-                <span>邮件设置</span>
+                <span>{t("邮件设置")}</span>
               </button>
             </>
           )}
@@ -575,7 +576,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <GiftIcon className="size-3.5" />
-            <span>检测补贴</span>
+            <span>{t("检测补贴")}</span>
           </button>
 
           <button
@@ -589,7 +590,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <UsersRoundIcon className="size-3.5" />
-            <span>邀请返利</span>
+            <span>{t("邀请返利")}</span>
           </button>
 
           <button
@@ -603,7 +604,7 @@ export function AdminPaymentConfigPage() {
             )}
           >
             <CompassIcon className="size-3.5" />
-            <span>模型广场</span>
+            <span>{t("模型广场", { context: "page" })}</span>
           </button>
 
           {isSuper && (
@@ -618,7 +619,7 @@ export function AdminPaymentConfigPage() {
               )}
             >
               <ScaleIcon className="size-3.5" />
-              <span>协议内容</span>
+              <span>{t("协议内容")}</span>
             </button>
           )}
         </div>
@@ -629,35 +630,35 @@ export function AdminPaymentConfigPage() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>用户充值方式</span>
+              <span>{t("用户充值方式")}</span>
               <CreditCardIcon className="size-4 text-primary" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-foreground">{stats.activePm}</span>
-              <span className="text-xs text-muted-foreground">/ {stats.totalPm} 个已上线</span>
+              <span className="text-xs text-muted-foreground">{t("/ {{totalPm}} 个已上线", { totalPm: stats.totalPm })}</span>
             </div>
             <div className="mt-2 text-[12px] text-muted-foreground">
-              手续费由充值用户额外支付
+              {t("手续费由充值用户额外支付")}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>商户提现方式</span>
+              <span>{t("商户提现方式")}</span>
               <WalletIcon className="size-4 text-success" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-foreground">{stats.activeWm}</span>
-              <span className="text-xs text-muted-foreground">/ {stats.totalWm} 个已上线</span>
+              <span className="text-xs text-muted-foreground">{t("/ {{totalWm}} 个已上线", { totalWm: stats.totalWm })}</span>
             </div>
             <div className="mt-2 text-[12px] text-muted-foreground">
-              手续费从申请提现金额中扣除
+              {t("手续费从申请提现金额中扣除")}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>支持结算币种</span>
+              <span>{t("支持结算币种")}</span>
               <CoinsIcon className="size-4 text-primary" />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -668,23 +669,23 @@ export function AdminPaymentConfigPage() {
               ))}
             </div>
             <div className="mt-2 text-[12px] text-muted-foreground">
-              汇率以 micros 整数精度存储
+              {t("汇率以 micros 整数精度存储")}
             </div>
           </div>
 
           <div className="rounded-2xl border bg-card p-4 shadow-2xs">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>动态收款字段</span>
+              <span>{t("动态收款字段")}</span>
               <ListChecksIcon className="size-4 text-primary" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-foreground">
                 {stats.totalDynamicFields}
               </span>
-              <span className="text-xs text-muted-foreground">个表单字段定义</span>
+              <span className="text-xs text-muted-foreground">{t("个表单字段定义")}</span>
             </div>
             <div className="mt-2 text-[12px] text-muted-foreground">
-              修改汇率仅对新订单生效，历史快照隔离
+              {t("修改汇率仅对新订单生效，历史快照隔离")}
             </div>
           </div>
         </div>
@@ -707,9 +708,9 @@ export function AdminPaymentConfigPage() {
           <ListPlaceholder
             loading={gwLoading}
             error={gwLoadError}
-            loadingText="正在加载支付网关…"
-            emptyText="暂无支付网关，请先接入易支付商户，再在充值方式中关联"
-            createLabel="新增支付网关"
+            loadingText={t("正在加载支付网关…")}
+            emptyText={t("暂无支付网关，请先接入易支付商户，再在充值方式中关联")}
+            createLabel={t("新增支付网关")}
             onRetry={reloadGateways}
             onCreate={() => {
               setEditingGw(null)
@@ -734,11 +735,11 @@ export function AdminPaymentConfigPage() {
                         {g.variant === "epusdt"
                           ? "EPUSDT · GMPay"
                           : g.sign_type === "md5"
-                            ? "易支付 V1 · MD5"
-                            : "易支付 V2 · RSA"}
+                            ? t("易支付 V1 · MD5")
+                            : t("易支付 V2 · RSA")}
                       </Badge>
                       <Badge variant={g.is_active ? "success" : "secondary"}>
-                        {g.is_active ? "已启用" : "已停用"}
+                        {g.is_active ? t("已启用") : t("已停用")}
                       </Badge>
                     </div>
                     <p className="font-mono text-xs break-all text-muted-foreground">
@@ -749,7 +750,7 @@ export function AdminPaymentConfigPage() {
                     <Switch
                       checked={g.is_active}
                       disabled={togglingCode === `gw:${g.id}`}
-                      aria-label={`切换 ${g.name} 启用状态`}
+                      aria-label={t("切换 {{name}} 启用状态", { name: g.name })}
                       onCheckedChange={(checked) => void handleToggleGateway(g, checked)}
                     />
                     <Button
@@ -761,7 +762,7 @@ export function AdminPaymentConfigPage() {
                       }}
                     >
                       <PencilIcon />
-                      编辑
+                      {t("编辑")}
                     </Button>
                     <Button
                       size="xs"
@@ -770,49 +771,49 @@ export function AdminPaymentConfigPage() {
                       onClick={() => setDeletingGw(g)}
                     >
                       <Trash2Icon />
-                      删除
+                      {t("删除")}
                     </Button>
                   </div>
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-2.5 border-t pt-3.5 sm:grid-cols-3">
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">商户 ID（pid）</div>
+                    <div className="text-[11px] text-muted-foreground">{t("商户 ID（pid）")}</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                       {g.pid}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">密钥</div>
+                    <div className="text-[11px] text-muted-foreground">{t("密钥")}</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                       {g.secret_hint}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">关联充值方式</div>
+                    <div className="text-[11px] text-muted-foreground">{t("关联充值方式")}</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
-                      {g.method_count} 个
+                      {t("{{method_count}} 个", { method_count: g.method_count })}
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border bg-background/70 px-3 py-2 text-[12px]">
                   <div className="min-w-0">
-                    <div className="text-[11px] text-muted-foreground">异步通知地址</div>
+                    <div className="text-[11px] text-muted-foreground">{t("异步通知地址")}</div>
                     <div
                       className={cn(
                         "mt-0.5 truncate font-mono",
                         g.notify_url ? "text-foreground" : "text-destructive",
                       )}
                     >
-                      {g.notify_url ?? "未配置异步通知地址，请编辑网关补充，配置前无法下单"}
+                      {g.notify_url ?? t("未配置异步通知地址，请编辑网关补充，配置前无法下单")}
                     </div>
                   </div>
                   {g.notify_url && (
                     <Button
                       size="icon-xs"
                       variant="ghost"
-                      aria-label="复制回调地址"
+                      aria-label={t("复制回调地址")}
                       onClick={() => void copyText(g.notify_url ?? "")}
                     >
                       <CopyIcon />
@@ -821,7 +822,7 @@ export function AdminPaymentConfigPage() {
                 </div>
 
                 <div className="mt-3 text-right text-[12px] text-muted-foreground">
-                  更新于 {formatTimestampMinutes(g.updated_at_ms)}
+                  {t("更新于 {{time}}", { time: formatTimestampMinutes(g.updated_at_ms) })}
                 </div>
               </div>
             ))}
@@ -831,9 +832,9 @@ export function AdminPaymentConfigPage() {
         <ListPlaceholder
           loading={pmLoading}
           error={pmLoadError}
-          loadingText="正在加载充值方式…"
-          emptyText="暂无充值方式，开发者钱包页将无法下单"
-          createLabel="新增充值方式"
+          loadingText={t("正在加载充值方式…")}
+          emptyText={t("暂无充值方式，开发者钱包页将无法下单")}
+          createLabel={t("新增充值方式")}
           onRetry={reloadPayments}
           onCreate={() => {
             setEditingPm(null)
@@ -844,9 +845,9 @@ export function AdminPaymentConfigPage() {
         <ListPlaceholder
           loading={wmLoading}
           error={wmLoadError}
-          loadingText="正在加载提现方式…"
-          emptyText="暂无提现方式，商户将无法申请提现"
-          createLabel="新增提现方式"
+          loadingText={t("正在加载提现方式…")}
+          emptyText={t("暂无提现方式，商户将无法申请提现")}
+          createLabel={t("新增提现方式")}
           onRetry={reloadWithdrawals}
           onCreate={() => {
             setEditingWm(null)
@@ -881,11 +882,11 @@ export function AdminPaymentConfigPage() {
                         {m.pay_currency}
                       </Badge>
                       <Badge variant={m.is_active ? "success" : "secondary"}>
-                        {m.is_active ? "已上线" : "已停用"}
+                        {m.is_active ? t("已上线") : t("已停用")}
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {m.description || "暂无渠道说明"}
+                      {m.description || t("暂无渠道说明")}
                     </p>
                     <p
                       className={cn(
@@ -894,10 +895,8 @@ export function AdminPaymentConfigPage() {
                       )}
                     >
                       {m.gateway_id
-                        ? `收款网关：${gatewayById.get(m.gateway_id)?.name ?? "未知网关"} · ${
-                            channelLabel(m.gateway_channel, gatewayById.get(m.gateway_id)?.variant)
-                          }${gatewayById.get(m.gateway_id)?.is_active === false ? "（网关已停用）" : ""}`
-                        : "未关联支付网关，开发者无法使用该方式下单"}
+                        ? t("收款网关：{{value}} · {{channelLabel}}{{value2}}", { value: gatewayById.get(m.gateway_id)?.name ?? t("未知网关"), channelLabel: channelLabel(m.gateway_channel, gatewayById.get(m.gateway_id)?.variant), value2: gatewayById.get(m.gateway_id)?.is_active === false ? t("（网关已停用）") : "" })
+                        : t("未关联支付网关，开发者无法使用该方式下单")}
                     </p>
                   </div>
 
@@ -905,7 +904,7 @@ export function AdminPaymentConfigPage() {
                     <Switch
                       checked={m.is_active}
                       disabled={togglingCode === `pm:${m.code}`}
-                      aria-label={`切换 ${m.name} 启用状态`}
+                      aria-label={t("切换 {{name}} 启用状态", { name: m.name })}
                       onCheckedChange={(checked) => void handleTogglePayment(m, checked)}
                     />
                     <Button
@@ -917,7 +916,7 @@ export function AdminPaymentConfigPage() {
                       }}
                     >
                       <PencilIcon />
-                      编辑
+                      {t("编辑")}
                     </Button>
                     <Button
                       size="xs"
@@ -926,34 +925,34 @@ export function AdminPaymentConfigPage() {
                       onClick={() => setDeletingPm(m)}
                     >
                       <Trash2Icon />
-                      删除
+                      {t("删除")}
                     </Button>
                   </div>
                 </div>
 
                 <div className="mt-4 grid grid-cols-2 gap-2.5 border-t pt-3.5 sm:grid-cols-4">
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">结算汇率</div>
+                    <div className="text-[11px] text-muted-foreground">{t("结算汇率")}</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                       {formatRateMicros(m.exchange_rate_micros, m.pay_currency)}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">双重手续费</div>
+                    <div className="text-[11px] text-muted-foreground">{t("双重手续费")}</div>
                     <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                       {formatFeeSummary(m.fee_bps, m.fee_fixed_micros)}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">单笔限额 (USD)</div>
+                    <div className="text-[11px] text-muted-foreground">{t("单笔限额 (USD)")}</div>
                     <div className="mt-0.5 font-mono text-xs font-medium text-foreground">
-                      {m.min_amount_micros ? formatUsdFromMicros(m.min_amount_micros, 0) : "不限"}
+                      {m.min_amount_micros ? formatUsdFromMicros(m.min_amount_micros, 0) : t("不限")}
                       {" ~ "}
-                      {m.max_amount_micros ? formatUsdFromMicros(m.max_amount_micros, 0) : "不限"}
+                      {m.max_amount_micros ? formatUsdFromMicros(m.max_amount_micros, 0) : t("不限")}
                     </div>
                   </div>
                   <div className="rounded-xl border bg-background/70 px-3 py-2">
-                    <div className="text-[11px] text-muted-foreground">充 $100 试算实付</div>
+                    <div className="text-[11px] text-muted-foreground">{t("充 $100 试算实付")}</div>
                     <div className="mt-0.5 font-mono text-xs font-bold text-primary">
                       {formatCurrencyAmount(sample.payMicros, m.pay_currency)}
                     </div>
@@ -961,8 +960,8 @@ export function AdminPaymentConfigPage() {
                 </div>
 
                 <div className="mt-3 flex items-center justify-between text-[12px] text-muted-foreground">
-                  <span className="font-mono">排序权重：{m.sort_order}</span>
-                  <span>更新于 {formatTimestampMinutes(m.updated_at_ms)}</span>
+                  <span className="font-mono">{t("排序权重：{{sort_order}}", { sort_order: m.sort_order })}</span>
+                  <span>{t("更新于 {{time}}", { time: formatTimestampMinutes(m.updated_at_ms) })}</span>
                 </div>
               </div>
             )
@@ -993,14 +992,14 @@ export function AdminPaymentConfigPage() {
                         {m.code}
                       </code>
                       <Badge variant="outline" className="font-mono text-[11px]">
-                        打款币种 {m.payout_currency}
+                        {t("打款币种 {{payout_currency}}", { payout_currency: m.payout_currency })}
                       </Badge>
                       <Badge variant={m.is_active ? "success" : "secondary"}>
-                        {m.is_active ? "已上线" : "已停用"}
+                        {m.is_active ? t("已上线") : t("已停用")}
                       </Badge>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {m.description || "暂无打款说明"}
+                      {m.description || t("暂无打款说明")}
                     </p>
                   </div>
 
@@ -1008,7 +1007,7 @@ export function AdminPaymentConfigPage() {
                     <Switch
                       checked={m.is_active}
                       disabled={togglingCode === `wm:${m.code}`}
-                      aria-label={`切换 ${m.name} 启用状态`}
+                      aria-label={t("切换 {{name}} 启用状态", { name: m.name })}
                       onCheckedChange={(checked) => void handleToggleWithdrawal(m, checked)}
                     />
                     <Button
@@ -1020,7 +1019,7 @@ export function AdminPaymentConfigPage() {
                       }}
                     >
                       <PencilIcon />
-                      配置费率与字段
+                      {t("配置费率与字段")}
                     </Button>
                     <Button
                       size="xs"
@@ -1029,7 +1028,7 @@ export function AdminPaymentConfigPage() {
                       onClick={() => setDeletingWm(m)}
                     >
                       <Trash2Icon />
-                      删除
+                      {t("删除")}
                     </Button>
                   </div>
                 </div>
@@ -1038,27 +1037,27 @@ export function AdminPaymentConfigPage() {
                   {/* 左侧费率与限额 */}
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:col-span-7">
                     <div className="rounded-xl border bg-background/70 px-3 py-2">
-                      <div className="text-[11px] text-muted-foreground">打款汇率</div>
+                      <div className="text-[11px] text-muted-foreground">{t("打款汇率")}</div>
                       <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                         {formatRateMicros(m.exchange_rate_micros, m.payout_currency)}
                       </div>
                     </div>
                     <div className="rounded-xl border bg-background/70 px-3 py-2">
-                      <div className="text-[11px] text-muted-foreground">提现手续费</div>
+                      <div className="text-[11px] text-muted-foreground">{t("提现手续费")}</div>
                       <div className="mt-0.5 font-mono text-xs font-semibold text-foreground">
                         {formatFeeSummary(m.fee_bps, m.fee_fixed_micros)}
                       </div>
                     </div>
                     <div className="rounded-xl border bg-background/70 px-3 py-2">
-                      <div className="text-[11px] text-muted-foreground">单笔限额 (USD)</div>
+                      <div className="text-[11px] text-muted-foreground">{t("单笔限额 (USD)")}</div>
                       <div className="mt-0.5 font-mono text-xs font-medium text-foreground">
-                        {m.min_amount_micros ? formatUsdFromMicros(m.min_amount_micros, 0) : "不限"}
+                        {m.min_amount_micros ? formatUsdFromMicros(m.min_amount_micros, 0) : t("不限")}
                         {" ~ "}
-                        {m.max_amount_micros ? formatUsdFromMicros(m.max_amount_micros, 0) : "不限"}
+                        {m.max_amount_micros ? formatUsdFromMicros(m.max_amount_micros, 0) : t("不限")}
                       </div>
                     </div>
                     <div className="rounded-xl border bg-background/70 px-3 py-2">
-                      <div className="text-[11px] text-muted-foreground">提 $1,000 实打</div>
+                      <div className="text-[11px] text-muted-foreground">{t("提 $1,000 实打")}</div>
                       <div className="mt-0.5 font-mono text-xs font-bold text-primary">
                         {formatCurrencyAmount(sample.payoutMicros, m.payout_currency)}
                       </div>
@@ -1068,8 +1067,8 @@ export function AdminPaymentConfigPage() {
                   {/* 右侧动态收款字段定义 */}
                   <div className="rounded-xl border bg-background/70 px-3 py-2 lg:col-span-5">
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span>商户动态收款字段（account_fields）</span>
-                      <span className="font-mono">排序 {m.sort_order}</span>
+                      <span>{t("商户动态收款字段（account_fields）")}</span>
+                      <span className="font-mono">{t("排序 {{sort_order}}", { sort_order: m.sort_order })}</span>
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
                       {m.account_fields.map((f) => (
@@ -1100,15 +1099,15 @@ export function AdminPaymentConfigPage() {
             <CheckCircle2Icon className="size-3.5 text-primary" />
             {tab === "payment" ? (
               <>
-                停用后开发者钱包页不再展示，已有订单的方式不支持删除。
+                {t("停用后开发者钱包页不再展示，已有订单的方式不支持删除。")}
               </>
             ) : tab === "gateway" ? (
               <>
-                网关密钥加密存储，回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。
+                {t("网关密钥加密存储，回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。")}
               </>
             ) : (
               <>
-                商户按收款字段填写账户信息，已有提现记录的方式不支持删除。
+                {t("商户按收款字段填写账户信息，已有提现记录的方式不支持删除。")}
               </>
             )}
           </span>
@@ -1132,9 +1131,9 @@ export function AdminPaymentConfigPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingPm(null)
         }}
-        title={`删除充值方式「${deletingPm?.name ?? ""}」？`}
-        description="删除后开发者钱包页将不再展示该方式，且无法恢复。已有充值订单的方式无法删除，请改为停用。"
-        confirmLabel="确认删除"
+        title={t("删除充值方式「{{value}}」？", { value: deletingPm?.name ?? "" })}
+        description={t("删除后开发者钱包页将不再展示该方式，且无法恢复。已有充值订单的方式无法删除，请改为停用。")}
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => void handleConfirmDeletePayment()}
       />
@@ -1154,9 +1153,9 @@ export function AdminPaymentConfigPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingGw(null)
         }}
-        title={`删除支付网关「${deletingGw?.name ?? ""}」？`}
-        description="删除后密钥将一并清除且无法恢复。已被充值方式或订单引用的网关无法删除，请改为停用。"
-        confirmLabel="确认删除"
+        title={t("删除支付网关「{{value}}」？", { value: deletingGw?.name ?? "" })}
+        description={t("删除后密钥将一并清除且无法恢复。已被充值方式或订单引用的网关无法删除，请改为停用。")}
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => void handleConfirmDeleteGateway()}
       />
@@ -1166,9 +1165,9 @@ export function AdminPaymentConfigPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingWm(null)
         }}
-        title={`删除提现方式「${deletingWm?.name ?? ""}」？`}
-        description="删除后商户将无法再选择该方式提现，已有提现单不受影响。"
-        confirmLabel="确认删除"
+        title={t("删除提现方式「{{value}}」？", { value: deletingWm?.name ?? "" })}
+        description={t("删除后商户将无法再选择该方式提现，已有提现单不受影响。")}
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => void handleConfirmDeleteWithdrawal()}
       />
@@ -1213,7 +1212,7 @@ function ListPlaceholder({
           <span className="text-destructive">{error}</span>
           <Button size="xs" variant="outline" onClick={onRetry}>
             <RefreshCwIcon />
-            重试
+            {t("重试")}
           </Button>
         </>
       ) : (

@@ -1,5 +1,5 @@
 import { request, withQuery } from "./api"
-import { t, type Language } from "./i18n"
+import { type Language, localized, t } from "./i18n"
 
 export type LegalKind = "terms" | "privacy"
 
@@ -9,10 +9,10 @@ export type LegalDocument = {
   published_at_ms: number
 }
 
-export const LEGAL_META: Record<LegalKind, { title: string; path: string }> = {
+export const LEGAL_META: Record<LegalKind, { title: string; path: string }> = localized(() => ({
   terms: { title: t("服务条款"), path: "/terms" },
   privacy: { title: t("隐私政策"), path: "/privacy" },
-}
+}))
 
 export const MAX_LEGAL_CHARS = 50_000
 export const LEGAL_PLACEHOLDER = "【待"

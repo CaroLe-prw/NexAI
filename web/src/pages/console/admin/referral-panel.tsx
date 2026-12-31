@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { microsToUsdInput, percentInputToBps, usdInputToMicros } from "@/lib/format"
+import { localized, t } from "@/lib/i18n"
 import {
   formatReferralAmount,
   getReferralSettings,
@@ -37,32 +38,32 @@ const FIELD_META: readonly {
   label: string
   unit: string
   hint: string
-}[] = [
+}[] = localized(() => [
   {
     key: "rate",
-    label: "全局返利比例",
+    label: t("全局返利比例"),
     unit: "%",
-    hint: "按充值到账金额返给邀请人，0-100%。建议不超过平台抽成，否则小号充值可能让平台亏损。",
+    hint: t("按充值到账金额返给邀请人，0-100%。建议不超过平台抽成，否则小号充值可能让平台亏损。"),
   },
   {
     key: "freeze",
-    label: "返利冻结期",
-    unit: "小时",
-    hint: "冻结期内不能转入余额，便于处理退款。0 = 不冻结。",
+    label: t("返利冻结期"),
+    unit: t("小时"),
+    hint: t("冻结期内不能转入余额，便于处理退款。0 = 不冻结。"),
   },
   {
     key: "valid",
-    label: "返利有效期",
-    unit: "天",
-    hint: "被邀请用户注册后多少天内的充值产生返利。0 = 永久有效。",
+    label: t("返利有效期"),
+    unit: t("天"),
+    hint: t("被邀请用户注册后多少天内的充值产生返利。0 = 永久有效。"),
   },
   {
     key: "cap",
-    label: "单人返利上限",
+    label: t("单人返利上限"),
     unit: "USD",
-    hint: "每个被邀请用户最多产生的返利总额。0 = 无上限。",
+    hint: t("每个被邀请用户最多产生的返利总额。0 = 无上限。"),
   },
-]
+])
 
 function toFields(settings: ReferralSettings): Fields {
   return {
@@ -84,13 +85,13 @@ function parseFields(
   fields: Fields,
 ): Pick<ReferralSettingsInput, "rate_bps" | "freeze_hours" | "valid_days" | "cap_micros"> | string {
   const rate = fields.rate.trim() === "" ? null : percentInputToBps(fields.rate)
-  if (rate === null) return "返利比例需在 0-100% 之间"
+  if (rate === null) return t("返利比例需在 0-100% 之间")
   const freeze = wholeNumber(fields.freeze, MAX_FREEZE_HOURS)
-  if (freeze === null) return `冻结期需为 0-${MAX_FREEZE_HOURS} 的整数小时`
+  if (freeze === null) return t("冻结期需为 0-{{MAX_FREEZE_HOURS}} 的整数小时", { MAX_FREEZE_HOURS })
   const valid = wholeNumber(fields.valid, MAX_VALID_DAYS)
-  if (valid === null) return `有效期需为 0-${MAX_VALID_DAYS} 的整数天`
+  if (valid === null) return t("有效期需为 0-{{MAX_VALID_DAYS}} 的整数天", { MAX_VALID_DAYS })
   const cap = usdInputToMicros(fields.cap)
-  if (cap === null || cap > MAX_CAP_MICROS) return "单人返利上限需在 0-1,000,000 美元之间"
+  if (cap === null || cap > MAX_CAP_MICROS) return t("单人返利上限需在 0-1,000,000 美元之间")
   return { rate_bps: rate, freeze_hours: freeze, valid_days: valid, cap_micros: cap }
 }
 
@@ -112,7 +113,7 @@ export function ReferralPanel() {
       ),
     [status, query],
   )
-  const list = usePagedList(load, true, "返利明细加载失败")
+  const list = usePagedList(load, true, t("返利明细加载失败"))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -123,7 +124,7 @@ export function ReferralPanel() {
         setError(null)
       })
       .catch((cause: unknown) => {
-        if (!isAbortError(cause)) setError(errorMessage(cause, "邀请返利设置加载失败"))
+        if (!isAbortError(cause)) setError(errorMessage(cause, t("邀请返利设置加载失败")))
       })
     return () => controller.abort()
   }, [reloadToken])
@@ -140,7 +141,7 @@ export function ReferralPanel() {
               className="mt-3"
               onClick={() => setReloadToken((n) => n + 1)}
             >
-              重试
+              {t("重试")}
             </Button>
           </>
         ) : (
@@ -168,7 +169,7 @@ export function ReferralPanel() {
       setSettings(await updateReferralSettings({ ...current, ...patch }))
       toast.success(message)
     } catch (cause) {
-      toast.error(errorMessage(cause), "操作失败")
+      toast.error(errorMessage(cause), t("操作失败"))
     } finally {
       setSaving(false)
     }
@@ -179,7 +180,7 @@ export function ReferralPanel() {
     if (saving) return
     const parsed = parseFields(fields)
     if (typeof parsed === "string") {
-      toast.error(parsed, "配置有误")
+      toast.error(parsed, t("配置有误"))
       return
     }
     setSaving(true)
@@ -187,9 +188,9 @@ export function ReferralPanel() {
       const next = await updateReferralSettings({ ...current, ...parsed })
       setSettings(next)
       setFields(toFields(next))
-      toast.success("只影响之后的充值，已产生的返利不变", "已保存")
+      toast.success(t("只影响之后的充值，已产生的返利不变"), t("已保存"))
     } catch (cause) {
-      toast.error(errorMessage(cause), "保存失败")
+      toast.error(errorMessage(cause), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -203,44 +204,44 @@ export function ReferralPanel() {
         className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs"
       >
         <div>
-          <h2 className="text-base font-semibold">邀请返利</h2>
+          <h2 className="text-base font-semibold">{t("邀请返利")}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            老用户邀请新用户注册，新用户充值后老用户按比例获得返利额度，可转入余额用于调用，不能提现
+            {t("老用户邀请新用户注册，新用户充值后老用户按比例获得返利额度，可转入余额用于调用，不能提现")}
           </p>
         </div>
 
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">启用邀请返利</div>
+            <div className="text-sm font-medium">{t("启用邀请返利")}</div>
             <div className="text-xs text-muted-foreground">
-              关闭后隐藏用户的邀请入口、注册时忽略邀请码、新充值不再返利；已有返利额度仍可转入余额
+              {t("关闭后隐藏用户的邀请入口、注册时忽略邀请码、新充值不再返利；已有返利额度仍可转入余额")}
             </div>
           </div>
           <Switch
             checked={settings.enabled}
             disabled={saving}
-            aria-label="启用邀请返利"
+            aria-label={t("启用邀请返利")}
             onCheckedChange={(checked: boolean) =>
-              void toggle({ enabled: checked }, checked ? "已开启邀请返利" : "已关闭邀请返利")
+              void toggle({ enabled: checked }, checked ? t("已开启邀请返利") : t("已关闭邀请返利"))
             }
           />
         </div>
 
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">管理员充值参与返利</div>
+            <div className="text-sm font-medium">{t("管理员充值参与返利")}</div>
             <div className="text-xs text-muted-foreground">
-              开启后，在“用户与钱包”里给用户增加消费余额也会产生返利；扣款不参与
+              {t("开启后，在“用户与钱包”里给用户增加消费余额也会产生返利；扣款不参与")}
             </div>
           </div>
           <Switch
             checked={settings.admin_credit_enabled}
             disabled={saving}
-            aria-label="管理员充值参与返利"
+            aria-label={t("管理员充值参与返利")}
             onCheckedChange={(checked: boolean) =>
               void toggle(
                 { admin_credit_enabled: checked },
-                checked ? "管理员充值已参与返利" : "管理员充值不再返利",
+                checked ? t("管理员充值已参与返利") : t("管理员充值不再返利"),
               )
             }
           />
@@ -270,17 +271,17 @@ export function ReferralPanel() {
 
         <Button type="submit" size="sm" disabled={saving}>
           {saving && <Loader2Icon className="animate-spin" />}
-          保存配置
+          {t("保存配置")}
         </Button>
       </form>
 
       <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 xl:grid-cols-4">
         {(
           [
-            ["今日返利", formatReferralAmount(settings.today_micros), "北京时间，不含已扣回"],
-            ["累计返利", formatReferralAmount(settings.total_micros), "不含已扣回"],
-            ["未转出额度", formatReferralAmount(settings.outstanding_micros), "含冻结中"],
-            ["被邀请用户", settings.referred_users.toLocaleString("en-US"), "通过邀请注册的人数"],
+            [t("今日返利"), formatReferralAmount(settings.today_micros), t("北京时间，不含已扣回")],
+            [t("累计返利"), formatReferralAmount(settings.total_micros), t("不含已扣回")],
+            [t("未转出额度"), formatReferralAmount(settings.outstanding_micros), t("含冻结中")],
+            [t("被邀请用户"), settings.referred_users.toLocaleString("en-US"), t("通过邀请注册的人数")],
           ] as const
         ).map(([label, value, hint]) => (
           <div key={label} className="rounded-2xl border bg-card p-4 shadow-2xs">
@@ -303,7 +304,7 @@ export function ReferralPanel() {
               value={search}
               onValueChange={setSearch}
               maxLength={100}
-              placeholder="搜索邮箱或订单号..."
+              placeholder={t("搜索邮箱或订单号...")}
               className="h-8 w-52 pl-8 text-xs"
             />
           </div>

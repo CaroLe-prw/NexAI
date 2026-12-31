@@ -41,6 +41,7 @@ import {
 } from "@/lib/admin-users"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
+import { t } from "@/lib/i18n"
 import {
   isAbortError,
   useDebounced,
@@ -49,6 +50,7 @@ import {
 } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { isSuperAdmin } from "@/lib/admin-access"
+import { localizeMemo } from "@/lib/server-text"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
@@ -134,8 +136,8 @@ export function AdminUsersPage() {
       listAdminLedger({ ...ledgerQuery, ...request }, signal),
     [ledgerQuery],
   )
-  const users = usePagedList(loadUsers, true, "用户列表加载失败")
-  const ledger = usePagedList(loadLedger, tab === "ledger", "资金流水加载失败")
+  const users = usePagedList(loadUsers, true, t("用户列表加载失败"))
+  const ledger = usePagedList(loadLedger, tab === "ledger", t("资金流水加载失败"))
 
   function reload() {
     setReloadToken((n) => n + 1)
@@ -149,7 +151,7 @@ export function AdminUsersPage() {
       .then(setStats)
       .catch((error: unknown) => {
         if (isAbortError(error)) return
-        toast.error(errorMessage(error), "统计数据加载失败")
+        toast.error(errorMessage(error), t("统计数据加载失败"))
       })
     return () => controller.abort()
   }, [reloadToken, toast])
@@ -161,7 +163,7 @@ export function AdminUsersPage() {
       setDetailUser((prev) => (prev?.id === id ? fresh : prev))
       setAdjustTarget((prev) => (prev?.user.id === id ? { ...prev, user: fresh } : prev))
     } catch (error) {
-      toast.error(errorMessage(error), "刷新用户信息失败")
+      toast.error(errorMessage(error), t("刷新用户信息失败"))
     }
   }
 
@@ -169,7 +171,7 @@ export function AdminUsersPage() {
     try {
       setStats(await getAdminUserStats())
     } catch (error) {
-      toast.error(errorMessage(error), "统计数据加载失败")
+      toast.error(errorMessage(error), t("统计数据加载失败"))
     }
   }
 
@@ -182,15 +184,15 @@ export function AdminUsersPage() {
       const result = await updateAdminUserStatus(target.id, nextStatus)
       if (nextStatus === "disabled") {
         toast.success(
-          `已禁用账号「${target.email}」，并清理 ${result.revoked_sessions} 个登录会话`,
-          "账号已禁用并踢下线",
+          t("已禁用账号「{{email}}」，并清理 {{count}} 个登录会话", { email: target.email, count: result.revoked_sessions }),
+          t("账号已禁用并踢下线"),
         )
       } else {
-        toast.success(`账号「${target.email}」已恢复正常登录`, "账号已启用")
+        toast.success(t("账号「{{email}}」已恢复正常登录", { email: target.email }), t("账号已启用"))
       }
       await Promise.all([refreshUser(target.id), refreshStats()])
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     }
   }
 
@@ -201,12 +203,12 @@ export function AdminUsersPage() {
     try {
       const result = await revokeAdminUserSessions(target.id)
       toast.success(
-        `已清理「${target.email}」的 ${result.revoked_sessions} 个登录会话`,
-        "已强制下线",
+        t("已清理「{{email}}」的 {{count}} 个登录会话", { email: target.email, count: result.revoked_sessions }),
+        t("已强制下线"),
       )
       await Promise.all([refreshUser(target.id), refreshStats()])
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     }
   }
 
@@ -217,16 +219,16 @@ export function AdminUsersPage() {
     try {
       const result = await createWalletAdjustment(payload)
       setAdjustTarget(null)
-      const walletLabel = payload.wallet_kind === "consumer" ? "消费钱包" : "商户收益钱包"
+      const walletLabel = payload.wallet_kind === "consumer" ? t("消费钱包") : t("商户收益钱包")
       toast.success(
-        `${target.email} 的${walletLabel}已${formatSignedUsdFromMicros(payload.amount_micros)}，当前余额 ${formatUsdFromMicros(result.balance_micros)}（流水 #${result.entry.id}）`,
-        "人工调账已入账",
+        t("{{email}} 的{{walletLabel}}已{{signedUsdFromMicros}}，当前余额 {{amount}}（流水 #{{id}}）", { email: target.email, walletLabel, signedUsdFromMicros: formatSignedUsdFromMicros(payload.amount_micros), amount: formatUsdFromMicros(result.balance_micros), id: result.entry.id }),
+        t("人工调账已入账"),
       )
       ledger.reload()
       setDetailReloadToken((n) => n + 1)
       await Promise.all([refreshUser(target.id), refreshStats()])
     } catch (error) {
-      toast.error(errorMessage(error), "调账失败")
+      toast.error(errorMessage(error), t("调账失败"))
     } finally {
       setAdjusting(false)
     }
@@ -240,7 +242,7 @@ export function AdminUsersPage() {
     }
     getAdminUser(id)
       .then(setDetailUser)
-      .catch((error: unknown) => toast.error(errorMessage(error), "用户信息加载失败"))
+      .catch((error: unknown) => toast.error(errorMessage(error), t("用户信息加载失败")))
   }
 
   function clearUserFilters() {
@@ -257,16 +259,16 @@ export function AdminUsersPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">用户与钱包调账</h1>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("用户与钱包调账")}</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            管理全平台注册开发者与商户账号，支持封禁违规账号（同步踢出全部 Redis 会话）、核查消费/收益双钱包流水并执行人工调账
+            {t("管理全平台注册开发者与商户账号，支持封禁违规账号（同步踢出全部 Redis 会话）、核查消费/收益双钱包流水并执行人工调账")}
           </p>
         </div>
 
         <Button size="sm" variant="outline" disabled={users.loading} onClick={reload}>
           <RefreshCwIcon className={users.loading ? "animate-spin" : undefined} />
-          刷新
+          {t("刷新")}
         </Button>
       </div>
 
@@ -274,24 +276,24 @@ export function AdminUsersPage() {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>全平台注册账号</span>
+            <span>{t("全平台注册账号")}</span>
             <UsersIcon className="size-4 text-primary" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-foreground">{stats?.total ?? "—"}</span>
             <span className="text-xs text-muted-foreground">
-              活跃 {stats?.active ?? 0} · 管理员 {stats?.admins ?? 0}
+              {t("活跃 {{value}} · 管理员 {{value2}}", { value: stats?.active ?? 0, value2: stats?.admins ?? 0 })}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>已禁用：{stats?.disabled ?? 0}</span>
-            <span>在线会话：{stats?.online_sessions ?? 0}</span>
+            <span>{t("已禁用：{{value}}", { value: stats?.disabled ?? 0 })}</span>
+            <span>{t("在线会话：{{value}}", { value: stats?.online_sessions ?? 0 })}</span>
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>消费钱包总余额</span>
+            <span>{t("消费钱包总余额")}</span>
             <WalletIcon className="size-4 text-primary" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
@@ -302,47 +304,47 @@ export function AdminUsersPage() {
             {(stats?.negative_balance ?? 0) > 0 ? (
               <span className="inline-flex items-center gap-1 font-medium text-destructive">
                 <AlertTriangleIcon className="size-3" />
-                {stats?.negative_balance} 个透支预警
+                {stats?.negative_balance}{" "}{t("个透支预警")}
               </span>
             ) : (
-              <span className="text-success">全部余额正常</span>
+              <span className="text-success">{t("全部余额正常")}</span>
             )}
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>商户收益钱包总额</span>
+            <span>{t("商户收益钱包总额")}</span>
             <StoreIcon className="size-4 text-success" />
           </div>
           <div className="mt-2 font-mono text-2xl font-bold text-foreground">
             {formatUsdFromMicros(stats?.merchant_total_micros ?? 0)}
           </div>
           <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>认证商户：{stats?.merchants ?? 0} 家</span>
+            <span>{t("认证商户：{{value}} 家", { value: stats?.merchants ?? 0 })}</span>
             <span
               className={cn(
                 (stats?.merchant_frozen_micros ?? 0) > 0 && "font-medium text-warning",
               )}
             >
-              提现冻结：{formatUsdFromMicros(stats?.merchant_frozen_micros ?? 0)}
+              {t("提现冻结：{{amount}}", { amount: formatUsdFromMicros(stats?.merchant_frozen_micros ?? 0) })}
             </span>
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>管理员人工调账</span>
+            <span>{t("管理员人工调账")}</span>
             <CoinsIcon className="size-4 text-primary" />
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-bold text-foreground">
               {stats?.adjustment_count ?? 0}
             </span>
-            <span className="text-xs text-muted-foreground">笔调账记录</span>
+            <span className="text-xs text-muted-foreground">{t("笔调账记录")}</span>
           </div>
           <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>净调账金额</span>
+            <span>{t("净调账金额")}</span>
             <span
               className={cn(
                 "font-mono font-semibold",
@@ -369,7 +371,7 @@ export function AdminUsersPage() {
             )}
           >
             <UsersIcon className="size-3.5" />
-            <span>用户与双钱包管理</span>
+            <span>{t("用户与双钱包管理")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -391,7 +393,7 @@ export function AdminUsersPage() {
             )}
           >
             <ReceiptTextIcon className="size-3.5" />
-            <span>全局资金流水账本</span>
+            <span>{t("全局资金流水账本")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -414,7 +416,7 @@ export function AdminUsersPage() {
               )}
             >
               <UserCogIcon className="size-3.5" />
-              <span>管理员</span>
+              <span>{t("管理员", { context: "list" })}</span>
             </button>
           )}
         </div>
@@ -431,7 +433,7 @@ export function AdminUsersPage() {
               <Input
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
-                placeholder="搜索邮箱、昵称、用户 ID 或商户名称..."
+                placeholder={t("搜索邮箱、昵称、用户 ID 或商户名称...")}
                 className="h-9 pl-8 text-xs"
               />
             </div>
@@ -441,9 +443,9 @@ export function AdminUsersPage() {
               <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
                 {(
                   [
-                    ["all", "全部角色"],
-                    ["user", "普通用户"],
-                    ["admin", "管理员"],
+                    ["all", t("全部角色")],
+                    ["user", t("普通用户")],
+                    ["admin", t("管理员")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -466,9 +468,9 @@ export function AdminUsersPage() {
               <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
                 {(
                   [
-                    ["all", "全部状态"],
-                    ["active", "正常"],
-                    ["disabled", "已禁用"],
+                    ["all", t("全部状态")],
+                    ["active", t("正常", { context: "account" })],
+                    ["disabled", t("已禁用")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -499,7 +501,7 @@ export function AdminUsersPage() {
                 )}
               >
                 <StoreIcon className="size-3.5" />
-                <span>仅商户</span>
+                <span>{t("仅商户")}</span>
               </button>
 
               <button
@@ -513,7 +515,7 @@ export function AdminUsersPage() {
                 )}
               >
                 <AlertTriangleIcon className="size-3.5" />
-                <span>欠费预警</span>
+                <span>{t("欠费预警")}</span>
               </button>
             </div>
           </div>
@@ -522,7 +524,7 @@ export function AdminUsersPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
               <span>{users.error}</span>
               <Button size="xs" variant="outline" onClick={reload}>
-                重试
+                {t("重试")}
               </Button>
             </div>
           )}
@@ -535,9 +537,9 @@ export function AdminUsersPage() {
           ) : users.items.length === 0 ? (
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <UsersIcon className="mx-auto size-7 text-muted-foreground/60" />
-              <div className="mt-3 text-sm font-semibold">没有匹配当前筛选条件的账号</div>
+              <div className="mt-3 text-sm font-semibold">{t("没有匹配当前筛选条件的账号")}</div>
               <p className="mt-1 text-xs text-muted-foreground">
-                尝试清空搜索词或切换角色、账号状态筛选条件。
+                {t("尝试清空搜索词或切换角色、账号状态筛选条件。")}
               </p>
               <Button
                 className="mt-4"
@@ -545,7 +547,7 @@ export function AdminUsersPage() {
                 variant="outline"
                 onClick={clearUserFilters}
               >
-                清空筛选条件
+                {t("清空筛选条件")}
               </Button>
             </div>
           ) : (
@@ -559,14 +561,14 @@ export function AdminUsersPage() {
                 <table className="w-full min-w-[1040px] text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="w-[25%] px-5 py-3.5 font-medium">用户账号</th>
-                      <th className="w-[8%] px-4 py-3.5 font-medium">角色</th>
-                      <th className="w-[8%] px-4 py-3.5 font-medium">状态</th>
-                      <th className="w-[8%] px-4 py-3.5 text-center font-medium">在线会话</th>
-                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">消费钱包 (consumer)</th>
-                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">商户收益钱包 (merchant)</th>
-                      <th className="w-[13%] py-3.5 pr-5 pl-8 font-medium">最近登录 / 注册</th>
-                      <th className="w-[12%] px-5 py-3.5 text-right font-medium">操作</th>
+                      <th className="w-[25%] px-5 py-3.5 font-medium">{t("用户账号")}</th>
+                      <th className="w-[8%] px-4 py-3.5 font-medium">{t("角色")}</th>
+                      <th className="w-[8%] px-4 py-3.5 font-medium">{t("状态")}</th>
+                      <th className="w-[8%] px-4 py-3.5 text-center font-medium">{t("在线会话")}</th>
+                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">{t("消费钱包 (consumer)")}</th>
+                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">{t("商户收益钱包 (merchant)")}</th>
+                      <th className="w-[13%] py-3.5 pr-5 pl-8 font-medium">{t("最近登录 / 注册")}</th>
+                      <th className="w-[12%] px-5 py-3.5 text-right font-medium">{t("操作")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -659,7 +661,7 @@ export function AdminUsersPage() {
                           {/* 账号状态 */}
                           <td className="px-4 py-4 align-middle whitespace-nowrap">
                             <Badge variant={isDisabled ? "destructive" : "success"}>
-                              {isDisabled ? "已禁用" : "正常"}
+                              {isDisabled ? t("已禁用") : t("正常", { context: "account" })}
                             </Badge>
                           </td>
 
@@ -687,13 +689,13 @@ export function AdminUsersPage() {
                             </div>
                             <div className="mt-1 text-[12px] text-muted-foreground">
                               {isNegative ? (
-                                <span className="text-destructive">流式结算透支</span>
+                                <span className="text-destructive">{t("流式结算透支")}</span>
                               ) : consumerFrozen > 0 ? (
-                                `冻结 ${formatUsdFromMicros(consumerFrozen)}`
+                                t("冻结 {{amount}}", { amount: formatUsdFromMicros(consumerFrozen) })
                               ) : u.consumer_wallet ? (
-                                "可用余额"
+                                t("可用余额")
                               ) : (
-                                "未创建"
+                                t("未创建")
                               )}
                             </div>
                           </td>
@@ -708,15 +710,15 @@ export function AdminUsersPage() {
                                 <div className="mt-1 text-[12px]">
                                   {u.merchant_wallet.frozen_micros > 0 ? (
                                     <span className="font-mono text-warning">
-                                      冻结 {formatUsdFromMicros(u.merchant_wallet.frozen_micros)}
+                                      {t("冻结 {{amount}}", { amount: formatUsdFromMicros(u.merchant_wallet.frozen_micros) })}
                                     </span>
                                   ) : (
-                                    <span className="text-muted-foreground">无冻结提现</span>
+                                    <span className="text-muted-foreground">{t("无冻结提现")}</span>
                                   )}
                                 </div>
                               </>
                             ) : (
-                              <span className="text-[12px] text-muted-foreground">未开通商户</span>
+                              <span className="text-[12px] text-muted-foreground">{t("未开通商户")}</span>
                             )}
                           </td>
 
@@ -726,7 +728,7 @@ export function AdminUsersPage() {
                               {formatTimestampMinutes(u.last_login_at_ms)}
                             </div>
                             <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                              注册 {formatTimestampMinutes(u.created_at_ms)}
+                              {t("注册 {{time}}", { time: formatTimestampMinutes(u.created_at_ms) })}
                             </div>
                           </td>
 
@@ -739,7 +741,7 @@ export function AdminUsersPage() {
                                 onClick={() => setDetailUser(u)}
                               >
                                 <ReceiptTextIcon />
-                                流水
+                                {t("流水")}
                               </Button>
                               <Button
                                 size="xs"
@@ -747,13 +749,13 @@ export function AdminUsersPage() {
                                 disabled={u.role === "admin" && !isSuper}
                                 title={
                                   u.role === "admin" && !isSuper
-                                    ? "只有超级管理员可以调整管理员的余额"
+                                    ? t("只有超级管理员可以调整管理员的余额")
                                     : undefined
                                 }
                                 onClick={() => setAdjustTarget({ user: u, walletKind: "consumer" })}
                               >
                                 <CoinsIcon />
-                                调账
+                                {t("调账")}
                               </Button>
                               {isSuper && !isSelf && !isDisabled && u.role !== "admin" && (
                                 <Button
@@ -764,7 +766,7 @@ export function AdminUsersPage() {
                                   }
                                 >
                                   <ShieldPlusIcon />
-                                  设为管理员
+                                  {t("设为管理员")}
                                 </Button>
                               )}
                               {isDisabled ? (
@@ -776,7 +778,7 @@ export function AdminUsersPage() {
                                   onClick={() => setStatusToggleTarget(u)}
                                 >
                                   <Undo2Icon />
-                                  启用
+                                  {t("启用")}
                                 </Button>
                               ) : (
                                 <Button
@@ -785,16 +787,16 @@ export function AdminUsersPage() {
                                   disabled={u.role === "admin" || isSelf}
                                   title={
                                     isSelf
-                                      ? "不能禁用自己的账号"
+                                      ? t("不能禁用自己的账号")
                                       : u.role === "admin"
-                                        ? "管理员账号受保护，不能在列表直接禁用"
-                                        : "禁用账号并踢出全部在线会话"
+                                        ? t("管理员账号受保护，不能在列表直接禁用")
+                                        : t("禁用账号并踢出全部在线会话")
                                   }
                                   className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                                   onClick={() => setStatusToggleTarget(u)}
                                 >
                                   <BanIcon />
-                                  禁用
+                                  {t("禁用")}
                                 </Button>
                               )}
                             </div>
@@ -805,7 +807,7 @@ export function AdminUsersPage() {
                   </tbody>
                 </table>
               </div>
-              <Pagination list={users} unit="个" />
+              <Pagination list={users} unit={t("个")} />
             </div>
           )}
         </div>
@@ -813,12 +815,12 @@ export function AdminUsersPage() {
         <div className="space-y-4">
           {/* 全局流水筛选 */}
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative flex-1 lg:max-w-sm">
+            <div className="relative flex-1 lg:max-w-sm lg:min-w-60">
               <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
-                placeholder="搜索流水 ID、用户邮箱、关联单号 ref_id 或备注..."
+                placeholder={t("搜索流水 ID、用户邮箱、关联单号 ref_id 或备注...")}
                 className="h-9 pl-8 text-xs"
               />
             </div>
@@ -827,9 +829,9 @@ export function AdminUsersPage() {
               <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
                 {(
                   [
-                    ["all", "全部钱包"],
-                    ["consumer", "消费钱包"],
-                    ["merchant", "商户收益"],
+                    ["all", t("全部钱包")],
+                    ["consumer", t("消费钱包")],
+                    ["merchant", t("商户收益")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -877,10 +879,10 @@ export function AdminUsersPage() {
             <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
               <ReceiptTextIcon className="mx-auto size-7 text-muted-foreground/60" />
               <div className="mt-3 text-sm font-semibold">
-                {ledger.error ?? "没有匹配的资金流水记录"}
+                {ledger.error ?? t("没有匹配的资金流水记录")}
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                可调整钱包类型、流水类型或清空关键词重新检索。
+                {t("可调整钱包类型、流水类型或清空关键词重新检索。")}
               </p>
             </div>
           ) : (
@@ -894,12 +896,12 @@ export function AdminUsersPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">流水 ID / 记账时间</th>
-                      <th className="px-4 py-3 font-medium">用户账号</th>
-                      <th className="px-4 py-3 font-medium">钱包与业务类型</th>
-                      <th className="px-4 py-3 text-right font-medium">变动金额</th>
-                      <th className="px-4 py-3 text-right font-medium">变动后余额</th>
-                      <th className="px-4 py-3 font-medium">关联单号与备注</th>
+                      <th className="px-4 py-3 font-medium">{t("流水 ID / 记账时间")}</th>
+                      <th className="px-4 py-3 font-medium">{t("用户账号")}</th>
+                      <th className="px-4 py-3 font-medium">{t("钱包与业务类型")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("变动金额")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("变动后余额")}</th>
+                      <th className="px-4 py-3 font-medium">{t("关联单号与备注")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -928,7 +930,7 @@ export function AdminUsersPage() {
                             <div className="flex items-center gap-1.5">
                               <Badge variant={meta.variant}>{meta.label}</Badge>
                               <Badge variant="outline" className="text-[11px]">
-                                {entry.wallet_kind === "consumer" ? "消费钱包" : "收益钱包"}
+                                {entry.wallet_kind === "consumer" ? t("消费钱包") : t("收益钱包")}
                               </Badge>
                             </div>
                           </td>
@@ -956,12 +958,12 @@ export function AdminUsersPage() {
                             )}
                             {entry.memo && (
                               <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
-                                {entry.memo}
+                                {localizeMemo(entry.memo)}
                               </div>
                             )}
                             {entry.operator_email && (
                               <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                操作人 {entry.operator_email}
+                                {t("操作人 {{operator_email}}", { operator_email: entry.operator_email })}
                               </div>
                             )}
                           </td>
@@ -979,7 +981,7 @@ export function AdminUsersPage() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
         <CheckCircle2Icon className="size-3.5 text-primary" />
-        禁用账号会同时清除该用户的全部登录会话；人工调账在同一事务内更新余额并追加一条不可修改的账本流水，关联单号用于防重复记账。
+        {t("禁用账号会同时清除该用户的全部登录会话；人工调账在同一事务内更新余额并追加一条不可修改的账本流水，关联单号用于防重复记账。")}
       </div>
 
       {/* 用户详情与双钱包流水弹窗 */}
@@ -1017,17 +1019,17 @@ export function AdminUsersPage() {
         }}
         title={
           statusToggleTarget?.status === "active"
-            ? "禁用账号并踢出全部在线会话？"
-            : "恢复启用该用户账号？"
+            ? t("禁用账号并踢出全部在线会话？")
+            : t("恢复启用该用户账号？")
         }
         description={
           statusToggleTarget
             ? statusToggleTarget.status === "active"
-              ? `禁用「${statusToggleTarget.email}」后，该账号将无法登录控制台，当前 ${statusToggleTarget.active_sessions} 个在线会话立即失效。`
-              : `恢复启用「${statusToggleTarget.email}」后，用户可重新登录控制台并使用消费钱包。`
+              ? t("禁用「{{email}}」后，该账号将无法登录控制台，当前 {{count}} 个在线会话立即失效。", { email: statusToggleTarget.email, count: statusToggleTarget.active_sessions })
+              : t("恢复启用「{{email}}」后，用户可重新登录控制台并使用消费钱包。", { email: statusToggleTarget.email })
             : ""
         }
-        confirmLabel={statusToggleTarget?.status === "active" ? "确认禁用并踢下线" : "确认启用"}
+        confirmLabel={statusToggleTarget?.status === "active" ? t("确认禁用并踢下线") : t("确认启用")}
         tone={statusToggleTarget?.status === "active" ? "destructive" : "default"}
         onConfirm={() => void handleConfirmToggleStatus()}
       />
@@ -1050,13 +1052,13 @@ export function AdminUsersPage() {
         onOpenChange={(open) => {
           if (!open) setKickSessionTarget(null)
         }}
-        title="强制踢出该用户全部在线会话？"
+        title={t("强制踢出该用户全部在线会话？")}
         description={
           kickSessionTarget
-            ? `将立即清除「${kickSessionTarget.email}」的全部 ${kickSessionTarget.active_sessions} 个登录会话，账号本身保持启用状态，用户需重新登录。`
+            ? t("将立即清除「{{email}}」的全部 {{count}} 个登录会话，账号本身保持启用状态，用户需重新登录。", { email: kickSessionTarget.email, count: kickSessionTarget.active_sessions })
             : ""
         }
-        confirmLabel="确认踢出全部会话"
+        confirmLabel={t("确认踢出全部会话")}
         tone="destructive"
         onConfirm={() => void handleConfirmKickSessions()}
       />

@@ -1,5 +1,5 @@
 import { areAmountsHidden, HIDDEN_AMOUNT } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import type { PaymentMethodOption } from "@/lib/payment-methods"
 import type { LedgerEntry, RechargeOrder, RechargeOrderStatus } from "@/lib/wallet"
 
@@ -23,13 +23,13 @@ export const RECHARGE_STATUS_META: Record<
     label: string
     variant: "warning" | "success" | "destructive" | "secondary" | "outline"
   }
-> = {
+> = localized(() => ({
   pending: { label: t("待支付"), variant: "warning" },
   paid: { label: t("已支付"), variant: "success" },
   failed: { label: t("支付失败"), variant: "destructive" },
   closed: { label: t("已关闭"), variant: "secondary" },
   refunded: { label: t("已退款"), variant: "outline" },
-}
+}))
 
 export const CONSUMER_LEDGER_META: Record<
   ConsumerLedgerKind,
@@ -37,14 +37,14 @@ export const CONSUMER_LEDGER_META: Record<
     label: string
     variant: "success" | "outline" | "secondary" | "default"
   }
-> = {
+> = localized(() => ({
   recharge: { label: t("在线充值"), variant: "success" },
   usage: { label: t("调用扣费"), variant: "outline" },
   refund: { label: t("订单退款"), variant: "secondary" },
   adjustment: { label: t("平台调账"), variant: "default" },
   referral_transfer: { label: t("返利转入"), variant: "success" },
   referral_reversal: { label: t("返利扣回"), variant: "secondary" },
-}
+}))
 
 export function ledgerKindMeta(kind: string): {
   label: string

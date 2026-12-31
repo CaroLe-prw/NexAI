@@ -12,6 +12,7 @@ import {
   multiplierInputToBps,
   usdInputToMicros,
 } from "@/lib/format"
+import { LIST_SEPARATOR, localized, t } from "@/lib/i18n"
 import {
   featuresToTagIds,
   formatDateTime,
@@ -30,12 +31,12 @@ import { CatalogPicker } from "./catalog-picker"
 
 type CatalogField = "context" | "cacheRead" | "cacheWrite5m" | "cacheWrite1h"
 
-const CATALOG_FIELD_LABEL: Record<CatalogField, string> = {
-  context: "上下文长度",
-  cacheRead: "缓存读取价",
-  cacheWrite5m: "5 分钟缓存写入价",
-  cacheWrite1h: "1 小时缓存写入价",
-}
+const CATALOG_FIELD_LABEL: Record<CatalogField, string> = localized(() => ({
+  context: t("上下文长度"),
+  cacheRead: t("缓存读取价"),
+  cacheWrite5m: t("5 分钟缓存写入价"),
+  cacheWrite1h: t("1 小时缓存写入价"),
+}))
 
 function bpsToMultiplierInput(bps: number | null): string {
   return bps === null ? "1.00" : (Math.max(bps, 10_000) / 10_000).toFixed(2)
@@ -67,11 +68,11 @@ export function ModelFormDialog({
       await onSave(draft)
       onOpenChange(false)
       toast.success(
-        editing ? `已更新模型「${draft.display_name}」基准定价` : `已添加标准模型 ${draft.id}`,
-        editing ? "模型已更新" : "标准模型已创建",
+        editing ? t("已更新模型「{{display_name}}」基准定价", { display_name: draft.display_name }) : t("已添加标准模型 {{id}}", { id: draft.id }),
+        editing ? t("模型已更新") : t("标准模型已创建"),
       )
     } catch (error) {
-      toast.error(errorMessage(error, "模型保存失败，请稍后重试"), "保存失败")
+      toast.error(errorMessage(error, t("模型保存失败，请稍后重试")), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -86,9 +87,9 @@ export function ModelFormDialog({
     >
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <div className="space-y-1 pr-6">
-          <DialogTitle>{editing ? `编辑标准模型 · ${editing.id}` : "新增平台标准模型"}</DialogTitle>
+          <DialogTitle>{editing ? t("编辑标准模型 · {{id}}", { id: editing.id }) : t("新增平台标准模型")}</DialogTitle>
           <DialogDescription>
-            商户只能从标准模型目录中选择模型上架；缓存单价留空时网关自动退回基准输入价计费。
+            {t("商户只能从标准模型目录中选择模型上架；缓存单价留空时网关自动退回基准输入价计费。")}
           </DialogDescription>
         </div>
 
@@ -210,8 +211,8 @@ function ModelFormBody({
     setPriceSourceKey(entry.model_key)
     setPickedEntry(entry)
     toast.success(
-      missing.length > 0 ? "部分字段价格库未提供，请检查后手动补齐" : "价格已全部自动填入",
-      `已填入 ${entry.model_key}`,
+      missing.length > 0 ? t("部分字段价格库未提供，请检查后手动补齐") : t("价格已全部自动填入"),
+      t("已填入 {{model_key}}", { model_key: entry.model_key }),
     )
   }
 
@@ -228,7 +229,7 @@ function ModelFormBody({
   function fillAnthropicCachePreset() {
     const baseIn = Number(inputPrice)
     if (!Number.isFinite(baseIn) || baseIn <= 0) {
-      toast.error("请先填写有效的基准输入价", "无法自动折算")
+      toast.error(t("请先填写有效的基准输入价"), t("无法自动折算"))
       return
     }
     setCacheReadPrice(Number((baseIn * 0.1).toFixed(6)).toString())
@@ -246,22 +247,22 @@ function ModelFormBody({
     e.preventDefault()
     const cleanId = id.trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9.-]{1,62}$/.test(cleanId)) {
-      toast.error("模型 ID 仅限小写字母、数字、点号与连字符", "格式不正确")
+      toast.error(t("模型 ID 仅限小写字母、数字、点号与连字符"), t("格式不正确"))
       return
     }
     if (!editing && existingIds.includes(cleanId)) {
-      toast.error(`模型 ID "${cleanId}" 已存在`, "保存失败")
+      toast.error(t("模型 ID \"{{cleanId}}\" 已存在", { cleanId }), t("保存失败"))
       return
     }
     if (!displayName.trim() || !vendor.trim()) {
-      toast.error("请填写展示名称和模型厂商", "信息不完整")
+      toast.error(t("请填写展示名称和模型厂商"), t("信息不完整"))
       return
     }
 
     const inMicros = usdInputToMicros(inputPrice)
     const outMicros = usdInputToMicros(outputPrice)
     if (inMicros === null || outMicros === null) {
-      toast.error("基准输入价与输出价必须是非负数字", "价格格式错误")
+      toast.error(t("基准输入价与输出价必须是非负数字"), t("价格格式错误"))
       return
     }
 
@@ -273,13 +274,13 @@ function ModelFormBody({
       (cacheWrite5mPrice.trim() && write5mMicros === null) ||
       (cacheWrite1hPrice.trim() && write1hMicros === null)
     ) {
-      toast.error("缓存价格必须是非负数字，不支持请留空", "价格格式错误")
+      toast.error(t("缓存价格必须是非负数字，不支持请留空"), t("价格格式错误"))
       return
     }
 
     const ctxLen = Number(contextLength)
     if (!Number.isInteger(ctxLen) || ctxLen <= 0) {
-      toast.error("上下文长度需填写正整数（单位 tokens）", "参数错误")
+      toast.error(t("上下文长度需填写正整数（单位 tokens）"), t("参数错误"))
       return
     }
 
@@ -291,11 +292,11 @@ function ModelFormBody({
       const parsedIn = multiplierInputToBps(longInMult)
       const parsedOut = multiplierInputToBps(longOutMult)
       if (!Number.isInteger(th) || th <= 0) {
-        toast.error("开启长上下文加价时必须填写大于 0 的阈值 tokens", "约束校验失败")
+        toast.error(t("开启长上下文加价时必须填写大于 0 的阈值 tokens"), t("约束校验失败"))
         return
       }
       if (!parsedIn || parsedIn < 10_000 || !parsedOut || parsedOut < 10_000) {
-        toast.error("长上下文加价倍数最低为 1.00x (10000 bps)", "约束校验失败")
+        toast.error(t("长上下文加价倍数最低为 1.00x (10000 bps)"), t("约束校验失败"))
         return
       }
       thresholdVal = th
@@ -340,28 +341,27 @@ function ModelFormBody({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <LinkIcon className="size-3.5 shrink-0 text-primary" />
-              <span className="text-muted-foreground">关联价格库：</span>
+              <span className="text-muted-foreground">{t("关联价格库：")}</span>
               <span className="truncate font-mono font-medium">{priceSourceKey}</span>
               {pickedEntry && (
                 <span className="shrink-0 text-muted-foreground">
-                  · 同步于 {formatDateTime(pickedEntry.synced_at_ms)}
+                  {t("· 同步于 {{dateTime}}", { dateTime: formatDateTime(pickedEntry.synced_at_ms) })}
                 </span>
               )}
             </div>
             <Button type="button" size="xs" variant="ghost" onClick={unlinkCatalog}>
               <UnlinkIcon />
-              解除关联
+              {t("解除关联")}
             </Button>
           </div>
           {missingFields.length > 0 && (
             <div className="text-warning">
-              价格库未提供：{missingFields.map((f) => CATALOG_FIELD_LABEL[f]).join("、")}
-              。已用黄色框标出，请手动填写（缓存价可留空，按输入价计费）。
+              {t("价格库未提供：{{list}}。已用黄色框标出，请手动填写（缓存价可留空，按输入价计费）。", { list: missingFields.map((f) => CATALOG_FIELD_LABEL[f]).join(LIST_SEPARATOR) })}
             </div>
           )}
           {!pickedEntry && (
             <div className="text-muted-foreground">
-              定时同步只更新价格库，不会自动改动本模型定价；如需采用最新参考价，请在上方重新选择该模型。
+              {t("定时同步只更新价格库，不会自动改动本模型定价；如需采用最新参考价，请在上方重新选择该模型。")}
             </div>
           )}
         </div>
@@ -370,52 +370,52 @@ function ModelFormBody({
       {/* 基础元数据 */}
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="bm-id">标准模型 ID（开发者调用标识）</Label>
+          <Label htmlFor="bm-id">{t("标准模型 ID（开发者调用标识）")}</Label>
           <Input
             id="bm-id"
             value={id}
             onChange={(e) => setId(e.target.value)}
             disabled={Boolean(editing)}
-            placeholder="如 claude-3-7-sonnet"
+            placeholder={t("如 claude-3-7-sonnet")}
             className="h-9 font-mono text-xs"
           />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="bm-name">展示名称</Label>
+          <Label htmlFor="bm-name">{t("展示名称")}</Label>
           <Input
             id="bm-name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="如 Claude 3.7 Sonnet"
+            placeholder={t("如 Claude 3.7 Sonnet")}
             className="h-9 text-xs"
           />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="bm-vendor">模型厂商</Label>
+          <Label htmlFor="bm-vendor">{t("模型厂商")}</Label>
           <VendorSelect id="bm-vendor" value={vendor} onValueChange={setVendor} />
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="bm-ctx">上下文窗口长度 (tokens)</Label>
+          <Label htmlFor="bm-ctx">{t("上下文窗口长度 (tokens)")}</Label>
           <Input
             id="bm-ctx"
             type="number"
             value={contextLength}
             onChange={(e) => setContextLength(e.target.value)}
-            placeholder="如 200000"
+            placeholder={t("如 200000")}
             className={cn("h-9 font-mono text-xs", missingClass("context"))}
           />
         </div>
 
         <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor="bm-desc">模型简介</Label>
+          <Label htmlFor="bm-desc">{t("模型简介")}</Label>
           <Input
             id="bm-desc"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="用于模型广场展示的一句话说明"
+            placeholder={t("用于模型广场展示的一句话说明")}
             className="h-9 text-xs"
           />
         </div>
@@ -425,9 +425,9 @@ function ModelFormBody({
       <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-xs font-semibold">基准单价（USD / 100 万 tokens）</div>
+            <div className="text-xs font-semibold">{t("基准单价（USD / 100 万 tokens）")}</div>
             <div className="text-[12px] text-muted-foreground">
-              底层自动换算为整数 micros 存储，杜绝浮点误差
+              {t("底层自动换算为整数 micros 存储，杜绝浮点误差")}
             </div>
           </div>
           <Button
@@ -437,74 +437,74 @@ function ModelFormBody({
             className="bg-card"
             onClick={fillAnthropicCachePreset}
           >
-            按 Anthropic 比例填入缓存价 (0.1x / 1.25x / 2x)
+            {t("按 Anthropic 比例填入缓存价 (0.1x / 1.25x / 2x)")}
           </Button>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="bm-in">基准输入价 ($ / 1M) *</Label>
+            <Label htmlFor="bm-in">{t("基准输入价 ($ / 1M) *")}</Label>
             <Input
               id="bm-in"
               value={inputPrice}
               onChange={(e) => setInputPrice(e.target.value)}
-              placeholder="如 3.00"
+              placeholder={t("如 3.00")}
               className="h-9 font-mono text-xs"
             />
             <div className="font-mono text-[11px] text-muted-foreground">
               {previewInMicros !== null
                 ? `= ${previewInMicros.toLocaleString("en-US")} micros`
-                : "请输入非负数字"}
+                : t("请输入非负数字")}
             </div>
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="bm-out">基准输出价 ($ / 1M) *</Label>
+            <Label htmlFor="bm-out">{t("基准输出价 ($ / 1M) *")}</Label>
             <Input
               id="bm-out"
               value={outputPrice}
               onChange={(e) => setOutputPrice(e.target.value)}
-              placeholder="如 15.00"
+              placeholder={t("如 15.00")}
               className="h-9 font-mono text-xs"
             />
             <div className="font-mono text-[11px] text-muted-foreground">
               {previewOutMicros !== null
                 ? `= ${previewOutMicros.toLocaleString("en-US")} micros`
-                : "请输入非负数字"}
+                : t("请输入非负数字")}
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1">
-            <Label htmlFor="bm-cr">缓存读取价 (可选)</Label>
+            <Label htmlFor="bm-cr">{t("缓存读取价 (可选)")}</Label>
             <Input
               id="bm-cr"
               value={cacheReadPrice}
               onChange={(e) => setCacheReadPrice(e.target.value)}
-              placeholder="留空按输入价"
+              placeholder={t("留空按输入价")}
               className={cn("h-9 font-mono text-xs", missingClass("cacheRead"))}
             />
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="bm-cw5">5 分钟缓存写入价 (可选)</Label>
+            <Label htmlFor="bm-cw5">{t("5 分钟缓存写入价 (可选)")}</Label>
             <Input
               id="bm-cw5"
               value={cacheWrite5mPrice}
               onChange={(e) => setCacheWrite5mPrice(e.target.value)}
-              placeholder="留空按输入价"
+              placeholder={t("留空按输入价")}
               className={cn("h-9 font-mono text-xs", missingClass("cacheWrite5m"))}
             />
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="bm-cw1h">1 小时缓存写入价 (可选)</Label>
+            <Label htmlFor="bm-cw1h">{t("1 小时缓存写入价 (可选)")}</Label>
             <Input
               id="bm-cw1h"
               value={cacheWrite1hPrice}
               onChange={(e) => setCacheWrite1hPrice(e.target.value)}
-              placeholder="留空按输入价"
+              placeholder={t("留空按输入价")}
               className={cn("h-9 font-mono text-xs", missingClass("cacheWrite1h"))}
             />
           </div>
@@ -515,22 +515,22 @@ function ModelFormBody({
       <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <div className="text-xs font-semibold">长上下文阶梯加价</div>
+            <div className="text-xs font-semibold">{t("长上下文阶梯加价")}</div>
             <div className="text-[12px] text-muted-foreground">
-              单次总输入（含缓存读写）超过阈值时，整次请求按加价倍数计费
+              {t("单次总输入（含缓存读写）超过阈值时，整次请求按加价倍数计费")}
             </div>
           </div>
           <Switch
             checked={longContextEnabled}
             onCheckedChange={setLongContextEnabled}
-            aria-label="开启长上下文加价"
+            aria-label={t("开启长上下文加价")}
           />
         </div>
 
         {longContextEnabled && (
           <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
             <div className="space-y-1">
-              <Label htmlFor="bm-lc-th">触发阈值 (输入 tokens)</Label>
+              <Label htmlFor="bm-lc-th">{t("触发阈值 (输入 tokens)")}</Label>
               <Input
                 id="bm-lc-th"
                 type="number"
@@ -540,7 +540,7 @@ function ModelFormBody({
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="bm-lc-in">输入加价倍数 (最低 1.00x)</Label>
+              <Label htmlFor="bm-lc-in">{t("输入加价倍数 (最低 1.00x)")}</Label>
               <Input
                 id="bm-lc-in"
                 value={longInMult}
@@ -549,7 +549,7 @@ function ModelFormBody({
               />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="bm-lc-out">输出加价倍数 (最低 1.00x)</Label>
+              <Label htmlFor="bm-lc-out">{t("输出加价倍数 (最低 1.00x)")}</Label>
               <Input
                 id="bm-lc-out"
                 value={longOutMult}
@@ -564,7 +564,7 @@ function ModelFormBody({
       {/* 能力标签与开放状态 */}
       {tags.length > 0 && (
       <div className="space-y-2">
-        <Label>能力标签绑定</Label>
+        <Label>{t("能力标签绑定")}</Label>
         <div className="flex flex-wrap gap-1.5">
           {tags.map((tag) => {
             const active = selectedTags.includes(tag.id)
@@ -591,15 +591,15 @@ function ModelFormBody({
       <div className="flex items-center justify-between border-t pt-4">
         <label className="flex items-center gap-2 text-xs">
           <Switch checked={isActive} onCheckedChange={setIsActive} />
-          <span className="font-medium">开放商户上架与网关路由</span>
+          <span className="font-medium">{t("开放商户上架与网关路由")}</span>
         </label>
 
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
-            取消
+            {t("取消")}
           </Button>
           <Button type="submit" disabled={saving}>
-            {saving ? "保存中…" : editing ? "保存修改" : "创建模型"}
+            {saving ? t("保存中…") : editing ? t("保存修改") : t("创建模型")}
           </Button>
         </div>
       </div>

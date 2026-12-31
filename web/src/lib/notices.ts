@@ -1,5 +1,5 @@
 import { normalizePage, request, withQuery, type Page } from "./api"
-import { t } from "./i18n"
+import { localized, t } from "./i18n"
 
 export type NoticeLevel = "info" | "important" | "urgent"
 export type NoticeDisplay = "bell" | "popup" | "banner"
@@ -41,7 +41,7 @@ type BadgeVariant = "default" | "secondary" | "outline" | "success" | "warning" 
 export const NOTICE_LEVEL_META: Record<
   NoticeLevel,
   { label: string; variant: BadgeVariant; bannerClass: string }
-> = {
+> = localized(() => ({
   info: {
     label: t("普通"),
     variant: "default",
@@ -57,26 +57,26 @@ export const NOTICE_LEVEL_META: Record<
     variant: "destructive",
     bannerClass: "border-destructive/30 bg-destructive/10 text-destructive",
   },
-}
+}))
 
-export const NOTICE_DISPLAY_LABEL: Record<NoticeDisplay, string> = {
+export const NOTICE_DISPLAY_LABEL: Record<NoticeDisplay, string> = localized(() => ({
   bell: t("仅铃铛"),
   popup: t("弹窗"),
   banner: t("顶部横幅"),
-}
+}))
 
-export const NOTICE_AUDIENCE_LABEL: Record<NoticeAudience, string> = {
+export const NOTICE_AUDIENCE_LABEL: Record<NoticeAudience, string> = localized(() => ({
   all: t("全部用户"),
   merchants: t("仅商户"),
   admins: t("仅管理员"),
-}
+}))
 
-export const NOTICE_STATUS_META: Record<NoticeStatus, { label: string; variant: BadgeVariant }> = {
+export const NOTICE_STATUS_META: Record<NoticeStatus, { label: string; variant: BadgeVariant }> = localized(() => ({
   live: { label: t("生效中"), variant: "success" },
   scheduled: { label: t("待生效"), variant: "warning" },
   expired: { label: t("已过期"), variant: "secondary" },
   disabled: { label: t("已停用"), variant: "outline" },
-}
+}))
 
 export const MAX_NOTICE_TITLE_CHARS = 100
 export const MAX_NOTICE_CONTENT_CHARS = 5_000

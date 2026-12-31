@@ -1,10 +1,10 @@
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 
-const STEPS = [
+const STEPS = localized(() => [
   t("注册并认证商户身份"),
   t("添加上游渠道 Key（支持连通性测速）"),
   t("勾选模型设定倍率，立即出现在模型广场接受全网调用"),
-]
+])
 
 export function OnboardingCta() {
   return (

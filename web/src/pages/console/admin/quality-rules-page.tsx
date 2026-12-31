@@ -29,6 +29,7 @@ import { errorMessage } from "@/lib/api"
 import { listBaseModels, type BaseModel } from "@/lib/base-models"
 import { listChannelTiers, type ChannelTier } from "@/lib/channel-tiers"
 import { formatTimestampMinutes } from "@/lib/format"
+import { localized, t } from "@/lib/i18n"
 import {
   createQualityRule,
   DEFAULT_INTERVAL_SECS,
@@ -49,13 +50,13 @@ import { useToast } from "@/providers/toast-context"
 const DEFAULT_TIER = "__default__"
 const NO_EFFORT = "__none__"
 const KINDS: readonly QualityKind[] = ["pelican", "candy"]
-const INTERVAL_PRESETS: readonly { minutes: number; label: string }[] = [
-  { minutes: 5, label: "5 分钟" },
-  { minutes: 30, label: "30 分钟" },
-  { minutes: 60, label: "1 小时" },
-  { minutes: 360, label: "6 小时" },
-  { minutes: 1440, label: "24 小时" },
-]
+const INTERVAL_PRESETS: readonly { minutes: number; label: string }[] = localized(() => [
+  { minutes: 5, label: t("5 分钟") },
+  { minutes: 30, label: t("30 分钟") },
+  { minutes: 60, label: t("1 小时") },
+  { minutes: 360, label: t("6 小时") },
+  { minutes: 1440, label: t("24 小时") },
+])
 
 type FormState = {
   kind: QualityKind
@@ -80,7 +81,7 @@ function emptyForm(kind: QualityKind): FormState {
 }
 
 function tierLabel(rule: Pick<QualityRule, "tier_id" | "tier_vendor" | "tier_name">): string {
-  if (!rule.tier_id) return "默认（所有分组）"
+  if (!rule.tier_id) return t("默认（所有分组）")
   return rule.tier_vendor ? `${rule.tier_vendor} · ${rule.tier_name}` : (rule.tier_name ?? rule.tier_id)
 }
 
@@ -116,7 +117,7 @@ export function AdminQualityRulesPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setLoadError(errorMessage(error, "加载质量检测设置失败，请稍后重试"))
+        setLoadError(errorMessage(error, t("加载质量检测设置失败，请稍后重试")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -196,7 +197,7 @@ export function AdminQualityRulesPage() {
     e.preventDefault()
     if (saving) return
     if (form.modelIds.length === 0) {
-      toast.error("请至少选择 1 个出题模型", "表单校验")
+      toast.error(t("请至少选择 1 个出题模型"), t("表单校验"))
       return
     }
     const minutes = Number(form.intervalMinutes)
@@ -206,8 +207,8 @@ export function AdminQualityRulesPage() {
       minutes > MAX_INTERVAL_MINUTES
     ) {
       toast.error(
-        `检查间隔须为 ${MIN_INTERVAL_MINUTES} ~ ${MAX_INTERVAL_MINUTES} 之间的整数分钟`,
-        "表单校验",
+        t("检查间隔须为 {{MIN_INTERVAL_MINUTES}} ~ {{MAX_INTERVAL_MINUTES}} 之间的整数分钟", { MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES }),
+        t("表单校验"),
       )
       return
     }
@@ -228,11 +229,11 @@ export function AdminQualityRulesPage() {
       upsertRule(saved)
       setFormOpen(false)
       toast.success(
-        `${QUALITY_KIND_META[saved.kind].label} · ${tierLabel(saved)} 规则已保存`,
-        "保存成功",
+        t("{{label}} · {{tierLabel}} 规则已保存", { label: QUALITY_KIND_META[saved.kind].label, tierLabel: tierLabel(saved) }),
+        t("保存成功"),
       )
     } catch (error) {
-      toast.error(errorMessage(error), "保存失败")
+      toast.error(errorMessage(error), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -252,9 +253,9 @@ export function AdminQualityRulesPage() {
           interval_secs: rule.interval_secs,
         }),
       )
-      toast.success(enabled ? "规则已启用" : "规则已停用", "状态已更新")
+      toast.success(enabled ? t("规则已启用") : t("规则已停用"), t("状态已更新"))
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setBusyId(null)
     }
@@ -264,9 +265,9 @@ export function AdminQualityRulesPage() {
     try {
       await deleteQualityRule(rule.id)
       setRules((prev) => prev.filter((r) => r.id !== rule.id))
-      toast.success(`已删除「${tierLabel(rule)}」的${QUALITY_KIND_META[rule.kind].label}规则`, "删除成功")
+      toast.success(t("已删除「{{tierLabel}}」的{{label}}规则", { tierLabel: tierLabel(rule), label: QUALITY_KIND_META[rule.kind].label }), t("删除成功"))
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
@@ -280,14 +281,14 @@ export function AdminQualityRulesPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-lg font-bold text-foreground">质量检测设置</h1>
+          <h1 className="text-lg font-bold text-foreground">{t("质量检测设置")}</h1>
           <p className="max-w-3xl text-xs text-muted-foreground">
-            monitor 每 5 分钟对每个渠道各出一次题。每个渠道先按所属分组（渠道类型）找规则，没有单独规则时用默认规则；再按模型列表顺序取第一个在该渠道在售的模型出题，前面的模型不在售时自动用后面的兜底。思考程度目前仅对 OpenAI 协议生效。
+            {t("monitor 每 5 分钟对每个渠道各出一次题。每个渠道先按所属分组（渠道类型）找规则，没有单独规则时用默认规则；再按模型列表顺序取第一个在该渠道在售的模型出题，前面的模型不在售时自动用后面的兜底。思考程度目前仅对 OpenAI 协议生效。")}
           </p>
         </div>
         <Button size="xs" variant="ghost" disabled={loading} onClick={reload}>
           <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
-          刷新
+          {t("刷新")}
         </Button>
       </div>
 
@@ -312,7 +313,7 @@ export function AdminQualityRulesPage() {
               </div>
               <Button size="sm" onClick={() => openCreate(kind)} disabled={loading}>
                 <PlusIcon data-icon="inline-start" />
-                新增规则
+                {t("新增规则")}
               </Button>
             </div>
 
@@ -320,14 +321,14 @@ export function AdminQualityRulesPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b bg-muted/40 text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">适用分组</th>
-                    <th className="px-4 py-2.5 font-medium">出题模型（按优先级）</th>
-                    <th className="px-4 py-2.5 font-medium">都不在售时</th>
-                    <th className="px-4 py-2.5 font-medium">思考程度</th>
-                    <th className="px-4 py-2.5 font-medium">检查间隔</th>
-                    <th className="px-4 py-2.5 font-medium">启用</th>
-                    <th className="px-4 py-2.5 font-medium">更新时间</th>
-                    <th className="px-4 py-2.5 text-right font-medium">操作</th>
+                    <th className="px-4 py-2.5 font-medium">{t("适用分组")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("出题模型（按优先级）")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("都不在售时")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("思考程度")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("检查间隔")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("启用")}</th>
+                    <th className="px-4 py-2.5 font-medium">{t("更新时间")}</th>
+                    <th className="px-4 py-2.5 text-right font-medium">{t("操作")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -337,10 +338,10 @@ export function AdminQualityRulesPage() {
                         {loading ? (
                           <span className="inline-flex items-center gap-2">
                             <Loader2Icon className="size-4 animate-spin" />
-                            正在加载…
+                            {t("正在加载…")}
                           </span>
                         ) : (
-                          "还没有规则，该题型暂不检测。建议先新增一条「默认」规则。"
+                          t("还没有规则，该题型暂不检测。建议先新增一条「默认」规则。")
                         )}
                       </td>
                     </tr>
@@ -356,7 +357,7 @@ export function AdminQualityRulesPage() {
                             {tierLabel(rule)}
                           </span>
                         ) : (
-                          <Badge variant="default">默认（所有分组）</Badge>
+                          <Badge variant="default">{t("默认（所有分组）")}</Badge>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -369,24 +370,24 @@ export function AdminQualityRulesPage() {
                                 className="font-mono text-[11px]"
                               >
                                 {id}
-                                {modelMap.get(id)?.is_active === false && "（已停用）"}
+                                {modelMap.get(id)?.is_active === false && t("（已停用）")}
                               </Badge>
                             </span>
                           ))}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {rule.fallback_any ? "任选一个在售模型" : "跳过该渠道"}
+                        {rule.fallback_any ? t("任选一个在售模型") : t("跳过该渠道")}
                       </td>
-                      <td className="px-4 py-3 font-mono">{rule.reasoning_effort ?? "不指定"}</td>
+                      <td className="px-4 py-3 font-mono">{rule.reasoning_effort ?? t("不指定")}</td>
                       <td className="px-4 py-3">
                         <div className="whitespace-nowrap text-foreground">
                           {formatInterval(rule.interval_secs)}
                         </div>
                         <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] text-muted-foreground">
                           {rule.last_run_at_ms === null
-                            ? "未检查"
-                            : `上次 ${formatTimestampMinutes(rule.last_run_at_ms)}`}
+                            ? t("未检查")
+                            : t("上次 {{time}}", { time: formatTimestampMinutes(rule.last_run_at_ms) })}
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -394,7 +395,7 @@ export function AdminQualityRulesPage() {
                           checked={rule.enabled}
                           disabled={busyId === rule.id}
                           onCheckedChange={(checked) => void handleToggle(rule, checked)}
-                          aria-label="切换启用"
+                          aria-label={t("切换启用")}
                         />
                       </td>
                       <td className="px-4 py-3 font-mono text-[12px] text-muted-foreground">
@@ -404,13 +405,13 @@ export function AdminQualityRulesPage() {
                         <div className="inline-flex items-center gap-1">
                           <Button size="xs" variant="outline" onClick={() => openEdit(rule)}>
                             <PencilIcon />
-                            编辑
+                            {t("编辑")}
                           </Button>
                           <Button
                             size="xs"
                             variant="ghost"
                             onClick={() => setDeleteTarget(rule)}
-                            aria-label="删除规则"
+                            aria-label={t("删除规则")}
                           >
                             <Trash2Icon className="text-muted-foreground" />
                           </Button>
@@ -429,17 +430,17 @@ export function AdminQualityRulesPage() {
         <DialogContent className="max-w-lg">
           <div className="space-y-1 pr-6">
             <DialogTitle>
-              {editing ? "编辑" : "新增"}
-              {QUALITY_KIND_META[form.kind].label}规则
+              {editing ? t("编辑") : t("新增")}
+              {t("{{label}}规则", { label: QUALITY_KIND_META[form.kind].label })}
             </DialogTitle>
             <DialogDescription>
-              同一题型下每个分组只能有一条规则；没有单独规则的分组使用默认规则。
+              {t("同一题型下每个分组只能有一条规则；没有单独规则的分组使用默认规则。")}
             </DialogDescription>
           </div>
 
           <form noValidate onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div className="space-y-1.5">
-              <Label>适用分组</Label>
+              <Label>{t("适用分组")}</Label>
               <Select
                 value={form.tierId}
                 onValueChange={(next) => {
@@ -449,7 +450,7 @@ export function AdminQualityRulesPage() {
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue>
                     {(val: string | null) => {
-                      if (!val || val === DEFAULT_TIER) return "默认（所有分组）"
+                      if (!val || val === DEFAULT_TIER) return t("默认（所有分组）")
                       const tier = tiers.find((t) => t.id === val)
                       return tier ? `${tier.vendor} · ${tier.name}` : val
                     }}
@@ -457,13 +458,13 @@ export function AdminQualityRulesPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={DEFAULT_TIER} disabled={usedTiers.has(DEFAULT_TIER)}>
-                    默认（所有分组）{usedTiers.has(DEFAULT_TIER) ? " · 已配置" : ""}
+                    {t("默认（所有分组）")}{usedTiers.has(DEFAULT_TIER) ? t(" · 已配置") : ""}
                   </SelectItem>
                   {tiers.map((tier) => (
                     <SelectItem key={tier.id} value={tier.id} disabled={usedTiers.has(tier.id)}>
                       {tier.vendor} · {tier.name}
-                      {usedTiers.has(tier.id) ? " · 已配置" : ""}
-                      {!tier.is_active ? "（已停用）" : ""}
+                      {usedTiers.has(tier.id) ? t(" · 已配置") : ""}
+                      {!tier.is_active ? t("（已停用）") : ""}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -471,11 +472,11 @@ export function AdminQualityRulesPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>出题模型（第一个为首选，其余按顺序兜底）</Label>
+              <Label>{t("出题模型（第一个为首选，其余按顺序兜底）")}</Label>
               <div className="space-y-1.5 rounded-xl border bg-muted/20 p-2">
                 {form.modelIds.length === 0 && (
                   <div className="px-1 py-2 text-[12px] text-muted-foreground">
-                    还没有选择模型
+                    {t("还没有选择模型")}
                   </div>
                 )}
                 {form.modelIds.map((id, index) => {
@@ -487,7 +488,7 @@ export function AdminQualityRulesPage() {
                     >
                       <div className="flex min-w-0 items-center gap-2">
                         <Badge variant={index === 0 ? "success" : "outline"} className="text-[11px]">
-                          {index === 0 ? "首选" : `兜底 ${index}`}
+                          {index === 0 ? t("首选") : t("兜底 {{index}}", { index })}
                         </Badge>
                         {model && <ProviderIcon provider={model.vendor} className="size-3.5" />}
                         <span className="truncate font-mono text-xs text-foreground">{id}</span>
@@ -499,7 +500,7 @@ export function AdminQualityRulesPage() {
                           variant="ghost"
                           disabled={index === 0}
                           onClick={() => moveModel(index, -1)}
-                          aria-label="上移"
+                          aria-label={t("上移")}
                         >
                           <ArrowUpIcon />
                         </Button>
@@ -509,7 +510,7 @@ export function AdminQualityRulesPage() {
                           variant="ghost"
                           disabled={index === form.modelIds.length - 1}
                           onClick={() => moveModel(index, 1)}
-                          aria-label="下移"
+                          aria-label={t("下移")}
                         >
                           <ArrowDownIcon />
                         </Button>
@@ -518,7 +519,7 @@ export function AdminQualityRulesPage() {
                           size="icon-xs"
                           variant="ghost"
                           onClick={() => removeModel(index)}
-                          aria-label="移除"
+                          aria-label={t("移除")}
                         >
                           <XIcon />
                         </Button>
@@ -533,7 +534,7 @@ export function AdminQualityRulesPage() {
                   }}
                 >
                   <SelectTrigger className="h-8 bg-card text-xs">
-                    <SelectValue>{() => "+ 添加模型"}</SelectValue>
+                    <SelectValue>{() => t("+ 添加模型")}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {sortedModels.map((model) => (
@@ -546,7 +547,7 @@ export function AdminQualityRulesPage() {
                           <ProviderIcon provider={model.vendor} className="size-3.5 shrink-0" />
                           <span className="truncate font-mono">{model.id}</span>
                           {!model.is_active && (
-                            <span className="text-[11px] text-muted-foreground">已停用</span>
+                            <span className="text-[11px] text-muted-foreground">{t("已停用")}</span>
                           )}
                         </span>
                       </SelectItem>
@@ -558,7 +559,7 @@ export function AdminQualityRulesPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>思考程度</Label>
+                <Label>{t("思考程度")}</Label>
                 <Select
                   value={form.effort}
                   onValueChange={(next) => {
@@ -567,11 +568,11 @@ export function AdminQualityRulesPage() {
                 >
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue>
-                      {(val: string | null) => (!val || val === NO_EFFORT ? "不指定" : val)}
+                      {(val: string | null) => (!val || val === NO_EFFORT ? t("不指定") : val)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={NO_EFFORT}>不指定（使用上游默认）</SelectItem>
+                    <SelectItem value={NO_EFFORT}>{t("不指定（使用上游默认）")}</SelectItem>
                     {REASONING_EFFORTS.map((effort) => (
                       <SelectItem key={effort} value={effort}>
                         {effort}
@@ -581,7 +582,7 @@ export function AdminQualityRulesPage() {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="quality-rule-interval">检查间隔</Label>
+                <Label htmlFor="quality-rule-interval">{t("检查间隔")}</Label>
                 <div className="relative">
                   <Input
                     id="quality-rule-interval"
@@ -595,14 +596,14 @@ export function AdminQualityRulesPage() {
                     className="h-9 pr-12 text-xs"
                   />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
-                    分钟
+                    {t("分钟")}
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[12px] text-muted-foreground">快捷选择</span>
+              <span className="text-[12px] text-muted-foreground">{t("快捷选择")}</span>
               {INTERVAL_PRESETS.map((preset) => (
                 <button
                   key={preset.minutes}
@@ -620,7 +621,7 @@ export function AdminQualityRulesPage() {
                 </button>
               ))}
               <span className="text-[12px] text-muted-foreground">
-                （{MIN_INTERVAL_MINUTES} ~ {MAX_INTERVAL_MINUTES} 分钟）
+                {t("（{{MIN_INTERVAL_MINUTES}} ~ {{MAX_INTERVAL_MINUTES}} 分钟）", { MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES })}
               </span>
             </div>
 
@@ -628,32 +629,32 @@ export function AdminQualityRulesPage() {
               <Switch
                 checked={form.enabled}
                 onCheckedChange={(checked) => setForm((f) => ({ ...f, enabled: checked }))}
-                aria-label="启用"
+                aria-label={t("启用")}
               />
-              启用
+              {t("启用")}
             </label>
 
             <label className="flex items-start gap-2 rounded-xl border bg-muted/20 p-3 text-xs">
               <Switch
                 checked={form.fallbackAny}
                 onCheckedChange={(checked) => setForm((f) => ({ ...f, fallbackAny: checked }))}
-                aria-label="都不在售时任选在售模型"
+                aria-label={t("都不在售时任选在售模型")}
               />
               <span>
-                <span className="font-medium text-foreground">列表模型都不在售时，任选一个在售模型出题</span>
+                <span className="font-medium text-foreground">{t("列表模型都不在售时，任选一个在售模型出题")}</span>
                 <span className="mt-0.5 block text-[12px] text-muted-foreground">
-                  关闭时，该渠道本轮跳过此题型。
+                  {t("关闭时，该渠道本轮跳过此题型。")}
                 </span>
               </span>
             </label>
 
             <div className="flex justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving && <Loader2Icon className="animate-spin" />}
-                保存
+                {t("保存")}
               </Button>
             </div>
           </form>
@@ -665,9 +666,9 @@ export function AdminQualityRulesPage() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null)
         }}
-        title={`确认删除「${deleteTarget ? tierLabel(deleteTarget) : ""}」的规则？`}
-        description="删除后该分组将改用默认规则；若删除的是默认规则，未单独配置的分组将不再检测此题型。"
-        confirmLabel="确认删除"
+        title={t("确认删除「{{value}}」的规则？", { value: deleteTarget ? tierLabel(deleteTarget) : "" })}
+        description={t("删除后该分组将改用默认规则；若删除的是默认规则，未单独配置的分组将不再检测此题型。")}
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => {
           if (deleteTarget) void handleDelete(deleteTarget)

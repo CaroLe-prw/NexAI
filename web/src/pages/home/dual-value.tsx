@@ -1,23 +1,23 @@
 import { CheckIcon } from "lucide-react"
 
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 type Feature = { title: string; desc: string }
 
-const DEVELOPER_FEATURES: Feature[] = [
+const DEVELOPER_FEATURES: Feature[] = localized(() => [
   { title: t("三协议原生兼容"), desc: t("OpenAI、Anthropic、Gemini 原生端点直连，支持跨协议自动转换。") },
   { title: t("自动最低倍率调度"), desc: t("实时挑选全网最低倍率商户，或绑定高稳专线商户。") },
   { title: t("毫秒级故障转移"), desc: t("上游渠道触发限流或超时，网关自动无缝切换备用商户。") },
   { title: t("多元充值方式"), desc: t("支持支付宝、微信支付等方式充值，流水逐笔可查。") },
-]
+])
 
-const MERCHANT_FEATURES: Feature[] = [
+const MERCHANT_FEATURES: Feature[] = localized(() => [
   { title: t("完全自主倍率定价"), desc: t("支持为每个模型单独设置 0.001x ~ 5.00x 倍率，随时调价生效。") },
   { title: t("多上游渠道聚合"), desc: t("绑定官方 Key、Azure、Vertex、Bedrock 或自建推理集群。") },
   { title: t("银行级密钥安全"), desc: t("所有上游 API Key 采用 AES-256-GCM 加密托管，绝不透出前端。") },
   { title: t("透明账本与提现"), desc: t("每次调用自动分账，扣除固定平台服务费后随时申请提现。") },
-]
+])
 
 export function DualValue() {
   return (

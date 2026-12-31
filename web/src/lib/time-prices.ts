@@ -1,6 +1,6 @@
 import { request } from "./api"
 
-import { LIST_SEPARATOR, t } from "@/lib/i18n"
+import { LIST_SEPARATOR, localized, t } from "@/lib/i18n"
 
 export type TimeWindow = {
   start_time: string
@@ -63,7 +63,7 @@ function timePricePath(id: string) {
   return `/api/admin/time-prices/${encodeURIComponent(id)}`
 }
 
-export const WEEKDAYS = [
+export const WEEKDAYS = localized(() => [
   { value: 1, label: t("一") },
   { value: 2, label: t("二") },
   { value: 3, label: t("三") },
@@ -71,13 +71,13 @@ export const WEEKDAYS = [
   { value: 5, label: t("五") },
   { value: 6, label: t("六") },
   { value: 7, label: t("日") },
-] as const
+] as const)
 
-export const WEEKDAY_PRESETS = [
+export const WEEKDAY_PRESETS = localized(() => [
   { label: t("每天"), days: [1, 2, 3, 4, 5, 6, 7] },
   { label: t("周一至周五"), days: [1, 2, 3, 4, 5] },
   { label: t("周末"), days: [6, 7] },
-] as const
+] as const)
 
 export function sameWeekdays(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((day) => b.includes(day))

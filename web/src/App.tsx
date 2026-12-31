@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react"
+import { Fragment, lazy, Suspense, useEffect } from "react"
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router"
 
 import { AuthDialog } from "@/components/auth/auth-dialog"
@@ -8,6 +8,7 @@ import { AdminMockProvider } from "@/pages/console/admin/admin-mock-provider"
 import { HomePage } from "@/pages/home"
 import { SharePage } from "@/pages/share-page"
 import { adminHomePath } from "@/lib/admin-access"
+import { useLanguage } from "@/lib/use-language"
 import { useAuth } from "@/providers/auth-context"
 import { AuthProvider } from "@/providers/auth-provider"
 import { ThemeProvider } from "@/providers/theme-provider"
@@ -128,95 +129,104 @@ function ConsoleIndexRedirect() {
   return <Navigate to={adminHomePath(user) ?? "/console/keys"} replace />
 }
 
+function LocalizedApp() {
+  const language = useLanguage()
+  return (
+    <Fragment key={language}>
+      <Routes>
+        <Route path="/auth/oauth/callback" element={<OAuthCallbackPage />} />
+        <Route path="/share" element={<SharePage />} />
+        <Route
+          path="/reset-password"
+          element={
+            <Suspense fallback={<div className="min-h-screen bg-background" />}>
+              <ResetPasswordPage />
+            </Suspense>
+          }
+        />
+
+        {/* 公开官网首页 */}
+        <Route element={<MarketingShell />}>
+          <Route path="/" element={<HomePage />} />
+          {(["terms", "privacy"] as const).map((kind) => (
+            <Route
+              key={kind}
+              path={`/${kind}`}
+              element={
+                <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                  <LegalPage key={kind} kind={kind} />
+                </Suspense>
+              }
+            />
+          ))}
+          <Route
+            path="/market"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                <PublicMarketPage />
+              </Suspense>
+            }
+          />
+        </Route>
+
+        {/* 共用控制台（普通用户 + 商户 + 底部 Admin 平台管理菜单） */}
+        <Route element={<RequireAuth />}>
+          <Route
+            path="/console"
+            element={
+              <AdminMockProvider>
+                <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                  <ConsoleLayout />
+                </Suspense>
+              </AdminMockProvider>
+            }
+          >
+            <Route index element={<ConsoleIndexRedirect />} />
+
+            {/* 平台管理 (Admin) */}
+            <Route path="admin" element={<AdminOverviewPage />} />
+            <Route path="admin/models" element={<AdminModelsPage />} />
+            <Route path="admin/merchants" element={<AdminMerchantsPage />} />
+            <Route path="admin/quality" element={<AdminQualityRulesPage />} />
+            <Route path="admin/users" element={<AdminUsersPage />} />
+            <Route path="admin/finance" element={<AdminFinancePage />} />
+            <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
+            <Route path="admin/admins" element={<Navigate to="/console/admin/users?tab=admins" replace />} />
+            <Route path="admin/notices" element={<AdminNoticesPage />} />
+            <Route path="admin/logs" element={<AdminLogsPage />} />
+
+            {/* 开发者工作台与商户中心 */}
+            <Route path="account" element={<AccountPage />} />
+            <Route path="referral" element={<ReferralPage />} />
+            <Route path="market" element={<MarketPage />} />
+            <Route path="keys" element={<ApiKeysPage />} />
+            <Route path="wallet" element={<WalletPage />} />
+            <Route path="usage" element={<UsagePage />} />
+            <Route path="merchant/apply" element={<MerchantApplyPage />} />
+            <Route path="merchant/channels" element={<MerchantChannelsPage />} />
+            <Route
+              path="merchant/listings"
+              element={<Navigate to="/console/merchant/channels" replace />}
+            />
+            <Route path="merchant/usage" element={<MerchantUsagePage />} />
+            <Route path="merchant/settlements" element={<MerchantSettlementsPage />} />
+          </Route>
+        </Route>
+
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <AuthDialog />
+    </Fragment>
+  )
+}
+
 function App() {
   return (
     <BrowserRouter>
       <ThemeProvider>
         <ToastProvider>
           <AuthProvider>
-            <Routes>
-              <Route path="/auth/oauth/callback" element={<OAuthCallbackPage />} />
-              <Route path="/share" element={<SharePage />} />
-              <Route
-                path="/reset-password"
-                element={
-                  <Suspense fallback={<div className="min-h-screen bg-background" />}>
-                    <ResetPasswordPage />
-                  </Suspense>
-                }
-              />
-
-              {/* 公开官网首页 */}
-              <Route element={<MarketingShell />}>
-                <Route path="/" element={<HomePage />} />
-                {(["terms", "privacy"] as const).map((kind) => (
-                  <Route
-                    key={kind}
-                    path={`/${kind}`}
-                    element={
-                      <Suspense fallback={<div className="min-h-screen bg-background" />}>
-                        <LegalPage key={kind} kind={kind} />
-                      </Suspense>
-                    }
-                  />
-                ))}
-                <Route
-                  path="/market"
-                  element={
-                    <Suspense fallback={<div className="min-h-screen bg-background" />}>
-                      <PublicMarketPage />
-                    </Suspense>
-                  }
-                />
-              </Route>
-
-              {/* 共用控制台（普通用户 + 商户 + 底部 Admin 平台管理菜单） */}
-              <Route element={<RequireAuth />}>
-                <Route
-                  path="/console"
-                  element={
-                    <AdminMockProvider>
-                      <Suspense fallback={<div className="min-h-screen bg-background" />}>
-                        <ConsoleLayout />
-                      </Suspense>
-                    </AdminMockProvider>
-                  }
-                >
-                  <Route index element={<ConsoleIndexRedirect />} />
-
-                  {/* 平台管理 (Admin) */}
-                  <Route path="admin" element={<AdminOverviewPage />} />
-                  <Route path="admin/models" element={<AdminModelsPage />} />
-                  <Route path="admin/merchants" element={<AdminMerchantsPage />} />
-                  <Route path="admin/quality" element={<AdminQualityRulesPage />} />
-                  <Route path="admin/users" element={<AdminUsersPage />} />
-                  <Route path="admin/finance" element={<AdminFinancePage />} />
-                  <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
-                  <Route path="admin/admins" element={<Navigate to="/console/admin/users?tab=admins" replace />} />
-                  <Route path="admin/notices" element={<AdminNoticesPage />} />
-                  <Route path="admin/logs" element={<AdminLogsPage />} />
-
-                  {/* 开发者工作台与商户中心 */}
-                  <Route path="account" element={<AccountPage />} />
-                  <Route path="referral" element={<ReferralPage />} />
-                  <Route path="market" element={<MarketPage />} />
-                  <Route path="keys" element={<ApiKeysPage />} />
-                  <Route path="wallet" element={<WalletPage />} />
-                  <Route path="usage" element={<UsagePage />} />
-                  <Route path="merchant/apply" element={<MerchantApplyPage />} />
-                  <Route path="merchant/channels" element={<MerchantChannelsPage />} />
-                  <Route
-                    path="merchant/listings"
-                    element={<Navigate to="/console/merchant/channels" replace />}
-                  />
-                  <Route path="merchant/usage" element={<MerchantUsagePage />} />
-                  <Route path="merchant/settlements" element={<MerchantSettlementsPage />} />
-                </Route>
-              </Route>
-
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-            <AuthDialog />
+            <LocalizedApp />
           </AuthProvider>
         </ToastProvider>
       </ThemeProvider>

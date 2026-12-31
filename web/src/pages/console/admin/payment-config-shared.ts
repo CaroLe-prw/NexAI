@@ -1,3 +1,4 @@
+import { t } from "@/lib/i18n"
 import type { PayCurrency } from "@/lib/payment-methods"
 
 export type SettlementCurrency = PayCurrency
@@ -33,7 +34,7 @@ export function formatFeeSummary(feeBps: number, feeFixedMicros: number): string
   if (feeFixedMicros > 0) {
     parts.push(`$${(feeFixedMicros / 1_000_000).toFixed(2)}`)
   }
-  return parts.length === 0 ? "免手续费" : parts.join(" + ")
+  return parts.length === 0 ? t("免手续费") : parts.join(" + ")
 }
 
 export function previewRechargePayMicros(

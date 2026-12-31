@@ -21,15 +21,16 @@ import {
   type EmailSettings,
   type EmailSettingsInput,
 } from "@/lib/email"
-import { LANGUAGES, type Language } from "@/lib/i18n"
+import { type Language, LANGUAGES, localized } from "@/lib/i18n"
+import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
-const TLS_LABELS: Record<EmailSettingsInput["tls_mode"], string> = {
-  tls: "TLS / SSL（如 465）",
-  starttls: "STARTTLS（如 587）",
-  none: "不加密",
-}
+const TLS_LABELS: Record<EmailSettingsInput["tls_mode"], string> = localized(() => ({
+  tls: t("TLS / SSL（如 465）"),
+  starttls: t("STARTTLS（如 587）"),
+  none: t("不加密"),
+}))
 
 const EMPTY_INPUT: EmailSettingsInput = {
   host: "",
@@ -124,7 +125,7 @@ export function EmailSettingsPanel() {
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError") return
-        setError(errorMessage(cause, "邮件配置加载失败"))
+        setError(errorMessage(cause, t("邮件配置加载失败")))
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false)
@@ -154,9 +155,9 @@ export function EmailSettingsPanel() {
       setForm(toInput(saved))
       setPassword("")
       setTemplates(shownTemplates(saved))
-      toast.success("邮件配置已保存", "已保存")
+      toast.success(t("邮件配置已保存"), t("已保存"))
     } catch (cause) {
-      toast.error(errorMessage(cause), "保存失败")
+      toast.error(errorMessage(cause), t("保存失败"))
     } finally {
       setSaving(false)
     }
@@ -169,9 +170,9 @@ export function EmailSettingsPanel() {
       const saved = await setEmailSettingsEnabled(checked)
       setSettings(saved)
       setForm(toInput(saved))
-      toast.success(checked ? "邮件服务已启用，注册与找回密码已开放" : "邮件服务已停用")
+      toast.success(checked ? t("邮件服务已启用，注册与找回密码已开放") : t("邮件服务已停用"))
     } catch (cause) {
-      toast.error(errorMessage(cause), "操作失败")
+      toast.error(errorMessage(cause), t("操作失败"))
     } finally {
       setToggling(false)
     }
@@ -181,15 +182,15 @@ export function EmailSettingsPanel() {
     if (testing) return
     const to = testTo.trim()
     if (!to) {
-      toast.error("请输入测试收件邮箱", "无法发送")
+      toast.error(t("请输入测试收件邮箱"), t("无法发送"))
       return
     }
     setTesting(true)
     try {
       await sendTestEmail(to)
-      toast.success(`测试邮件已发送至 ${to}`, "发送成功")
+      toast.success(t("测试邮件已发送至 {{to}}", { to }), t("发送成功"))
     } catch (cause) {
-      toast.error(errorMessage(cause, "测试邮件发送失败"), "发送失败")
+      toast.error(errorMessage(cause, t("测试邮件发送失败")), t("发送失败"))
     } finally {
       setTesting(false)
     }
@@ -221,7 +222,7 @@ export function EmailSettingsPanel() {
     return (
       <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
         <Loader2Icon className="size-4 animate-spin" />
-        正在加载邮件配置…
+        {t("正在加载邮件配置…")}
       </div>
     )
   }
@@ -230,7 +231,7 @@ export function EmailSettingsPanel() {
       <div className="rounded-2xl border bg-card p-10 text-center">
         <div className="text-sm font-semibold text-destructive">{error}</div>
         <Button size="xs" variant="outline" className="mt-3" onClick={() => setReloadToken((n) => n + 1)}>
-          重试
+          {t("重试")}
         </Button>
       </div>
     )
@@ -248,28 +249,28 @@ export function EmailSettingsPanel() {
     <div className="space-y-5">
       <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
         <div>
-          <h2 className="text-base font-semibold">邮件服务（SMTP）</h2>
+          <h2 className="text-base font-semibold">{t("邮件服务（SMTP）")}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            启用后开放邮箱验证码注册与忘记密码；停用后注册暂不开放
+            {t("启用后开放邮箱验证码注册与忘记密码；停用后注册暂不开放")}
           </p>
         </div>
 
         <div className="flex items-center justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">启用邮件服务</div>
-            <div className="text-xs text-muted-foreground">开启即同时开启忘记密码</div>
+            <div className="text-sm font-medium">{t("启用邮件服务")}</div>
+            <div className="text-xs text-muted-foreground">{t("开启即同时开启忘记密码")}</div>
           </div>
           <Switch
             checked={settings?.enabled ?? false}
             disabled={toggling}
-            aria-label="启用邮件服务"
+            aria-label={t("启用邮件服务")}
             onCheckedChange={(checked: boolean) => void handleToggle(checked)}
           />
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label htmlFor="mail-host">SMTP 服务器</Label>
+            <Label htmlFor="mail-host">{t("SMTP 服务器")}</Label>
             <Input
               id="mail-host"
               value={form.host}
@@ -279,7 +280,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-port">端口</Label>
+            <Label htmlFor="mail-port">{t("端口")}</Label>
             <Input
               id="mail-port"
               type="number"
@@ -290,7 +291,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-tls">加密方式</Label>
+            <Label htmlFor="mail-tls">{t("加密方式")}</Label>
             <Select
               value={form.tls_mode}
               onValueChange={(next) => {
@@ -312,34 +313,34 @@ export function EmailSettingsPanel() {
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-username">SMTP 用户名</Label>
+            <Label htmlFor="mail-username">{t("SMTP 用户名")}</Label>
             <Input
               id="mail-username"
               value={form.username}
               onChange={(e) => patch("username", e.target.value)}
-              placeholder="登录账号（通常为邮箱）"
+              placeholder={t("登录账号（通常为邮箱）")}
               className="font-mono text-xs"
             />
           </div>
           <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="mail-password">SMTP 密码 / 授权码</Label>
+            <Label htmlFor="mail-password">{t("SMTP 密码 / 授权码")}</Label>
             <Input
               id="mail-password"
               type="password"
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={settings?.has_password ? "••••••••" : "请填写"}
+              placeholder={settings?.has_password ? "••••••••" : t("请填写")}
               className="font-mono text-xs"
             />
             <p className="text-[12px] text-muted-foreground">
               {settings?.has_password
-                ? `密码已配置${settings.password_hint ? `（${settings.password_hint}）` : ""}，留空以保留当前值。`
-                : "首次配置必须填写。"}
+                ? t("密码已配置{{value}}，留空以保留当前值。", { value: settings.password_hint ? t("（{{value}}）", { value: settings.password_hint }) : "" })
+                : t("首次配置必须填写。")}
             </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-from-address">发件人邮箱</Label>
+            <Label htmlFor="mail-from-address">{t("发件人邮箱")}</Label>
             <Input
               id="mail-from-address"
               value={form.from_address}
@@ -349,7 +350,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-from-name">发件人名称</Label>
+            <Label htmlFor="mail-from-name">{t("发件人名称")}</Label>
             <Input
               id="mail-from-name"
               value={form.from_name ?? ""}
@@ -359,7 +360,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2 sm:col-span-2">
-            <Label htmlFor="mail-site-url">站点地址</Label>
+            <Label htmlFor="mail-site-url">{t("站点地址")}</Label>
             <div className="flex gap-2">
               <Input
                 id="mail-site-url"
@@ -369,15 +370,15 @@ export function EmailSettingsPanel() {
                 className="font-mono text-xs"
               />
               <Button type="button" size="xs" variant="outline" onClick={fillCurrentSite}>
-                使用当前站点
+                {t("使用当前站点")}
               </Button>
             </div>
             <p className="text-[12px] text-muted-foreground">
-              用于拼接重置密码链接：站点地址 + /reset-password?token=...
+              {t("用于拼接重置密码链接：站点地址 + /reset-password?token=...")}
             </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-code-ttl">注册验证码有效期（分钟）</Label>
+            <Label htmlFor="mail-code-ttl">{t("注册验证码有效期（分钟）")}</Label>
             <Input
               id="mail-code-ttl"
               type="number"
@@ -387,7 +388,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-reset-ttl">重置链接有效期（分钟）</Label>
+            <Label htmlFor="mail-reset-ttl">{t("重置链接有效期（分钟）")}</Label>
             <Input
               id="mail-reset-ttl"
               type="number"
@@ -401,11 +402,11 @@ export function EmailSettingsPanel() {
         <div className="flex flex-wrap items-center gap-3">
           <Button type="button" size="sm" disabled={saving} onClick={() => void handleSave()}>
             {saving && <Loader2Icon className="animate-spin" />}
-            保存
+            {t("保存")}
           </Button>
           {!configured && (
             <span className="text-[12px] text-muted-foreground">
-              填好 SMTP 与发件配置后才能启用
+              {t("填好 SMTP 与发件配置后才能启用")}
             </span>
           )}
         </div>
@@ -415,9 +416,9 @@ export function EmailSettingsPanel() {
       <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold">邮件模板</h2>
+            <h2 className="text-base font-semibold">{t("邮件模板")}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              按用户的语言发送对应模板。正文为 HTML，留空则使用默认模板；保存时与 SMTP 配置一起提交
+              {t("按用户的语言发送对应模板。正文为 HTML，留空则使用默认模板；保存时与 SMTP 配置一起提交")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -440,14 +441,14 @@ export function EmailSettingsPanel() {
               ))}
             </div>
             <Button type="button" size="xs" variant="outline" onClick={restoreTemplates}>
-              恢复默认模板
+              {t("恢复默认模板")}
             </Button>
           </div>
         </div>
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="mail-code-subject">注册验证码 · 邮件标题</Label>
+            <Label htmlFor="mail-code-subject">{t("注册验证码 · 邮件标题")}</Label>
             <Input
               id="mail-code-subject"
               value={templates[templateKey("code_subject")]}
@@ -460,7 +461,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-code-body">注册验证码 · 邮件正文（HTML）</Label>
+            <Label htmlFor="mail-code-body">{t("注册验证码 · 邮件正文（HTML）")}</Label>
             <textarea
               id="mail-code-body"
               rows={5}
@@ -473,11 +474,11 @@ export function EmailSettingsPanel() {
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
             <p className="text-[12px] text-muted-foreground">
-              可用变量：{"{{site_name}}"} 站点 / 发件人名称、{"{{code}}"} 验证码、{"{{minutes}}"} 有效期分钟数
+              {t("可用变量：{{site}} 站点 / 发件人名称、{{code}} 验证码、{{minutes}} 有效期分钟数", { site: "{{site_name}}", code: "{{code}}", minutes: "{{minutes}}" })}
             </p>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-reset-subject">重置密码 · 邮件标题</Label>
+            <Label htmlFor="mail-reset-subject">{t("重置密码 · 邮件标题")}</Label>
             <Input
               id="mail-reset-subject"
               value={templates[templateKey("reset_subject")]}
@@ -490,7 +491,7 @@ export function EmailSettingsPanel() {
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="mail-reset-body">重置密码 · 邮件正文（HTML）</Label>
+            <Label htmlFor="mail-reset-body">{t("重置密码 · 邮件正文（HTML）")}</Label>
             <textarea
               id="mail-reset-body"
               rows={5}
@@ -503,7 +504,7 @@ export function EmailSettingsPanel() {
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
             <p className="text-[12px] text-muted-foreground">
-              可用变量：{"{{site_name}}"} 站点 / 发件人名称、{"{{reset_link}}"} 重置链接、{"{{minutes}}"} 有效期分钟数
+              {t("可用变量：{{site}} 站点 / 发件人名称、{{link}} 重置链接、{{minutes}} 有效期分钟数", { site: "{{site_name}}", link: "{{reset_link}}", minutes: "{{minutes}}" })}
             </p>
           </div>
         </div>
@@ -511,16 +512,16 @@ export function EmailSettingsPanel() {
 
       <div className="space-y-3 rounded-2xl border bg-card p-5 shadow-2xs">
         <div>
-          <h2 className="text-base font-semibold">发送测试邮件</h2>
+          <h2 className="text-base font-semibold">{t("发送测试邮件")}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            使用已保存的配置（需先填好并保存）向外发送一封测试邮件
+            {t("使用已保存的配置（需先填好并保存）向外发送一封测试邮件")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Input
             value={testTo}
             onChange={(e) => setTestTo(e.target.value)}
-            placeholder="收件邮箱"
+            placeholder={t("收件邮箱")}
             className="max-w-xs font-mono text-xs"
           />
           <Button
@@ -531,7 +532,7 @@ export function EmailSettingsPanel() {
             onClick={() => void handleTest()}
           >
             {testing && <Loader2Icon className="animate-spin" />}
-            发送测试
+            {t("发送测试")}
           </Button>
         </div>
       </div>

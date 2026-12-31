@@ -32,6 +32,7 @@ import {
   multiplierInputToBps,
 } from "@/lib/format"
 import { errorMessage } from "@/lib/api"
+import { localized, t } from "@/lib/i18n"
 import {
   formatDateTime,
   getCatalogStatus,
@@ -42,6 +43,7 @@ import {
   type CatalogSyncRun,
 } from "@/lib/model-catalog"
 import { toBaseModelInput } from "@/lib/base-models"
+import { localizeCatalogError } from "@/lib/server-text"
 import {
   ALL_TIME_PRICE_TIMEZONES,
   DEFAULT_TIME_PRICE_TIMEZONE,
@@ -81,11 +83,11 @@ const MAX_VISIBLE_MODEL_TAGS = 3
 
 const DEFAULT_TIME_WINDOW: TimeWindow = { start_time: "00:30", end_time: "08:30" }
 
-const CATEGORY_META: Record<TagCategory, { label: string; badge: "default" | "success" | "outline" }> = {
-  capability: { label: "核心能力", badge: "default" },
-  modality: { label: "输入/输出模态", badge: "success" },
-  feature: { label: "网关特性", badge: "outline" },
-}
+const CATEGORY_META: Record<TagCategory, { label: string; badge: "default" | "success" | "outline" }> = localized(() => ({
+  capability: { label: t("核心能力"), badge: "default" },
+  modality: { label: t("输入/输出模态"), badge: "success" },
+  feature: { label: t("网关特性"), badge: "outline" },
+}))
 
 type TimelineMarker = {
   label: string
@@ -149,12 +151,12 @@ function catalogDrift(model: BaseModel, entry: CatalogEntry | undefined): boolea
   )
 }
 
-const SYNC_STATUS_LABEL: Record<CatalogSyncRun["status"], string> = {
-  running: "同步中",
-  success: "已更新",
-  unchanged: "无变化",
-  failed: "失败",
-}
+const SYNC_STATUS_LABEL: Record<CatalogSyncRun["status"], string> = localized(() => ({
+  running: t("同步中"),
+  success: t("已更新"),
+  unchanged: t("无变化"),
+  failed: t("失败"),
+}))
 
 export function AdminModelsPage() {
   const { toast } = useToast()
@@ -245,7 +247,7 @@ export function AdminModelsPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setCatalogError(errorMessage(error, "价格库状态获取失败"))
+        setCatalogError(errorMessage(error, t("价格库状态获取失败")))
       })
     return () => controller.abort()
   }, [])
@@ -280,12 +282,12 @@ export function AdminModelsPage() {
       const run = status.last_run
       toast.success(
         run?.status === "unchanged"
-          ? `上游价格无变化，价格库共 ${status.total_count} 个模型`
-          : `价格库已更新，共 ${status.total_count} 个模型`,
-        "同步完成",
+          ? t("上游价格无变化，价格库共 {{total_count}} 个模型", { total_count: status.total_count })
+          : t("价格库已更新，共 {{total_count}} 个模型", { total_count: status.total_count }),
+        t("同步完成"),
       )
     } catch (error) {
-      toast.error(errorMessage(error, "价格库同步失败"), "同步失败")
+      toast.error(errorMessage(error, t("价格库同步失败")), t("同步失败"))
       getCatalogStatus()
         .then(setCatalogStatus)
         .catch(() => undefined)
@@ -319,9 +321,9 @@ export function AdminModelsPage() {
           cache_write_5m_price_micros: entry.cache_write_5m_price_micros,
           cache_write_1h_price_micros: entry.cache_write_1h_price_micros,
         })
-        toast.success(`「${model.display_name}」已采用价格库最新参考价`, "定价已更新")
+        toast.success(t("「{{display_name}}」已采用价格库最新参考价", { display_name: model.display_name }), t("定价已更新"))
       } catch (error) {
-        toast.error(errorMessage(error, "参考价应用失败，请稍后重试"), "更新失败")
+        toast.error(errorMessage(error, t("参考价应用失败，请稍后重试")), t("更新失败"))
       }
     })
   }
@@ -331,11 +333,11 @@ export function AdminModelsPage() {
       try {
         await setBaseModelActive(model.id, checked)
         toast.success(
-          checked ? `已开放「${model.display_name}」上架与调用` : `已停用「${model.display_name}」`,
-          "模型状态已更新",
+          checked ? t("已开放「{{display_name}}」上架与调用", { display_name: model.display_name }) : t("已停用「{{display_name}}」", { display_name: model.display_name }),
+          t("模型状态已更新"),
         )
       } catch (error) {
-        toast.error(errorMessage(error, "模型状态更新失败，请稍后重试"), "更新失败")
+        toast.error(errorMessage(error, t("模型状态更新失败，请稍后重试")), t("更新失败"))
       }
     })
   }
@@ -344,9 +346,9 @@ export function AdminModelsPage() {
     void runModelAction(model.id, async () => {
       try {
         await deleteBaseModel(model.id)
-        toast.success(`已删除标准模型「${model.display_name}」`, "已删除")
+        toast.success(t("已删除标准模型「{{display_name}}」", { display_name: model.display_name }), t("已删除"))
       } catch (error) {
-        toast.error(errorMessage(error, "模型删除失败，请稍后重试"), "删除失败")
+        toast.error(errorMessage(error, t("模型删除失败，请稍后重试")), t("删除失败"))
       }
     })
   }
@@ -370,12 +372,12 @@ export function AdminModelsPage() {
     return [
       {
         value: "all",
-        label: "全部厂商",
+        label: t("全部厂商"),
         separatorAfter: list.length > 0,
         render: (
           <>
             <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span>全部厂商</span>
+            <span>{t("全部厂商")}</span>
           </>
         ),
       },
@@ -525,7 +527,7 @@ export function AdminModelsPage() {
         continue
       }
       if (other.timezone !== candidate.timezone) {
-        return `同一模型的启用时段必须使用相同时区，已启用时段「${other.name}」使用 ${other.timezone}`
+        return t("同一模型的启用时段必须使用相同时区，已启用时段「{{name}}」使用 {{timezone}}", { name: other.name, timezone: other.timezone })
       }
       const sharesDay = other.weekdays.some((day) => candidate.weekdays.includes(day))
       if (!sharesDay) continue
@@ -533,7 +535,7 @@ export function AdminModelsPage() {
         candidate.windows.some((item) => windowsOverlap(item, window)),
       )
       if (overlapped) {
-        return `与同模型已启用时段「${other.name} (${formatWeekdays(other.weekdays)} ${formatTimeWindow(overlapped)})」存在时间重叠`
+        return t("与同模型已启用时段「{{name}} ({{weekdays}} {{timeWindow}})」存在时间重叠", { name: other.name, weekdays: formatWeekdays(other.weekdays), timeWindow: formatTimeWindow(overlapped) })
       }
     }
     return null
@@ -544,22 +546,22 @@ export function AdminModelsPage() {
     if (savingTp) return
     const name = tpName.trim()
     if (!tpModelId || !name) {
-      toast.error("请选择关联模型并填写时段名称", "信息不完整")
+      toast.error(t("请选择关联模型并填写时段名称"), t("信息不完整"))
       return
     }
     if (tpWindowsError) {
-      toast.error(tpWindowsError, "时间段无效")
+      toast.error(tpWindowsError, t("时间段无效"))
       return
     }
     if (tpWeekdays.length === 0) {
-      toast.error("请至少选择一天", "生效星期未选择")
+      toast.error(t("请至少选择一天"), t("生效星期未选择"))
       return
     }
     const inBps = multiplierInputToBps(tpInMult)
     const outBps = multiplierInputToBps(tpOutMult)
     const inRange = (bps: number | null) => bps !== null && bps >= 100 && bps <= 100_000
     if (!inRange(inBps) || !inRange(outBps)) {
-      toast.error("输入与输出倍数需在 0.01 ~ 10.00 之间（如 0.50 表示 5 折）", "倍数格式错误")
+      toast.error(t("输入与输出倍数需在 0.01 ~ 10.00 之间（如 0.50 表示 5 折）"), t("倍数格式错误"))
       return
     }
 
@@ -575,7 +577,7 @@ export function AdminModelsPage() {
     if (editingTp?.is_active ?? true) {
       const conflict = findTimePriceConflict(input, editingTp?.id)
       if (conflict) {
-        toast.error(conflict, "时段校验未通过")
+        toast.error(conflict, t("时段校验未通过"))
         return
       }
     }
@@ -588,9 +590,9 @@ export function AdminModelsPage() {
         await createTimePrice(input)
       }
       setTpDialogOpen(false)
-      toast.success(`已保存分时策略「${name}」`, "分时定价已更新")
+      toast.success(t("已保存分时策略「{{name}}」", { name }), t("分时定价已更新"))
     } catch (error) {
-      toast.error(errorMessage(error, "分时时段保存失败"), "保存失败")
+      toast.error(errorMessage(error, t("分时时段保存失败")), t("保存失败"))
     } finally {
       setSavingTp(false)
     }
@@ -600,16 +602,16 @@ export function AdminModelsPage() {
     if (checked) {
       const conflict = findTimePriceConflict(tp, tp.id)
       if (conflict) {
-        toast.error(conflict, "无法启用")
+        toast.error(conflict, t("无法启用"))
         return
       }
     }
     setPendingTpIds((prev) => new Set(prev).add(tp.id))
     try {
       await setTimePriceActive(tp.id, checked)
-      toast.success(checked ? `已启用「${tp.name}」` : `已停用「${tp.name}」`, "分时策略已更新")
+      toast.success(checked ? t("已启用「{{name}}」", { name: tp.name }) : t("已停用「{{name}}」", { name: tp.name }), t("分时策略已更新"))
     } catch (error) {
-      toast.error(errorMessage(error, "分时时段状态更新失败"), checked ? "启用失败" : "停用失败")
+      toast.error(errorMessage(error, t("分时时段状态更新失败")), checked ? t("启用失败") : t("停用失败"))
     } finally {
       setPendingTpIds((prev) => {
         const next = new Set(prev)
@@ -622,9 +624,9 @@ export function AdminModelsPage() {
   async function handleDeleteTimePrice(tp: ModelTimePrice) {
     try {
       await deleteTimePrice(tp.id)
-      toast.success(`已删除分时时段「${tp.name}」`, "已删除")
+      toast.success(t("已删除分时时段「{{name}}」", { name: tp.name }), t("已删除"))
     } catch (error) {
-      toast.error(errorMessage(error, "分时时段删除失败"), "删除失败")
+      toast.error(errorMessage(error, t("分时时段删除失败")), t("删除失败"))
     }
   }
 
@@ -649,21 +651,21 @@ export function AdminModelsPage() {
     if (savingTag) return
     const cleanId = tagId.trim().toLowerCase()
     if (!editingTag && !/^[a-z0-9][a-z0-9-]*$/.test(cleanId)) {
-      toast.error("标签标识仅限小写字母、数字和连字符，如 vision、long-context", "标识格式错误")
+      toast.error(t("标签标识仅限小写字母、数字和连字符，如 vision、long-context"), t("标识格式错误"))
       return
     }
     if (!editingTag && tags.some((t) => t.id === cleanId)) {
-      toast.error(`标签标识 "${cleanId}" 已存在`, "保存失败")
+      toast.error(t("标签标识 \"{{cleanId}}\" 已存在", { cleanId }), t("保存失败"))
       return
     }
     const cleanName = tagName.trim()
     if (!cleanName) {
-      toast.error("请填写标签显示名称", "信息不完整")
+      toast.error(t("请填写标签显示名称"), t("信息不完整"))
       return
     }
     const sortOrder = Number(tagSortOrder)
     if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 99999) {
-      toast.error("排序值须为 0 到 99999 的整数", "排序值错误")
+      toast.error(t("排序值须为 0 到 99999 的整数"), t("排序值错误"))
       return
     }
     const input = { name: cleanName, category: tagCategory, sort_order: sortOrder }
@@ -675,9 +677,9 @@ export function AdminModelsPage() {
         await createTag({ id: cleanId, ...input })
       }
       setTagDialogOpen(false)
-      toast.success(`标签「${cleanName}」已保存`, editingTag ? "标签已更新" : "标签已新增")
+      toast.success(t("标签「{{cleanName}}」已保存", { cleanName }), editingTag ? t("标签已更新") : t("标签已新增"))
     } catch (error) {
-      toast.error(errorMessage(error, "标签保存失败，请稍后重试"), "保存失败")
+      toast.error(errorMessage(error, t("标签保存失败，请稍后重试")), t("保存失败"))
     } finally {
       setSavingTag(false)
     }
@@ -686,9 +688,9 @@ export function AdminModelsPage() {
   async function handleDeleteTag(tag: ModelTag) {
     try {
       await deleteTag(tag.id)
-      toast.success(`已删除标签「${tag.name}」`, "已删除")
+      toast.success(t("已删除标签「{{name}}」", { name: tag.name }), t("已删除"))
     } catch (error) {
-      toast.error(errorMessage(error, "标签删除失败，请稍后重试"), "删除失败")
+      toast.error(errorMessage(error, t("标签删除失败，请稍后重试")), t("删除失败"))
     }
   }
 
@@ -697,9 +699,9 @@ export function AdminModelsPage() {
       {/* 页头与主操作 */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">模型与定价中心</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("模型与定价中心")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            统一维护平台标准模型目录、缓存读写基准价、长上下文阶梯与分时闲时折扣
+            {t("统一维护平台标准模型目录、缓存读写基准价、长上下文阶梯与分时闲时折扣")}
           </p>
         </div>
 
@@ -708,7 +710,7 @@ export function AdminModelsPage() {
             <div className="flex items-center gap-2">
               <Button size="sm" variant="outline" onClick={() => setBatchImportOpen(true)}>
                 <DatabaseZapIcon data-icon="inline-start" />
-                从价格库批量导入
+                {t("从价格库批量导入")}
               </Button>
               <Button
                 size="sm"
@@ -718,7 +720,7 @@ export function AdminModelsPage() {
                 }}
               >
                 <PlusIcon data-icon="inline-start" />
-                新增标准模型
+                {t("新增标准模型")}
               </Button>
             </div>
           )}
@@ -729,13 +731,13 @@ export function AdminModelsPage() {
               onClick={() => openTimePriceModal(null)}
             >
               <PlusIcon data-icon="inline-start" />
-              新增分时时段
+              {t("新增分时时段")}
             </Button>
           )}
           {tab === "tags" && (
             <Button size="sm" onClick={() => openTagModal(null)}>
               <PlusIcon data-icon="inline-start" />
-              新增能力标签
+              {t("新增能力标签")}
             </Button>
           )}
         </div>
@@ -753,7 +755,7 @@ export function AdminModelsPage() {
               : "border bg-card text-muted-foreground hover:text-foreground",
           )}
         >
-          <span>标准模型目录</span>
+          <span>{t("标准模型目录")}</span>
           <span
             className={cn(
               "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -775,7 +777,7 @@ export function AdminModelsPage() {
           )}
         >
           <ClockIcon className="size-3.5" />
-          <span>分时定价（峰谷 / 闲时）</span>
+          <span>{t("分时定价（峰谷 / 闲时）")}</span>
           <span
             className={cn(
               "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -797,7 +799,7 @@ export function AdminModelsPage() {
           )}
         >
           <TagIcon className="size-3.5" />
-          <span>能力标签字典</span>
+          <span>{t("能力标签字典")}</span>
           <span
             className={cn(
               "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -816,23 +818,21 @@ export function AdminModelsPage() {
             <div className="flex min-w-0 items-start gap-2">
               <DatabaseZapIcon className="mt-0.5 size-4 shrink-0 text-primary" />
               {catalogError ? (
-                <span className="text-muted-foreground">价格库不可用：{catalogError}</span>
+                <span className="text-muted-foreground">{t("价格库不可用：{{catalogError}}", { catalogError })}</span>
               ) : catalogStatus ? (
                 <div className="min-w-0 space-y-0.5">
                   <div>
-                    <span className="font-semibold">价格库</span>
+                    <span className="font-semibold">{t("价格库")}</span>
                     <span className="text-muted-foreground">
-                      {" "}
-                      · {catalogStatus.total_count.toLocaleString("en-US")} 个模型 · 最近成功同步{" "}
-                      {formatDateTime(catalogStatus.last_success_at_ms)} ·{" "}
+                      {" "}{t("· {{total}} 个模型 · 最近成功同步 {{dateTime}} ·", { total: catalogStatus.total_count.toLocaleString("en-US"), dateTime: formatDateTime(catalogStatus.last_success_at_ms) })}{" "}
                       {catalogStatus.enabled
-                        ? `每 ${Math.round(catalogStatus.interval_secs / 3600)} 小时自动同步`
-                        : "自动同步已关闭"}
+                        ? t("每 {{percent}} 小时自动同步", { percent: Math.round(catalogStatus.interval_secs / 3600) })
+                        : t("自动同步已关闭")}
                     </span>
                   </div>
                   {catalogStatus.last_run && (
                     <div className="text-[12px] text-muted-foreground">
-                      上次{catalogStatus.last_run.trigger === "manual" ? "手动" : "定时"}同步：
+                      {catalogStatus.last_run.trigger === "manual" ? t("上次手动同步：") : t("上次定时同步：")}
                       <span
                         className={cn(
                           catalogStatus.last_run.status === "failed" && "text-destructive",
@@ -840,12 +840,12 @@ export function AdminModelsPage() {
                       >
                         {SYNC_STATUS_LABEL[catalogStatus.last_run.status]}
                       </span>
-                      {catalogStatus.last_run.error && ` · ${catalogStatus.last_run.error}`}
+                      {catalogStatus.last_run.error && ` · ${localizeCatalogError(catalogStatus.last_run.error)}`}
                     </div>
                   )}
                 </div>
               ) : (
-                <span className="text-muted-foreground">正在读取价格库状态…</span>
+                <span className="text-muted-foreground">{t("正在读取价格库状态…")}</span>
               )}
             </div>
             <Button
@@ -855,7 +855,7 @@ export function AdminModelsPage() {
               onClick={handleSyncCatalog}
             >
               <RefreshCwIcon className={cn(syncing && "animate-spin")} />
-              {syncing ? "同步中…" : "立即同步价格库"}
+              {syncing ? t("同步中…") : t("立即同步价格库")}
             </Button>
           </div>
 
@@ -865,19 +865,19 @@ export function AdminModelsPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜索模型 ID、名称或厂商…"
+                placeholder={t("搜索模型 ID、名称或厂商…")}
                 className="h-9 bg-card pl-8.5 text-xs"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
               <SearchableSelect
-                ariaLabel="按厂商筛选"
+                ariaLabel={t("按厂商筛选")}
                 value={vendorFilter}
                 onValueChange={setVendorFilter}
                 options={vendorOptions}
-                searchPlaceholder="搜索厂商…"
-                emptyText="无匹配厂商"
+                searchPlaceholder={t("搜索厂商…")}
+                emptyText={t("无匹配厂商")}
                 className="w-36 bg-card"
                 contentClassName="w-48"
               />
@@ -885,9 +885,9 @@ export function AdminModelsPage() {
               <div className="inline-flex rounded-xl border bg-card p-0.5 text-xs">
                 {(
                   [
-                    ["all", "全部"],
-                    ["active", "开放中"],
-                    ["inactive", "已停用"],
+                    ["all", t("全部")],
+                    ["active", t("开放中")],
+                    ["inactive", t("已停用")],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -914,18 +914,18 @@ export function AdminModelsPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b bg-muted/40 text-muted-foreground">
-                    <th className="py-3 pr-2.5 pl-4 font-medium whitespace-nowrap">厂商</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">标准模型</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">能力标签</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">上下文</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">基准价 (/1M)</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">缓存读</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">缓存写</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">长上下文阈值</th>
-                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">长上下文价</th>
-                    <th className="px-2.5 py-3 text-center font-medium whitespace-nowrap">在售报价</th>
-                    <th className="px-2.5 py-3 text-center font-medium whitespace-nowrap">开放状态</th>
-                    <th className="py-3 pr-4 pl-3 text-right font-medium whitespace-nowrap">操作</th>
+                    <th className="py-3 pr-2.5 pl-4 font-medium whitespace-nowrap">{t("厂商")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("标准模型")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("能力标签")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("上下文")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("基准价 (/1M)")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("缓存读")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("缓存写")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("长上下文阈值")}</th>
+                    <th className="px-2.5 py-3 font-medium whitespace-nowrap">{t("长上下文价")}</th>
+                    <th className="px-2.5 py-3 text-center font-medium whitespace-nowrap">{t("在售报价")}</th>
+                    <th className="px-2.5 py-3 text-center font-medium whitespace-nowrap">{t("开放状态")}</th>
+                    <th className="py-3 pr-4 pl-3 text-right font-medium whitespace-nowrap">{t("操作")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -986,14 +986,14 @@ export function AdminModelsPage() {
                                 <Tooltip>
                                   <TooltipTrigger
                                     type="button"
-                                    aria-label={`查看全部 ${modelTags.length} 个能力标签`}
+                                    aria-label={t("查看全部 {{count}} 个能力标签", { count: modelTags.length })}
                                     className="inline-flex cursor-default items-center rounded-md border border-border/70 bg-muted/60 px-1.5 py-0.5 font-mono text-[12px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
                                   >
                                     +{modelTags.length - MAX_VISIBLE_MODEL_TAGS}
                                   </TooltipTrigger>
                                   <TooltipContent align="start" className="max-w-64 p-2.5">
                                     <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">
-                                      全部能力标签 ({modelTags.length})
+                                      {t("全部能力标签 ({{count}})", { count: modelTags.length })}
                                     </div>
                                     <div className="flex flex-wrap gap-1">
                                       {modelTags.map((t) => (
@@ -1020,18 +1020,18 @@ export function AdminModelsPage() {
 
                         <td className="px-2.5 py-3.5 font-mono whitespace-nowrap">
                           <div className="font-semibold text-foreground">
-                            入 {formatUnitPrice(model.input_price_micros)}
+                            {t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(model.input_price_micros) })}
                           </div>
                           <div className="mt-0.5 text-muted-foreground">
-                            出 {formatUnitPrice(model.output_price_micros)}
+                            {t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(model.output_price_micros) })}
                           </div>
                           {drifted && catalogEntry && (
                             <Badge
                               variant="warning"
                               className="mt-1 text-[11px]"
-                              title={`价格库 ${catalogEntry.model_key}：入 ${formatUnitPrice(catalogEntry.input_price_micros)} / 出 ${formatUnitPrice(catalogEntry.output_price_micros)}`}
+                              title={t("价格库 {{model_key}}：入 {{unitPrice}} / 出 {{unitPrice2}}", { model_key: catalogEntry.model_key, unitPrice: formatUnitPrice(catalogEntry.input_price_micros), unitPrice2: formatUnitPrice(catalogEntry.output_price_micros) })}
                             >
-                              参考价已变更
+                              {t("参考价已变更")}
                             </Badge>
                           )}
                         </td>
@@ -1042,7 +1042,7 @@ export function AdminModelsPage() {
                               {formatUnitPrice(model.cache_read_price_micros)}
                             </span>
                           ) : (
-                            <span className="text-muted-foreground">同输入</span>
+                            <span className="text-muted-foreground">{t("同输入")}</span>
                           )}
                         </td>
 
@@ -1051,13 +1051,13 @@ export function AdminModelsPage() {
                             <span className="text-muted-foreground">5m </span>
                             {model.cache_write_5m_price_micros !== null
                               ? formatUnitPrice(model.cache_write_5m_price_micros)
-                              : "同输入"}
+                              : t("同输入")}
                           </div>
                           <div className="mt-0.5 text-muted-foreground">
                             <span>1h </span>
                             {model.cache_write_1h_price_micros !== null
                               ? formatUnitPrice(model.cache_write_1h_price_micros)
-                              : "同输入"}
+                              : t("同输入")}
                           </div>
                         </td>
 
@@ -1068,7 +1068,7 @@ export function AdminModelsPage() {
                               &gt;{formatTokens(model.long_context_threshold)}
                             </Badge>
                           ) : (
-                            <span className="text-muted-foreground">未开启</span>
+                            <span className="text-muted-foreground">{t("未开启")}</span>
                           )}
                         </td>
 
@@ -1076,13 +1076,13 @@ export function AdminModelsPage() {
                           {hasLongContext ? (
                             <>
                               <div className="font-medium text-foreground">
-                                入 {formatUnitPrice(longContextInputPriceMicros)}{" "}
+                                {t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(longContextInputPriceMicros) })}{" "}
                                 <span className="text-[12px] font-normal text-muted-foreground">
                                   ({formatMultiplierFromBps(model.long_context_input_multiplier_bps)})
                                 </span>
                               </div>
                               <div className="mt-0.5 text-muted-foreground">
-                                出 {formatUnitPrice(longContextOutputPriceMicros)}{" "}
+                                {t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(longContextOutputPriceMicros) })}{" "}
                                 <span className="text-[12px]">
                                   ({formatMultiplierFromBps(model.long_context_output_multiplier_bps)})
                                 </span>
@@ -1094,14 +1094,14 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 text-center font-mono whitespace-nowrap">
-                          {activeOfferCount > 0 ? `${activeOfferCount} 家` : "0"}
+                          {activeOfferCount > 0 ? t("{{activeOfferCount}} 家", { activeOfferCount }) : "0"}
                         </td>
 
                         <td className="px-2.5 py-3.5 text-center whitespace-nowrap">
                           <Switch
                             checked={model.is_active}
                             disabled={pendingModelIds.has(model.id)}
-                            aria-label={`切换 ${model.display_name} 状态`}
+                            aria-label={t("切换 {{display_name}} 状态", { display_name: model.display_name })}
                             onCheckedChange={(checked) => toggleModelActive(model, checked)}
                           />
                         </td>
@@ -1118,7 +1118,7 @@ export function AdminModelsPage() {
                               }}
                             >
                               <PencilIcon />
-                              编辑
+                              {t("编辑")}
                             </Button>
                             <Button
                               size="xs"
@@ -1128,7 +1128,7 @@ export function AdminModelsPage() {
                               onClick={() => setDeletingModel(model)}
                             >
                               <Trash2Icon />
-                              删除
+                              {t("删除")}
                             </Button>
                           </div>
                           {drifted && catalogEntry && (
@@ -1141,7 +1141,7 @@ export function AdminModelsPage() {
                                 onClick={() => applyCatalogPrice(model, catalogEntry)}
                               >
                                 <RefreshCwIcon />
-                                应用参考价
+                                {t("应用参考价")}
                               </Button>
                             </div>
                           )}
@@ -1161,15 +1161,15 @@ export function AdminModelsPage() {
                               disabled={baseModelsLoading}
                               onClick={() => void refreshBaseModels()}
                             >
-                              {baseModelsLoading ? "加载中…" : "重新加载"}
+                              {baseModelsLoading ? t("加载中…") : t("重新加载")}
                             </Button>
                           </div>
                         ) : baseModelsLoading && baseModels.length === 0 ? (
-                          "标准模型加载中…"
+                          t("标准模型加载中…")
                         ) : baseModels.length === 0 ? (
-                          "暂无标准模型，点击右上角「新增标准模型」开始添加"
+                          t("暂无标准模型，点击右上角「新增标准模型」开始添加")
                         ) : (
-                          "没有符合筛选条件的模型"
+                          t("没有符合筛选条件的模型")
                         )}
                       </td>
                     </tr>
@@ -1178,7 +1178,7 @@ export function AdminModelsPage() {
               </table>
             </div>
             </TooltipProvider>
-            {modelPages.total > 0 && <Pagination list={modelPages} unit="个" />}
+            {modelPages.total > 0 && <Pagination list={modelPages} unit={t("个")} />}
           </div>
         </div>
       )}
@@ -1187,13 +1187,12 @@ export function AdminModelsPage() {
       {tab === "time-prices" && (
         <div className="space-y-4">
           <div className="rounded-2xl border bg-card p-4 text-xs text-muted-foreground">
-            按网关收到请求的时间在目标时区判定。当结束时间小于开始时间（如{" "}
+            {t("按网关收到请求的时间在目标时区判定。当结束时间小于开始时间（如")}{" "}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">
               23:00 ~ 07:00
             </code>
-            ）自动按跨零点时段处理，零点之后的部分按次日的星期判断；同一标准模型在同一天的启用时段不允许重叠，未命中任何时段时按原价{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">1.00x</code>{" "}
-            计费。
+            {t("）自动按跨零点时段处理，零点之后的部分按次日的星期判断；同一标准模型在同一天的启用时段不允许重叠，未命中任何时段时按原价")}{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">1.00x</code>{" "}{t("计费。")}
           </div>
 
           {timePricesError && timePrices.length === 0 && (
@@ -1205,20 +1204,20 @@ export function AdminModelsPage() {
                 disabled={timePricesLoading}
                 onClick={() => void refreshTimePrices()}
               >
-                {timePricesLoading ? "加载中…" : "重新加载"}
+                {timePricesLoading ? t("加载中…") : t("重新加载")}
               </Button>
             </div>
           )}
 
           {timePricesLoading && timePrices.length === 0 && !timePricesError && (
             <div className="rounded-2xl border bg-card px-4 py-10 text-center text-xs text-muted-foreground">
-              分时定价加载中…
+              {t("分时定价加载中…")}
             </div>
           )}
 
           {!timePricesLoading && !timePricesError && timePrices.length === 0 && (
             <div className="rounded-2xl border bg-card px-4 py-10 text-center text-xs text-muted-foreground">
-              暂无分时时段，点击右上角「新增分时时段」创建
+              {t("暂无分时时段，点击右上角「新增分时时段」创建")}
             </div>
           )}
 
@@ -1250,7 +1249,7 @@ export function AdminModelsPage() {
                             {tp.timezone}
                           </span>
                           <Badge variant="default">{formatWeekdays(tp.weekdays)}</Badge>
-                          {crossMidnight && <Badge variant="outline">跨零点</Badge>}
+                          {crossMidnight && <Badge variant="outline">{t("跨零点")}</Badge>}
                         </div>
                         <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
                           {model && <ProviderIcon provider={model.vendor} className="size-3.5 shrink-0" />}
@@ -1261,7 +1260,7 @@ export function AdminModelsPage() {
                       </div>
                       <Switch
                         checked={tp.is_active}
-                        aria-label={`启用 ${tp.name}`}
+                        aria-label={t("启用 {{name}}", { name: tp.name })}
                         disabled={pendingTpIds.has(tp.id)}
                         onCheckedChange={(checked) => void handleToggleTimePrice(tp, checked)}
                       />
@@ -1269,7 +1268,7 @@ export function AdminModelsPage() {
 
                     <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border bg-background p-2.5 text-xs">
                       <div>
-                        <div className="text-[12px] text-muted-foreground">生效时段</div>
+                        <div className="text-[12px] text-muted-foreground">{t("生效时段")}</div>
                         <div className="mt-0.5 font-mono font-semibold">
                           {tp.windows.map((window) => (
                             <div key={formatTimeWindow(window)} className="whitespace-nowrap">
@@ -1279,13 +1278,13 @@ export function AdminModelsPage() {
                         </div>
                       </div>
                       <div>
-                        <div className="text-[12px] text-muted-foreground">输入倍数</div>
+                        <div className="text-[12px] text-muted-foreground">{t("输入倍数")}</div>
                         <div className="mt-0.5 font-mono font-semibold text-success">
                           {formatMultiplierFromBps(tp.input_multiplier_bps)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[12px] text-muted-foreground">输出倍数</div>
+                        <div className="text-[12px] text-muted-foreground">{t("输出倍数")}</div>
                         <div className="mt-0.5 font-mono font-semibold text-success">
                           {formatMultiplierFromBps(tp.output_multiplier_bps)}
                         </div>
@@ -1336,7 +1335,7 @@ export function AdminModelsPage() {
                       onClick={() => openTimePriceModal(tp)}
                     >
                       <PencilIcon />
-                      编辑
+                      {t("编辑")}
                     </Button>
                     <Button
                       size="xs"
@@ -1345,7 +1344,7 @@ export function AdminModelsPage() {
                       onClick={() => setDeletingTp(tp)}
                     >
                       <Trash2Icon />
-                      删除
+                      {t("删除")}
                     </Button>
                   </div>
                 </div>
@@ -1360,14 +1359,14 @@ export function AdminModelsPage() {
         <div className="flex flex-col items-center gap-3 rounded-2xl border bg-card px-4 py-10 text-center text-xs text-muted-foreground">
           <span>{tagsError}</span>
           <Button size="sm" variant="outline" disabled={tagsLoading} onClick={() => void refreshTags()}>
-            {tagsLoading ? "加载中…" : "重新加载"}
+            {tagsLoading ? t("加载中…") : t("重新加载")}
           </Button>
         </div>
       )}
 
       {tab === "tags" && tagsLoading && tags.length === 0 && !tagsError && (
         <div className="rounded-2xl border bg-card px-4 py-10 text-center text-xs text-muted-foreground">
-          标签字典加载中…
+          {t("标签字典加载中…")}
         </div>
       )}
 
@@ -1383,21 +1382,21 @@ export function AdminModelsPage() {
                     <Badge variant={meta.badge}>{meta.label}</Badge>
                     <span className="font-mono text-xs text-muted-foreground">{cat}</span>
                   </div>
-                  <span className="text-xs text-muted-foreground">{catTags.length} 项</span>
+                  <span className="text-xs text-muted-foreground">{t("{{count}} 项", { count: catTags.length })}</span>
                 </div>
 
                 <div className="divide-y">
-                  {catTags.map((t) => {
-                    const usedCount = baseModels.filter((m) => m.tag_ids.includes(t.id)).length
+                  {catTags.map((tag) => {
+                    const usedCount = baseModels.filter((m) => m.tag_ids.includes(tag.id)).length
                     return (
                       <div
-                        key={t.id}
+                        key={tag.id}
                         className="flex items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-muted/30"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-semibold text-foreground">{t.name}</div>
+                          <div className="truncate font-semibold text-foreground">{tag.name}</div>
                           <div className="mt-0.5 truncate font-mono text-[12px] text-muted-foreground">
-                            {t.id} · 排序 {t.sort_order} · {usedCount} 个模型
+                            {t("{{id}} · 排序 {{sort_order}} · {{usedCount}} 个模型", { id: tag.id, sort_order: tag.sort_order, usedCount })}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -1405,19 +1404,19 @@ export function AdminModelsPage() {
                             size="xs"
                             variant="outline"
                             className="px-2.5"
-                            onClick={() => openTagModal(t)}
+                            onClick={() => openTagModal(tag)}
                           >
                             <PencilIcon />
-                            编辑
+                            {t("编辑")}
                           </Button>
                           <Button
                             size="xs"
                             variant="destructive"
                             className="px-2.5"
-                            onClick={() => setDeletingTag(t)}
+                            onClick={() => setDeletingTag(tag)}
                           >
                             <Trash2Icon />
-                            删除
+                            {t("删除")}
                           </Button>
                         </div>
                       </div>
@@ -1425,7 +1424,7 @@ export function AdminModelsPage() {
                   })}
                   {catTags.length === 0 && (
                     <div className="px-4 py-8 text-center text-xs text-muted-foreground">
-                      暂无{meta.label}标签
+                      {t("暂无{{label}}标签", { label: meta.label })}
                     </div>
                   )}
                 </div>
@@ -1462,41 +1461,41 @@ export function AdminModelsPage() {
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto">
           <div className="space-y-1 pr-6">
-            <DialogTitle>{editingTp ? "编辑分时定价时段" : "新增分时定价时段"}</DialogTitle>
+            <DialogTitle>{editingTp ? t("编辑分时定价时段") : t("新增分时定价时段")}</DialogTitle>
             <DialogDescription>
-              可添加多个时间段，支持跨零点（如 23:00 ~ 07:00）；同一模型在同一天的启用时段不能重叠，且需使用相同时区。
+              {t("可添加多个时间段，支持跨零点（如 23:00 ~ 07:00）；同一模型在同一天的启用时段不能重叠，且需使用相同时区。")}
             </DialogDescription>
           </div>
 
           <form noValidate onSubmit={(e) => void handleSaveTimePrice(e)} className="mt-4 space-y-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="tp-model">关联标准模型</Label>
+              <Label htmlFor="tp-model">{t("关联标准模型")}</Label>
               <SearchableSelect
                 id="tp-model"
                 value={tpModelId}
                 onValueChange={handleTpModelChange}
                 options={baseModelOptions}
-                placeholder="选择标准模型"
-                searchPlaceholder="搜索模型名称、ID 或厂商…"
-                emptyText="无匹配模型"
+                placeholder={t("选择标准模型")}
+                searchPlaceholder={t("搜索模型名称、ID 或厂商…")}
+                emptyText={t("无匹配模型")}
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="tp-name">时段名称</Label>
+              <Label htmlFor="tp-name">{t("时段名称")}</Label>
               <Input
                 id="tp-name"
                 value={tpName}
                 onChange={(e) => setTpName(e.target.value)}
                 maxLength={64}
-                placeholder="如 夜间闲时五折"
+                placeholder={t("如 夜间闲时五折")}
                 className="h-9 text-xs"
               />
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>生效星期</Label>
+                <Label>{t("生效星期")}</Label>
                 <div className="flex items-center gap-2 text-[12px]">
                   {WEEKDAY_PRESETS.map((preset) => (
                     <button
@@ -1522,7 +1521,7 @@ export function AdminModelsPage() {
                     <button
                       key={day.value}
                       type="button"
-                      aria-label={`周${day.label}`}
+                      aria-label={t("周{{label}}", { label: day.label })}
                       aria-pressed={selected}
                       onClick={() => toggleTpWeekday(day.value)}
                       className={cn(
@@ -1541,13 +1540,13 @@ export function AdminModelsPage() {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>生效时间段（含开始，不含结束）</Label>
+                <Label>{t("生效时间段（含开始，不含结束）")}</Label>
                 <button
                   type="button"
                   onClick={() => setTpWindows([FULL_DAY_WINDOW])}
                   className="text-[12px] text-primary hover:underline"
                 >
-                  设为全天
+                  {t("设为全天")}
                 </button>
               </div>
               <div className="space-y-2">
@@ -1555,15 +1554,15 @@ export function AdminModelsPage() {
                   <div key={i} className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <TimeSelect
-                        aria-label={`第 ${i + 1} 段开始时间`}
+                        aria-label={t("第 {{value}} 段开始时间", { value: i + 1 })}
                         value={window.start_time}
                         onValueChange={(value) => updateTpWindow(i, { start_time: value })}
                       />
                     </div>
-                    <span className="text-xs text-muted-foreground">至</span>
+                    <span className="text-xs text-muted-foreground">{t("至")}</span>
                     <div className="min-w-0 flex-1">
                       <TimeSelect
-                        aria-label={`第 ${i + 1} 段结束时间`}
+                        aria-label={t("第 {{value}} 段结束时间", { value: i + 1 })}
                         allowEndOfDay
                         value={window.end_time}
                         onValueChange={(value) => updateTpWindow(i, { end_time: value })}
@@ -1572,7 +1571,7 @@ export function AdminModelsPage() {
                     {tpWindows.length > 1 && (
                       <button
                         type="button"
-                        aria-label={`删除第 ${i + 1} 个时间段`}
+                        aria-label={t("删除第 {{value}} 个时间段", { value: i + 1 })}
                         onClick={() => setTpWindows((prev) => prev.filter((_, index) => index !== i))}
                         className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
                       >
@@ -1597,26 +1596,26 @@ export function AdminModelsPage() {
                 }}
               >
                 <PlusIcon />
-                添加时间段
+                {t("添加时间段")}
               </Button>
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="tp-tz">时区</Label>
+              <Label htmlFor="tp-tz">{t("时区")}</Label>
               <SearchableSelect
                 id="tp-tz"
                 value={tpTimezone}
                 onValueChange={setTpTimezone}
                 options={timezoneOptions}
                 placeholder={DEFAULT_TIME_PRICE_TIMEZONE}
-                searchPlaceholder="搜索时区，如 Shanghai、Tokyo、UTC…"
-                emptyText="无匹配时区"
+                searchPlaceholder={t("搜索时区，如 Shanghai、Tokyo、UTC…")}
+                emptyText={t("无匹配时区")}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="tp-in">输入价格倍数 (0.01 ~ 10.00)</Label>
+                <Label htmlFor="tp-in">{t("输入价格倍数 (0.01 ~ 10.00)")}</Label>
                 <Input
                   id="tp-in"
                   value={tpInMult}
@@ -1625,7 +1624,7 @@ export function AdminModelsPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="tp-out">输出价格倍数 (0.01 ~ 10.00)</Label>
+                <Label htmlFor="tp-out">{t("输出价格倍数 (0.01 ~ 10.00)")}</Label>
                 <Input
                   id="tp-out"
                   value={tpOutMult}
@@ -1642,10 +1641,10 @@ export function AdminModelsPage() {
                 disabled={savingTp}
                 onClick={() => setTpDialogOpen(false)}
               >
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" disabled={savingTp}>
-                {savingTp ? "保存中…" : "保存时段"}
+                {savingTp ? t("保存中…") : t("保存时段")}
               </Button>
             </div>
           </form>
@@ -1661,51 +1660,51 @@ export function AdminModelsPage() {
       >
         <DialogContent className="max-w-sm">
           <div className="space-y-1 pr-6">
-            <DialogTitle>{editingTag ? "编辑能力标签" : "新增能力标签"}</DialogTitle>
-            <DialogDescription>统一管理模型广场筛选标签，避免拼写不一致。</DialogDescription>
+            <DialogTitle>{editingTag ? t("编辑能力标签") : t("新增能力标签")}</DialogTitle>
+            <DialogDescription>{t("统一管理模型广场筛选标签，避免拼写不一致。")}</DialogDescription>
           </div>
 
           <form noValidate onSubmit={handleSaveTag} className="mt-4 space-y-3.5">
             <div className="space-y-1.5">
-              <Label htmlFor="tag-id">标签标识 (小写英文/连字符)</Label>
+              <Label htmlFor="tag-id">{t("标签标识 (小写英文/连字符)")}</Label>
               <Input
                 id="tag-id"
                 value={tagId}
                 disabled={Boolean(editingTag)}
                 onChange={(e) => setTagId(e.target.value)}
                 maxLength={64}
-                placeholder="如 vision、tools"
+                placeholder={t("如 vision、tools")}
                 className="h-9 font-mono text-xs"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="tag-name">显示名称</Label>
+              <Label htmlFor="tag-name">{t("显示名称")}</Label>
               <Input
                 id="tag-name"
                 value={tagName}
                 onChange={(e) => setTagName(e.target.value)}
                 maxLength={32}
-                placeholder="如 视觉理解"
+                placeholder={t("如 视觉理解")}
                 className="h-9 text-xs"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="tag-cat">所属分类</Label>
+                <Label htmlFor="tag-cat">{t("所属分类")}</Label>
                 <SearchableSelect
                   id="tag-cat"
                   value={tagCategory}
                   onValueChange={(value) => setTagCategory(value as TagCategory)}
                   options={tagCategoryOptions}
-                  placeholder="选择分类"
-                  searchPlaceholder="搜索分类…"
-                  emptyText="无匹配分类"
+                  placeholder={t("选择分类")}
+                  searchPlaceholder={t("搜索分类…")}
+                  emptyText={t("无匹配分类")}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="tag-sort">排序值 (越小越前)</Label>
+                <Label htmlFor="tag-sort">{t("排序值 (越小越前)")}</Label>
                 <Input
                   id="tag-sort"
                   type="number"
@@ -1726,10 +1725,10 @@ export function AdminModelsPage() {
                 disabled={savingTag}
                 onClick={() => setTagDialogOpen(false)}
               >
-                取消
+                {t("取消")}
               </Button>
               <Button type="submit" disabled={savingTag}>
-                {savingTag ? "保存中…" : "保存标签"}
+                {savingTag ? t("保存中…") : t("保存标签")}
               </Button>
             </div>
           </form>
@@ -1742,13 +1741,13 @@ export function AdminModelsPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingTp(null)
         }}
-        title="确认删除该分时时段？"
+        title={t("确认删除该分时时段？")}
         description={
           deletingTp
-            ? `删除「${deletingTp.name} (${formatTimeWindows(deletingTp.windows)})」后，该时段新请求将恢复按标准原价计费，历史账单保留但不再关联该时段。`
+            ? t("删除「{{name}} ({{timeWindows}})」后，该时段新请求将恢复按标准原价计费，历史账单保留但不再关联该时段。", { name: deletingTp.name, timeWindows: formatTimeWindows(deletingTp.windows) })
             : ""
         }
-        confirmLabel="确认删除"
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => {
           if (!deletingTp) return
@@ -1762,13 +1761,13 @@ export function AdminModelsPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingModel(null)
         }}
-        title="确认删除该标准模型？"
+        title={t("确认删除该标准模型？")}
         description={
           deletingModel
-            ? `删除「${deletingModel.display_name} (${deletingModel.id})」会同时删除它的标签绑定与分时定价；已有商户报价的模型无法删除，请先停用。`
+            ? t("删除「{{display_name}} ({{id}})」会同时删除它的标签绑定与分时定价；已有商户报价的模型无法删除，请先停用。", { display_name: deletingModel.display_name, id: deletingModel.id })
             : ""
         }
-        confirmLabel="确认删除"
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => {
           if (!deletingModel) return
@@ -1782,13 +1781,13 @@ export function AdminModelsPage() {
         onOpenChange={(open) => {
           if (!open) setDeletingTag(null)
         }}
-        title="确认删除该能力标签？"
+        title={t("确认删除该能力标签？")}
         description={
           deletingTag
-            ? `删除标签「${deletingTag.name} (${deletingTag.id})」会同步解除已关联模型的标签绑定。`
+            ? t("删除标签「{{name}} ({{id}})」会同步解除已关联模型的标签绑定。", { name: deletingTag.name, id: deletingTag.id })
             : ""
         }
-        confirmLabel="确认删除"
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => {
           if (!deletingTag) return

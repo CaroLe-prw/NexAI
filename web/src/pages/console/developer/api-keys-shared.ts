@@ -1,4 +1,4 @@
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 
 export type ApiKeyStatus = "active" | "disabled" | "revoked"
@@ -80,7 +80,7 @@ export const GATEWAY_BASE_URL = `${GATEWAY_ORIGIN}/v1`
 export const SMART_PRESETS: Record<
   Exclude<SmartRoutingPreset, "custom">,
   { label: string; config: Omit<SmartRoutingConfig, "preset"> }
-> = {
+> = localized(() => ({
   recommended: {
     label: t("平台推荐"),
     config: {
@@ -129,7 +129,7 @@ export const SMART_PRESETS: Record<
       session_success_margin_pct: 3,
     },
   },
-}
+}))
 
 export function createDefaultRouting(
   mode: KeyRoutingMode = "merchants",

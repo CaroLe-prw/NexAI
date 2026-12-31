@@ -38,7 +38,7 @@ import {
   microsToUsdInput,
   usdInputToMicros,
 } from "@/lib/format"
-import { LIST_SEPARATOR, t } from "@/lib/i18n"
+import { LIST_SEPARATOR, localized, t } from "@/lib/i18n"
 import { compareRecommended } from "@/lib/market-ranking"
 import { cn } from "@/lib/utils"
 
@@ -74,13 +74,13 @@ const LIMIT_PRESETS_USD = ["10", "25", "50", "100", "500"] as const
 const DAY_MS = 24 * 60 * 60 * 1000
 const MAX_IP_RULES = 100
 
-const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = {
+const MERCHANT_SORT_LABELS: Record<MerchantSort, string> = localized(() => ({
   recommended: t("综合推荐"),
   multiplier: t("最低倍率"),
   success: t("最高成功率"),
   ttft: t("最低首字"),
   cache: t("最高缓存"),
-}
+}))
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
   ok: "bg-success",

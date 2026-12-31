@@ -3,14 +3,14 @@ import type { ChannelProtocol, TimePriceMode } from "./channels"
 import { formatTokens } from "./format"
 import type { TagCategory } from "./model-tags"
 
-import { CLAUSE_SEPARATOR, t } from "@/lib/i18n"
+import { CLAUSE_SEPARATOR, localized, t } from "@/lib/i18n"
 
 export type MarketWindow = "2h" | "6h" | "12h" | "24h" | "7d"
 export type MarketHealth = "healthy" | "fluctuating" | "degraded" | "unknown"
 export const MARKET_HEALTH_META: Record<
   MarketHealth,
   { label: string; dotClass: string; textClass: string }
-> = {
+> = localized(() => ({
   healthy: { label: t("正常"), dotClass: "bg-success", textClass: "text-success" },
   fluctuating: { label: t("偶发波动"), dotClass: "bg-warning", textClass: "text-warning" },
   degraded: { label: t("需要关注"), dotClass: "bg-destructive", textClass: "text-destructive" },
@@ -19,13 +19,13 @@ export const MARKET_HEALTH_META: Record<
     dotClass: "bg-muted-foreground/40",
     textClass: "text-muted-foreground",
   },
-}
+}))
 
-export const MODEL_AVAILABILITY_LABEL: Record<string, string> = {
+export const MODEL_AVAILABILITY_LABEL: Record<string, string> = localized(() => ({
   true: t("可用：最近一次监测成功"),
   false: t("不可用：最近一次监测失败"),
   null: t("暂无监测数据"),
-}
+}))
 
 export type MarketSlotState = "ok" | "warn" | "err" | "none"
 
@@ -151,16 +151,16 @@ export type QualityProbe = {
   created_at_ms: number
 }
 
-export const QUALITY_KIND_LABEL: Record<MarketQualityKind, string> = {
+export const QUALITY_KIND_LABEL: Record<MarketQualityKind, string> = localized(() => ({
   pelican: t("绘图 SVG"),
   candy: t("糖果题"),
-}
+}))
 
-export const MODEL_SOURCE_LABEL: Record<MarketModelSource, string> = {
+export const MODEL_SOURCE_LABEL: Record<MarketModelSource, string> = localized(() => ({
   primary: t("首选模型"),
   fallback: t("兜底模型"),
   any: t("任选在售模型"),
-}
+}))
 
 export type MarketLatestPelican = {
   id: number

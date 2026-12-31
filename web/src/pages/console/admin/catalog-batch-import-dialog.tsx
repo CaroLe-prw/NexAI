@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { batchCreateBaseModels, type BaseModelDraft } from "@/lib/base-models"
 import { formatTokens, formatUnitPrice } from "@/lib/format"
+import { CLAUSE_SEPARATOR, t } from "@/lib/i18n"
 import {
   catalogEntryToDraft,
   DEFAULT_CONTEXT_LENGTH,
@@ -20,6 +21,7 @@ import {
   suggestModelId,
   type CatalogEntry,
 } from "@/lib/model-catalog"
+import { localizeImportReason } from "@/lib/server-text"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -106,7 +108,7 @@ function BatchImportBody({
         .then((result) => setState({ kind: "done", items: result.items }))
         .catch((error: unknown) => {
           if (error instanceof DOMException && error.name === "AbortError") return
-          setState({ kind: "error", message: errorMessage(error, "价格库查询失败") })
+          setState({ kind: "error", message: errorMessage(error, t("价格库查询失败")) })
         })
     }, SEARCH_DEBOUNCE_MS)
     return () => {
@@ -171,7 +173,7 @@ function BatchImportBody({
         skipped.push(...result.skipped)
       }
     } catch (error) {
-      toast.error(errorMessage(error, "批量导入失败，请稍后重试"), "导入失败")
+      toast.error(errorMessage(error, t("批量导入失败，请稍后重试")), t("导入失败"))
       if (createdCount > 0) onImported()
       setImporting(false)
       return
@@ -180,24 +182,24 @@ function BatchImportBody({
     onImported()
     onClose()
     toast.success(
-      `成功导入 ${createdCount} 个标准模型${isActive ? "（已启用）" : "（未启用）"}`,
-      "批量导入完成",
+      t("成功导入 {{count}} 个标准模型{{value}}", { count: createdCount, value: isActive ? t("（已启用）") : t("（未启用）") }),
+      t("批量导入完成"),
     )
     if (skipped.length > 0) {
       const sample = skipped
         .slice(0, 5)
-        .map((s) => `${s.id}：${s.reason}`)
-        .join("；")
-      toast.error(`${skipped.length} 个未导入。${sample}${skipped.length > 5 ? "…" : ""}`, "部分跳过")
+        .map((s) => t("{{label}}：{{value}}", { label: s.id, value: localizeImportReason(s.reason) }))
+        .join(CLAUSE_SEPARATOR)
+      toast.error(t("{{count}} 个未导入。{{sample}}{{value}}", { count: skipped.length, sample, value: skipped.length > 5 ? "…" : "" }), t("部分跳过"))
     }
   }
 
   return (
     <>
       <div className="shrink-0 border-b px-6 py-4 pr-12">
-        <DialogTitle>从价格库批量导入标准模型</DialogTitle>
+        <DialogTitle>{t("从价格库批量导入标准模型")}</DialogTitle>
         <DialogDescription className="mt-1">
-          搜索或选择渠道后勾选模型，一次导入多个。ID、名称、厂商、价格、缓存价、长上下文与能力标签按价格库自动生成，导入后可再单独编辑。
+          {t("搜索或选择渠道后勾选模型，一次导入多个。ID、名称、厂商、价格、缓存价、长上下文与能力标签按价格库自动生成，导入后可再单独编辑。")}
         </DialogDescription>
       </div>
 
@@ -209,18 +211,18 @@ function BatchImportBody({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索模型名，如 gpt-6、claude-sonnet、deepseek"
+              placeholder={t("搜索模型名，如 gpt-6、claude-sonnet、deepseek")}
               className="h-9 pl-8 font-mono text-xs"
-              aria-label="搜索价格库模型"
+              aria-label={t("搜索价格库模型")}
             />
           </div>
           <SearchableSelect
-            ariaLabel="按渠道筛选"
+            ariaLabel={t("按渠道筛选")}
             value={provider}
             onValueChange={setProvider}
             options={providerOptions}
-            searchPlaceholder="搜索渠道…"
-            emptyText="无匹配渠道"
+            searchPlaceholder={t("搜索渠道…")}
+            emptyText={t("无匹配渠道")}
             className="w-full shrink-0 sm:w-52"
             contentClassName="w-68"
           />
@@ -228,12 +230,12 @@ function BatchImportBody({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
-            <Switch checked={hideDated} onCheckedChange={setHideDated} aria-label="隐藏日期快照版本" />
-            隐藏日期快照版本（如 gpt-5-2025-08-07）
+            <Switch checked={hideDated} onCheckedChange={setHideDated} aria-label={t("隐藏日期快照版本")} />
+            {t("隐藏日期快照版本（如 gpt-5-2025-08-07）")}
           </label>
           <div className="flex items-center gap-1.5">
             <span className="text-[12px] text-muted-foreground">
-              当前结果 {visible.length} 个，已勾选 {visibleSelectedCount}
+              {t("当前结果 {{count}} 个，已勾选 {{visibleSelectedCount}}", { count: visible.length, visibleSelectedCount })}
             </span>
             <Button
               type="button"
@@ -243,7 +245,7 @@ function BatchImportBody({
               onClick={() => selectVisible(true)}
             >
               <CheckSquareIcon />
-              全选当前结果
+              {t("全选当前结果")}
             </Button>
             <Button
               type="button"
@@ -253,7 +255,7 @@ function BatchImportBody({
               onClick={() => selectVisible(false)}
             >
               <SquareIcon />
-              取消当前结果
+              {t("取消当前结果")}
             </Button>
           </div>
         </div>
@@ -261,13 +263,13 @@ function BatchImportBody({
         <div className="max-h-[46vh] overflow-y-auto rounded-xl border bg-background">
           {!canSearch && (
             <div className="px-3 py-10 text-center text-xs text-muted-foreground">
-              输入关键词，或在右侧选择一个渠道（如 openai）列出该渠道下的全部模型
+              {t("输入关键词，或在右侧选择一个渠道（如 openai）列出该渠道下的全部模型")}
             </div>
           )}
           {canSearch && state.kind === "loading" && (
             <div className="flex items-center justify-center gap-2 px-3 py-10 text-xs text-muted-foreground">
               <Loader2Icon className="size-4 animate-spin" />
-              查询中…
+              {t("查询中…")}
             </div>
           )}
           {canSearch && state.kind === "error" && (
@@ -275,7 +277,7 @@ function BatchImportBody({
           )}
           {canSearch && state.kind === "done" && visible.length === 0 && (
             <div className="px-3 py-10 text-center text-xs text-muted-foreground">
-              价格库中没有匹配的模型
+              {t("价格库中没有匹配的模型")}
             </div>
           )}
           {canSearch &&
@@ -298,7 +300,7 @@ function BatchImportBody({
                     checked={checked}
                     disabled={exists}
                     onChange={(e) => toggle(id, entry, e.target.checked)}
-                    aria-label={`选择 ${entry.model_key}`}
+                    aria-label={t("选择 {{model_key}}", { model_key: entry.model_key })}
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -308,7 +310,7 @@ function BatchImportBody({
                           ← {entry.model_key}
                         </span>
                       )}
-                      {exists && <Badge variant="secondary">已存在</Badge>}
+                      {exists && <Badge variant="secondary">{t("已存在")}</Badge>}
                     </div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
                       <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
@@ -317,20 +319,20 @@ function BatchImportBody({
                       </Badge>
                       {missingContext ? (
                         <span className="text-warning">
-                          缺上下文长度，将填 {formatTokens(DEFAULT_CONTEXT_LENGTH)}
+                          {t("缺上下文长度，将填 {{tokens}}", { tokens: formatTokens(DEFAULT_CONTEXT_LENGTH) })}
                         </span>
                       ) : (
-                        <span>上下文 {formatTokens(entry.max_input_tokens ?? 0)}</span>
+                        <span>{t("上下文 {{tokens}}", { tokens: formatTokens(entry.max_input_tokens ?? 0) })}</span>
                       )}
-                      {entry.cache_read_price_micros !== null && <span>· 含缓存价</span>}
-                      {entry.long_context_threshold !== null && <span>· 长上下文阶梯</span>}
-                      {entry.mode === "responses" && <span>· 仅 Responses API</span>}
+                      {entry.cache_read_price_micros !== null && <span>{t("· 含缓存价")}</span>}
+                      {entry.long_context_threshold !== null && <span>{t("· 长上下文阶梯")}</span>}
+                      {entry.mode === "responses" && <span>{t("· 仅 Responses API")}</span>}
                     </div>
                   </div>
                   <div className="shrink-0 text-right font-mono text-[12px]">
-                    <div>入 {formatUnitPrice(entry.input_price_micros)}</div>
+                    <div>{t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(entry.input_price_micros) })}</div>
                     <div className="text-muted-foreground">
-                      出 {formatUnitPrice(entry.output_price_micros)}
+                      {t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(entry.output_price_micros) })}
                     </div>
                   </div>
                 </label>
@@ -342,11 +344,11 @@ function BatchImportBody({
           <div className="rounded-xl border bg-muted/30 px-3 py-2.5">
             <div className="mb-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
               <span>
-                已选 {selected.size} 个（切换搜索或渠道不会丢失）
-                {missingContextCount > 0 && `，其中 ${missingContextCount} 个缺上下文长度将填 ${formatTokens(DEFAULT_CONTEXT_LENGTH)}`}
+                {t("已选 {{count}} 个（切换搜索或渠道不会丢失）", { count: selected.size })}
+                {missingContextCount > 0 && t("，其中 {{count}} 个缺上下文长度将填 {{tokens}}", { count: missingContextCount, tokens: formatTokens(DEFAULT_CONTEXT_LENGTH) })}
               </span>
               <Button type="button" size="xs" variant="ghost" onClick={() => setSelected(new Map())}>
-                清空已选
+                {t("清空已选")}
               </Button>
             </div>
             <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
@@ -360,7 +362,7 @@ function BatchImportBody({
                       next.delete(id)
                       return next
                     })}
-                    aria-label={`移除 ${id}`}
+                    aria-label={t("移除 {{id}}", { id })}
                   >
                     <XIcon className="size-3" />
                   </button>
@@ -373,16 +375,16 @@ function BatchImportBody({
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t bg-muted/20 px-6 py-3.5">
         <label className="flex items-center gap-2 text-xs">
-          <Switch checked={isActive} onCheckedChange={setIsActive} aria-label="导入后立即启用" />
-          导入后立即启用（商户端立刻可见）
+          <Switch checked={isActive} onCheckedChange={setIsActive} aria-label={t("导入后立即启用")} />
+          {t("导入后立即启用（商户端立刻可见）")}
         </label>
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={importing}>
-            取消
+            {t("取消")}
           </Button>
           <Button type="button" disabled={selected.size === 0 || importing} onClick={() => void handleImport()}>
             {importing && <Loader2Icon className="animate-spin" />}
-            导入 {selected.size} 个模型
+            {t("导入 {{count}} 个模型", { count: selected.size })}
           </Button>
         </div>
       </div>

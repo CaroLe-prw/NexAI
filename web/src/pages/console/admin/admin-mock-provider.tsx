@@ -11,6 +11,7 @@ import {
   type BaseModelDraft,
   type BaseModelInput,
 } from "@/lib/base-models"
+import { t } from "@/lib/i18n"
 import {
   approveMerchant as approveMerchantRequest,
   getMyMerchantApplication,
@@ -117,7 +118,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setChannelsError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setChannelsError(errorMessage(error, "上游渠道加载失败"))
+      setChannelsError(errorMessage(error, t("上游渠道加载失败")))
     } finally {
       if (!signal?.aborted) setChannelsLoading(false)
     }
@@ -131,7 +132,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setListingsError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setListingsError(errorMessage(error, "在售报价加载失败"))
+      setListingsError(errorMessage(error, t("在售报价加载失败")))
     } finally {
       if (!signal?.aborted) setListingsLoading(false)
     }
@@ -145,7 +146,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setBaseModelsError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setBaseModelsError(errorMessage(error, "标准模型加载失败"))
+      setBaseModelsError(errorMessage(error, t("标准模型加载失败")))
     } finally {
       if (!signal?.aborted) setBaseModelsLoading(false)
     }
@@ -196,7 +197,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setTimePricesError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setTimePricesError(errorMessage(error, "分时定价加载失败"))
+      setTimePricesError(errorMessage(error, t("分时定价加载失败")))
     } finally {
       if (!signal?.aborted) setTimePricesLoading(false)
     }
@@ -246,7 +247,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setTagsError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setTagsError(errorMessage(error, "标签字典加载失败"))
+      setTagsError(errorMessage(error, t("标签字典加载失败")))
     } finally {
       if (!signal?.aborted) setTagsLoading(false)
     }
@@ -297,7 +298,7 @@ export function AdminMockProvider({ children }: { children: ReactNode }) {
       setMerchantsError(null)
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return
-      setMerchantsError(errorMessage(error, "商户列表加载失败"))
+      setMerchantsError(errorMessage(error, t("商户列表加载失败")))
     } finally {
       if (!signal?.aborted) setMerchantsLoading(false)
     }

@@ -1,18 +1,19 @@
 import { request } from "./api"
+import { localized, t } from "./i18n"
 
 export type QualityKind = "candy" | "pelican"
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
 
-export const QUALITY_KIND_META: Record<QualityKind, { label: string; description: string }> = {
+export const QUALITY_KIND_META: Record<QualityKind, { label: string; description: string }> = localized(() => ({
   candy: {
-    label: "糖果推理题",
-    description: "每次随机生成糖果数量并由程序算出正确答案，只比对回答最后一行的「最终答案」，用于发现降智或掉包。",
+    label: t("糖果推理题"),
+    description: t("每次随机生成糖果数量并由程序算出正确答案，只比对回答最后一行的「最终答案」，用于发现降智或掉包。"),
   },
   pelican: {
-    label: "动物绘图 SVG",
-    description: "随机动物、交通工具与场景 + 随机校验码，要求输出带动画的 SVG；检查能否解析、是否有动画、是否写出校验码、是否过于简单，并保存 SVG 供查看。",
+    label: t("动物绘图 SVG"),
+    description: t("随机动物、交通工具与场景 + 随机校验码，要求输出带动画的 SVG；检查能否解析、是否有动画、是否写出校验码、是否过于简单，并保存 SVG 供查看。"),
   },
-}
+}))
 
 export const REASONING_EFFORTS: readonly ReasoningEffort[] = [
   "none",
@@ -62,9 +63,9 @@ function normalizeRule(rule: QualityRule): QualityRule {
 }
 
 export function formatInterval(secs: number): string {
-  if (secs % 3600 === 0) return `每 ${secs / 3600} 小时`
-  if (secs % 60 === 0) return `每 ${secs / 60} 分钟`
-  return `每 ${secs} 秒`
+  if (secs % 3600 === 0) return t("每 {{value}} 小时", { value: secs / 3600 })
+  if (secs % 60 === 0) return t("每 {{value}} 分钟", { value: secs / 60 })
+  return t("每 {{secs}} 秒", { secs })
 }
 
 function rulePath(id: string) {

@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
-import { CLAUSE_SEPARATOR, LIST_SEPARATOR, t } from "@/lib/i18n"
+import { CLAUSE_SEPARATOR, LIST_SEPARATOR, localized, t } from "@/lib/i18n"
 import { localizeReason } from "@/lib/quality-reasons"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
@@ -69,14 +69,14 @@ import { VendorTabs } from "./vendor-tabs"
 type ViewMode = "grid" | "table"
 type SortMode = "recommended" | "multiplier" | "success" | "ttft" | "cache" | "tps"
 
-const SORT_LABELS: Record<SortMode, string> = {
+const SORT_LABELS: Record<SortMode, string> = localized(() => ({
   recommended: t("综合推荐"),
   multiplier: t("最低倍率优先"),
   success: t("最高成功率"),
   ttft: t("最低首字延迟"),
   cache: t("最高缓存命中"),
   tps: t("最高输出速度"),
-}
+}))
 
 const SLOT_COLOR: Record<MarketSlotState, string> = {
   ok: "bg-success",
@@ -129,11 +129,11 @@ function SlotMark({
   )
 }
 
-const PELICAN_VERDICT_META: Record<MarketQualityVerdict, { label: string; dotClass: string }> = {
+const PELICAN_VERDICT_META: Record<MarketQualityVerdict, { label: string; dotClass: string }> = localized(() => ({
   passed: { label: t("通过"), dotClass: "bg-success" },
   failed: { label: t("未通过"), dotClass: "bg-destructive" },
   error: { label: t("未完成"), dotClass: "bg-muted-foreground/40" },
-}
+}))
 
 function PelicanDots({ probes }: { probes: MarketRecentPelican[] }) {
   const emptyCount = Math.max(0, RECENT_PELICAN_LIMIT - probes.length)

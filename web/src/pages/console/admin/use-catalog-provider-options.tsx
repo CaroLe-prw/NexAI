@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import type { SearchableSelectOption } from "@/components/ui/searchable-select"
+import { t } from "@/lib/i18n"
 import { listCatalogProviders, type CatalogProvider } from "@/lib/model-catalog"
 
 export function useCatalogProviderOptions(): SearchableSelectOption[] {
@@ -26,18 +27,18 @@ export function useCatalogProviderOptions(): SearchableSelectOption[] {
     () => [
       {
         value: "",
-        label: "全部渠道",
+        label: t("全部渠道", { context: "source" }),
         separatorAfter: providers.length > 0,
         render: (
           <>
             <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span>全部渠道</span>
+            <span>{t("全部渠道", { context: "source" })}</span>
           </>
         ),
         triggerRender: (
           <span className="flex items-center gap-1.5 text-muted-foreground">
             <LayersIcon className="size-3.5 shrink-0" />
-            <span>全部渠道</span>
+            <span>{t("全部渠道", { context: "source" })}</span>
           </span>
         ),
       },

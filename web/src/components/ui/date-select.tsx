@@ -2,10 +2,10 @@ import { Popover } from "@base-ui/react/popover"
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import { useState } from "react"
 
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
-const WEEKDAYS = [t("一"), t("二"), t("三"), t("四"), t("五"), t("六"), t("日")]
+const WEEKDAYS = localized(() => [t("一"), t("二"), t("三"), t("四"), t("五"), t("六"), t("日")])
 
 function toValue(year: number, month: number, day: number): string {
   const pad = (n: number) => String(n).padStart(2, "0")

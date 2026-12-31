@@ -37,7 +37,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
 import { canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
 import { useNotices } from "@/lib/use-notices"
 import { cn } from "@/lib/utils"
@@ -55,28 +55,28 @@ type NavItem = {
   badgeTone?: "success" | "warning" | "destructive" | "secondary"
 }
 
-const DEVELOPER_ITEMS: NavItem[] = [
+const DEVELOPER_ITEMS: NavItem[] = localized(() => [
   { to: "/console/market", label: t("模型广场"), icon: CompassIcon },
   { to: "/console/keys", label: t("API 密钥"), icon: KeyRoundIcon },
   { to: "/console/wallet", label: t("钱包与充值"), icon: WalletIcon },
   { to: "/console/usage", label: t("调用明细"), icon: ActivityIcon },
-]
+])
 
-const ACCOUNT_ITEMS: NavItem[] = [
+const ACCOUNT_ITEMS: NavItem[] = localized(() => [
   { to: ACCOUNT_PATH, label: t("个人中心"), icon: UserRoundIcon },
-]
+])
 
-const REFERRAL_ITEM: NavItem = {
+const REFERRAL_ITEM: NavItem = localized(() => ({
   to: REFERRAL_PATH,
   label: t("邀请返利"),
   icon: UsersRoundIcon,
-}
+}))
 
-const MERCHANT_ITEMS: NavItem[] = [
+const MERCHANT_ITEMS: NavItem[] = localized(() => [
   { to: "/console/merchant/channels", label: t("渠道与报价"), icon: NetworkIcon },
   { to: "/console/merchant/usage", label: t("调用记录"), icon: ActivityIcon },
   { to: "/console/merchant/settlements", label: t("收益与提现"), icon: BanknoteIcon },
-]
+])
 
 export function ConsoleLayout() {
   const location = useLocation()

@@ -9,6 +9,7 @@ import { Pagination } from "@/components/ui/pagination"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
+import { localized, t } from "@/lib/i18n"
 import {
   announceNoticesChanged,
   deleteNotice,
@@ -27,13 +28,13 @@ import { useToast } from "@/providers/toast-context"
 
 import { NoticeFormDialog } from "./notice-form-dialog"
 
-const STATUS_OPTIONS: readonly (readonly ["all" | NoticeStatus, string])[] = [
-  ["all", "全部"],
-  ["live", "生效中"],
-  ["scheduled", "待生效"],
-  ["expired", "已过期"],
-  ["disabled", "已停用"],
-]
+const STATUS_OPTIONS: readonly (readonly ["all" | NoticeStatus, string])[] = localized(() => [
+  ["all", t("全部")],
+  ["live", t("生效中")],
+  ["scheduled", t("待生效")],
+  ["expired", t("已过期")],
+  ["disabled", t("已停用")],
+])
 
 export function AdminNoticesPage() {
   const { toast } = useToast()
@@ -51,7 +52,7 @@ export function AdminNoticesPage() {
       ),
     [status, query],
   )
-  const list = usePagedList(load, true, "通知加载失败")
+  const list = usePagedList(load, true, t("通知加载失败"))
 
   function refresh() {
     list.reload()
@@ -62,10 +63,10 @@ export function AdminNoticesPage() {
     setBusyId(notice.id)
     try {
       await setNoticeActive(notice.id, active)
-      toast.success(active ? "通知已启用" : "通知已停用，用户不会再看到")
+      toast.success(active ? t("通知已启用") : t("通知已停用，用户不会再看到"))
       refresh()
     } catch (error) {
-      toast.error(errorMessage(error), "操作失败")
+      toast.error(errorMessage(error), t("操作失败"))
     } finally {
       setBusyId(null)
     }
@@ -74,10 +75,10 @@ export function AdminNoticesPage() {
   async function handleDelete(notice: AdminNotice) {
     try {
       await deleteNotice(notice.id)
-      toast.success("通知已删除")
+      toast.success(t("通知已删除"))
       refresh()
     } catch (error) {
-      toast.error(errorMessage(error), "删除失败")
+      toast.error(errorMessage(error), t("删除失败"))
     }
   }
 
@@ -85,14 +86,14 @@ export function AdminNoticesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">通知管理</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("通知管理")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            给用户发布公告，可以只放铃铛，也可以弹窗或在控制台顶部显示横幅
+            {t("给用户发布公告，可以只放铃铛，也可以弹窗或在控制台顶部显示横幅")}
           </p>
         </div>
         <Button size="sm" onClick={() => setEditing({ notice: null })}>
           <PlusIcon />
-          新增通知
+          {t("新增通知")}
         </Button>
       </div>
 
@@ -104,7 +105,7 @@ export function AdminNoticesPage() {
               value={search}
               onValueChange={setSearch}
               maxLength={100}
-              placeholder="搜索标题或内容..."
+              placeholder={t("搜索标题或内容...")}
               className="h-9 pl-8 text-xs"
             />
           </div>
@@ -135,14 +136,14 @@ export function AdminNoticesPage() {
               <>
                 <div className="text-sm font-semibold text-destructive">{list.error}</div>
                 <Button size="xs" variant="outline" className="mt-3" onClick={list.reload}>
-                  重试
+                  {t("重试")}
                 </Button>
               </>
             ) : (
               <>
                 <MegaphoneIcon className="mx-auto size-7 text-muted-foreground/60" />
                 <div className="mt-3 text-sm font-semibold text-foreground">
-                  {query || status !== "all" ? "没有符合条件的通知" : "还没有通知"}
+                  {query || status !== "all" ? t("没有符合条件的通知") : t("还没有通知")}
                 </div>
               </>
             )}
@@ -153,15 +154,15 @@ export function AdminNoticesPage() {
               <table className="w-full min-w-[960px] text-left text-xs">
                 <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-3 font-medium">标题 / 内容</th>
-                    <th className="px-4 py-3 font-medium">级别</th>
-                    <th className="px-4 py-3 font-medium">展示方式</th>
-                    <th className="px-4 py-3 font-medium">发给谁</th>
-                    <th className="px-4 py-3 font-medium">生效时间</th>
-                    <th className="px-4 py-3 text-right font-medium">已读人数</th>
-                    <th className="px-4 py-3 font-medium">状态</th>
-                    <th className="px-4 py-3 font-medium">启用</th>
-                    <th className="px-4 py-3 text-right font-medium">操作</th>
+                    <th className="px-4 py-3 font-medium">{t("标题 / 内容")}</th>
+                    <th className="px-4 py-3 font-medium">{t("级别")}</th>
+                    <th className="px-4 py-3 font-medium">{t("展示方式")}</th>
+                    <th className="px-4 py-3 font-medium">{t("发给谁")}</th>
+                    <th className="px-4 py-3 font-medium">{t("生效时间")}</th>
+                    <th className="px-4 py-3 text-right font-medium">{t("已读人数")}</th>
+                    <th className="px-4 py-3 font-medium">{t("状态")}</th>
+                    <th className="px-4 py-3 font-medium">{t("启用")}</th>
+                    <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -192,9 +193,9 @@ export function AdminNoticesPage() {
                             {formatTimestampMinutes(notice.starts_at_ms ?? notice.created_at_ms)}
                           </div>
                           <div>
-                            至{" "}
+                            {t("至")}{" "}
                             {notice.ends_at_ms === null
-                              ? "长期"
+                              ? t("长期")
                               : formatTimestampMinutes(notice.ends_at_ms)}
                           </div>
                         </td>
@@ -208,7 +209,7 @@ export function AdminNoticesPage() {
                           <Switch
                             checked={notice.is_active}
                             disabled={busyId === notice.id}
-                            aria-label={`启用 ${notice.title}`}
+                            aria-label={t("启用 {{title}}", { title: notice.title })}
                             onCheckedChange={(checked: boolean) =>
                               void handleToggle(notice, checked)
                             }
@@ -218,12 +219,12 @@ export function AdminNoticesPage() {
                           <div className="inline-flex items-center gap-1">
                             <Button size="xs" variant="outline" onClick={() => setEditing({ notice })}>
                               <PencilIcon />
-                              编辑
+                              {t("编辑")}
                             </Button>
                             <Button
                               size="xs"
                               variant="ghost"
-                              aria-label={`删除 ${notice.title}`}
+                              aria-label={t("删除 {{title}}", { title: notice.title })}
                               onClick={() => setDeleteTarget(notice)}
                             >
                               <Trash2Icon className="text-muted-foreground" />
@@ -257,9 +258,9 @@ export function AdminNoticesPage() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null)
         }}
-        title="删除这条通知？"
-        description={`「${deleteTarget?.title ?? ""}」删除后不能恢复，已读记录也会一起删除。只是不想让用户看到的话，可以改为停用。`}
-        confirmLabel="确认删除"
+        title={t("删除这条通知？")}
+        description={t("「{{value}}」删除后不能恢复，已读记录也会一起删除。只是不想让用户看到的话，可以改为停用。", { value: deleteTarget?.title ?? "" })}
+        confirmLabel={t("确认删除")}
         tone="destructive"
         onConfirm={() => {
           if (deleteTarget) void handleDelete(deleteTarget)

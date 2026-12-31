@@ -48,7 +48,7 @@ import {
   formatMultiplierFromBps,
   formatPercentFromBps,
 } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { localizeBanReason, localizeCheckError } from "@/lib/server-text"
 import { useReloadAtChange } from "@/lib/use-multiplier-change"
 import { usePagedRows } from "@/lib/use-paged-list"
@@ -63,11 +63,11 @@ import { ListingPrice } from "./listing-price"
 const CHANNEL_STATUS_META: Record<
   ChannelStatus,
   { label: string; variant: "success" | "secondary" | "destructive" }
-> = {
+> = localized(() => ({
   active: { label: t("健康在线"), variant: "success" },
   disabled: { label: t("已停用"), variant: "secondary" },
   unhealthy: { label: t("自动熔断"), variant: "destructive" },
-}
+}))
 
 const TEST_POLL_INTERVAL_MS = 3000
 

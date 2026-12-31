@@ -1,4 +1,5 @@
 import { request } from "./api"
+import { localized, t } from "./i18n"
 
 export type GatewaySignType = "md5" | "rsa" | "hmac"
 
@@ -6,18 +7,18 @@ export type GatewayVariant = "epay" | "epusdt"
 
 export type GatewayChannel = string
 
-export const GATEWAY_VARIANTS: { value: GatewayVariant; label: string; hint: string }[] = [
-  { value: "epay", label: "标准易支付", hint: "彩虹易支付等，支付宝 / 微信 / QQ 钱包，人民币结算" },
-  { value: "epusdt", label: "EPUSDT", hint: "加密货币收款，原生 GMPay 接口，HMAC-SHA256 签名" },
-]
+export const GATEWAY_VARIANTS: { value: GatewayVariant; label: string; hint: string }[] = localized(() => [
+  { value: "epay", label: t("标准易支付"), hint: t("彩虹易支付等，支付宝 / 微信 / QQ 钱包，人民币结算") },
+  { value: "epusdt", label: "EPUSDT", hint: t("加密货币收款，原生 GMPay 接口，HMAC-SHA256 签名") },
+])
 
-const EPAY_CHANNELS: { value: GatewayChannel; label: string }[] = [
-  { value: "alipay", label: "支付宝" },
-  { value: "wxpay", label: "微信支付" },
-  { value: "qqpay", label: "QQ 钱包" },
-]
+const EPAY_CHANNELS: { value: GatewayChannel; label: string }[] = localized(() => [
+  { value: "alipay", label: t("支付宝") },
+  { value: "wxpay", label: t("微信支付") },
+  { value: "qqpay", label: t("QQ 钱包") },
+])
 
-const EPUSDT_CHANNELS: { value: GatewayChannel; label: string }[] = [
+const EPUSDT_CHANNELS: { value: GatewayChannel; label: string }[] = localized(() => [
   { value: "usdt.tron", label: "USDT · TRON (TRC-20)" },
   { value: "usdt.binance", label: "USDT · BSC (BEP-20)" },
   { value: "usdt.ethereum", label: "USDT · Ethereum (ERC-20)" },
@@ -25,8 +26,8 @@ const EPUSDT_CHANNELS: { value: GatewayChannel; label: string }[] = [
   { value: "usdt.solana", label: "USDT · Solana" },
   { value: "usdc.ethereum", label: "USDC · Ethereum" },
   { value: "usdc.solana", label: "USDC · Solana" },
-  { value: "auto", label: "由用户在 EPUSDT 收银台自选币种与网络" },
-]
+  { value: "auto", label: t("由用户在 EPUSDT 收银台自选币种与网络") },
+])
 
 export function channelsFor(variant: GatewayVariant | undefined) {
   return variant === "epusdt" ? EPUSDT_CHANNELS : EPAY_CHANNELS

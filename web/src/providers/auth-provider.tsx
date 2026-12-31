@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import {
   adoptLanguage,
+  currentLanguage,
   hasUnsyncedLanguage,
-  language,
   markLanguageSynced,
+  markLanguageUnsynced,
   t,
 } from "@/lib/i18n"
 import { saveAccountLanguage } from "@/lib/account"
@@ -13,6 +14,7 @@ import { clearToken, getToken, setToken } from "@/lib/auth-token"
 import { setAmountsHidden } from "@/lib/format"
 import { setLoginRedirect } from "@/lib/login-redirect"
 import { captureInviteCode } from "@/lib/referral"
+import { useLanguage } from "@/lib/use-language"
 
 import { useToast } from "./toast-context"
 import { AuthContext, type AuthMode, type AuthStatus, type User } from "./auth-context"
@@ -27,6 +29,7 @@ const arrivedByInvite = captureInviteCode()
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast()
+  const language = useLanguage()
   const [user, setUserState] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? "loading" : "ready"))
   const [dialogOpen, setDialogOpen] = useState(() => arrivedByInvite && !getToken())
@@ -49,12 +52,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId || readOnly || savedLanguage === undefined) return
     if (savedLanguage === null || (hasUnsyncedLanguage() && savedLanguage !== language)) {
-      saveAccountLanguage(language).then(markLanguageSynced, () => undefined)
+      saveAccountLanguage(language).then(
+        () => {
+          if (currentLanguage() === language) markLanguageSynced()
+          else markLanguageUnsynced()
+          setUserState((prev) => (prev?.id === userId ? { ...prev, language } : prev))
+        },
+        () => undefined,
+      )
       return
     }
     markLanguageSynced()
-    adoptLanguage(savedLanguage)
-  }, [userId, readOnly, savedLanguage])
+    adoptLanguage(savedLanguage).catch(() => {
+      toast.error(t("请检查网络，或刷新页面后重试"), t("语言切换失败"))
+    })
+  }, [userId, readOnly, savedLanguage, language, toast])
 
   const openAuthDialog = useCallback((mode: AuthMode = "login", redirectTo?: string) => {
     setLoginRedirect(redirectTo ?? null)

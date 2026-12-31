@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
 import { LANGUAGES, type Language } from "@/lib/i18n"
+import { t } from "@/lib/i18n"
 import {
   getLegalDocument,
   LEGAL_META,
@@ -28,9 +29,9 @@ export function LegalPanel() {
     <div className="space-y-4 rounded-2xl border bg-card p-5 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold">协议内容</h2>
+          <h2 className="text-base font-semibold">{t("协议内容")}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            显示在登录框和网站底部。初稿不是法律意见，发布前请逐条核对，最好请律师看一遍
+            {t("显示在登录框和网站底部。初稿不是法律意见，发布前请逐条核对，最好请律师看一遍")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -96,7 +97,7 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
         setError(null)
       })
       .catch((cause: unknown) => {
-        if (!isAbortError(cause)) setError(errorMessage(cause, "协议内容加载失败"))
+        if (!isAbortError(cause)) setError(errorMessage(cause, t("协议内容加载失败")))
       })
     return () => controller.abort()
   }, [kind, language, reloadToken])
@@ -113,7 +114,7 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
               className="mt-3"
               onClick={() => setReloadToken((n) => n + 1)}
             >
-              重试
+              {t("重试")}
             </Button>
           </>
         ) : (
@@ -128,11 +129,11 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
   async function publish() {
     if (saving) return
     if (!content.trim()) {
-      toast.error("内容不能为空", "无法发布")
+      toast.error(t("内容不能为空"), t("无法发布"))
       return
     }
     if (content.includes(LEGAL_PLACEHOLDER)) {
-      toast.error("还有【待填写】的内容没有补上", "无法发布")
+      toast.error(t("还有【待填写】的内容没有补上"), t("无法发布"))
       return
     }
     setSaving(true)
@@ -140,9 +141,9 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
       const next = await publishLegalDocument(kind, language, content)
       setPublished(next)
       if (next) setContent(next.content)
-      toast.success(`${meta.title}已对外生效`, "发布成功")
+      toast.success(t("{{title}}已对外生效", { title: meta.title }), t("发布成功"))
     } catch (cause) {
-      toast.error(errorMessage(cause), "发布失败")
+      toast.error(errorMessage(cause), t("发布失败"))
     } finally {
       setSaving(false)
     }
@@ -153,17 +154,17 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {published ? (
           <>
-            <Badge variant="success">已发布</Badge>
-            <span>{formatTimestampMinutes(published.published_at_ms)} 更新</span>
-            {changed && <Badge variant="warning">有未发布的修改</Badge>}
+            <Badge variant="success">{t("已发布")}</Badge>
+            <span>{t("{{time}} 更新", { time: formatTimestampMinutes(published.published_at_ms) })}</span>
+            {changed && <Badge variant="warning">{t("有未发布的修改")}</Badge>}
           </>
         ) : (
           <>
-            <Badge variant="warning">未发布</Badge>
+            <Badge variant="warning">{t("未发布")}</Badge>
             <span>
               {language === "zh"
-                ? "下面是初稿，用户现在看到的是“内容整理中”"
-                : "下面是英文初稿，发布前英文用户看到的是中文版"}
+                ? t("下面是初稿，用户现在看到的是“内容整理中”")
+                : t("下面是英文初稿，发布前英文用户看到的是中文版")}
             </span>
           </>
         )}
@@ -173,7 +174,7 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
           rel="noopener noreferrer"
           className="ml-auto inline-flex items-center gap-1 text-primary hover:underline"
         >
-          查看公开页面
+          {t("查看公开页面")}
           <ExternalLinkIcon className="size-3" />
         </a>
       </div>
@@ -184,7 +185,7 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
         </div>
       ) : (
         <textarea
-          aria-label={`${meta.title}内容`}
+          aria-label={t("{{title}}内容", { title: meta.title })}
           rows={24}
           maxLength={MAX_LEGAL_CHARS}
           disabled={saving}
@@ -196,15 +197,15 @@ function LegalEditor({ kind, language }: { kind: LegalKind; language: Language }
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[12px] text-muted-foreground">
-          “# ”开头是大标题，“## ”是小标题，“- ”是列表，网址和邮箱会自动变成链接
+          {t("“# ”开头是大标题，“## ”是小标题，“- ”是列表，网址和邮箱会自动变成链接")}
         </span>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setPreviewing((value) => !value)}>
-            {previewing ? "继续编辑" : "预览"}
+            {previewing ? t("继续编辑") : t("预览")}
           </Button>
           <Button disabled={saving || !changed} onClick={() => void publish()}>
             {saving && <Loader2Icon className="animate-spin" />}
-            发布
+            {t("发布")}
           </Button>
         </div>
       </div>

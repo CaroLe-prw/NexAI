@@ -1,7 +1,7 @@
 import type { User } from "@/providers/auth-context"
 
 import { normalizePage, request, withQuery, type Page } from "./api"
-import { LIST_SEPARATOR, t } from "./i18n"
+import { LIST_SEPARATOR, localized, t } from "./i18n"
 
 export type AdminModule =
   | "overview"
@@ -22,7 +22,7 @@ export const ADMIN_MODULES: readonly {
   path: string
   hint: string
   risky?: boolean
-}[] = [
+}[] = localized(() => [
   { key: "overview", label: t("运营总览"), path: "/console/admin", hint: t("查看平台收入和用量统计") },
   {
     key: "models",
@@ -70,7 +70,7 @@ export const ADMIN_MODULES: readonly {
     path: "/console/admin/logs",
     hint: t("查看所有用户的调用记录"),
   },
-]
+])
 
 type Viewer = Pick<User, "role" | "admin"> | null | undefined
 

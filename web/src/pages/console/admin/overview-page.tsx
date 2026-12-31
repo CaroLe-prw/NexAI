@@ -33,6 +33,8 @@ import {
 import { errorMessage } from "@/lib/api"
 import { canAdmin } from "@/lib/admin-access"
 import { formatMoneyByCurrency } from "@/lib/finance"
+import { localized, t } from "@/lib/i18n"
+import { localizeCheckError } from "@/lib/server-text"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
@@ -44,11 +46,11 @@ type ChartMetric = "revenue" | "traffic"
 const RANGE_META: Record<
   OverviewRange,
   { label: string; compare: string; chartTitle: string; labelEvery: number }
-> = {
-  today: { label: "今日实时", compare: "较昨日同期", chartTitle: "今日分时", labelEvery: 3 },
-  "7d": { label: "近 7 天", compare: "较前 7 天", chartTitle: "近 7 天逐日", labelEvery: 1 },
-  "30d": { label: "近 30 天", compare: "较前 30 天", chartTitle: "近 30 天逐日", labelEvery: 5 },
-}
+> = localized(() => ({
+  today: { label: t("今日实时"), compare: t("较昨日同期"), chartTitle: t("今日分时"), labelEvery: 3 },
+  "7d": { label: t("近 7 天"), compare: t("较前 7 天"), chartTitle: t("近 7 天逐日"), labelEvery: 1 },
+  "30d": { label: t("近 30 天"), compare: t("较前 30 天"), chartTitle: t("近 30 天逐日"), labelEvery: 5 },
+}))
 
 function formatDelta(change: number | null): string {
   if (change === null) return "—"
@@ -122,7 +124,7 @@ export function AdminOverviewPage() {
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        setOverviewError(errorMessage(error, "运营数据加载失败"))
+        setOverviewError(errorMessage(error, t("运营数据加载失败")))
       })
     return () => controller.abort()
   }, [range, overviewToken])
@@ -189,9 +191,9 @@ export function AdminOverviewPage() {
       {/* 顶部标题与周期切换 */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">平台运营总览</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("平台运营总览")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            网关实时流量、微美元级（micros）计费分账与平台供给审核工作台
+            {t("网关实时流量、微美元级（micros）计费分账与平台供给审核工作台")}
           </p>
         </div>
 
@@ -221,7 +223,7 @@ export function AdminOverviewPage() {
               className="bg-card text-xs"
               onClick={() => navigate("/console/admin/models")}
             >
-              维护标准模型
+              {t("维护标准模型")}
             </Button>
           )}
         </div>
@@ -231,7 +233,7 @@ export function AdminOverviewPage() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>开发者实付流水 (GMV)</span>
+            <span>{t("开发者实付流水 (GMV)")}</span>
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <TrendingUpIcon className="size-3.5" />
             </span>
@@ -252,13 +254,13 @@ export function AdminOverviewPage() {
             >
               {formatDelta(gmvChange)} {rangeMeta.compare}
             </span>
-            <span className="text-muted-foreground">商户分账 {formatUsdFromMicros(merchantNetMicros, 0)}</span>
+            <span className="text-muted-foreground">{t("商户分账 {{amount}}", { amount: formatUsdFromMicros(merchantNetMicros, 0) })}</span>
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>平台抽成净收入</span>
+            <span>{t("平台抽成净收入")}</span>
             <span className="flex size-7 items-center justify-center rounded-lg bg-success/12 text-success">
               <CoinsIcon className="size-3.5" />
             </span>
@@ -267,7 +269,7 @@ export function AdminOverviewPage() {
             {formatUsdFromMicros(feeMicros)}
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">加权实际抽成率</span>
+            <span className="text-muted-foreground">{t("加权实际抽成率")}</span>
             <span className="font-mono font-medium text-foreground">
               {feeRateBps === null ? "—" : `${(feeRateBps / 100).toFixed(2)}% (${feeRateBps} bps)`}
             </span>
@@ -276,28 +278,28 @@ export function AdminOverviewPage() {
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>网关调用 & Token 吞吐</span>
+            <span>{t("网关调用 & Token 吞吐")}</span>
             <span className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <ActivityIcon className="size-3.5" />
             </span>
           </div>
           <div className="mt-2 font-mono text-2xl font-bold tracking-tight tabular-nums">
             {totalRequests.toLocaleString("en-US")}
-            <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">次</span>
+            <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">{t("次")}</span>
           </div>
           <div className="mt-2 flex items-center justify-between text-xs">
             <span className="text-muted-foreground">
-              总吞吐 <strong className="font-mono text-foreground">{formatTokens(totalTokens)}</strong>
+              {t("总吞吐")}{" "}<strong className="font-mono text-foreground">{formatTokens(totalTokens)}</strong>
             </span>
             <span className={cn(cacheHitRate === "—" ? "text-muted-foreground" : "text-success")}>
-              缓存命中 {cacheHitRate}
+              {t("缓存命中 {{cacheHitRate}}", { cacheHitRate })}
             </span>
           </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>在线供给与健康度</span>
+            <span>{t("在线供给与健康度")}</span>
             <span
               className={cn(
                 "flex size-7 items-center justify-center rounded-lg",
@@ -314,7 +316,7 @@ export function AdminOverviewPage() {
               {activeListings.length}
             </span>
             <span className="text-xs text-muted-foreground">
-              个在售报价{canMerchants && ` / ${approvedMerchants.length} 家认证商户`}
+              {t("个在售报价")}{canMerchants && t(" / {{count}} 家认证商户", { count: approvedMerchants.length })}
             </span>
           </div>
           {canMerchants && (
@@ -322,16 +324,16 @@ export function AdminOverviewPage() {
               {unhealthyChannels.length > 0 ? (
                 <span className="inline-flex items-center gap-1 font-medium text-destructive">
                   <AlertTriangleIcon className="size-3.5" />
-                  {unhealthyChannels.length} 条上游渠道自动熔断中
+                  {t("{{count}} 条上游渠道自动熔断中", { count: unhealthyChannels.length })}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 font-medium text-success">
                   <CheckCircle2Icon className="size-3.5" />
-                  全部上游渠道健康在线
+                  {t("全部上游渠道健康在线")}
                 </span>
               )}
               <Link to="/console/admin/merchants" className="text-primary hover:underline">
-                查看
+                {t("查看")}
               </Link>
             </div>
           )}
@@ -345,9 +347,9 @@ export function AdminOverviewPage() {
           <div>
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
-                <h2 className="text-sm font-semibold">{rangeMeta.chartTitle}网关计费与流量分布</h2>
+                <h2 className="text-sm font-semibold">{t("{{chartTitle}}网关计费与流量分布", { chartTitle: rangeMeta.chartTitle })}</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  移动鼠标查看各时段成交额、平台抽成与请求负载（{overview?.timezone ?? "Asia/Shanghai"}）
+                  {t("移动鼠标查看各时段成交额、平台抽成与请求负载（{{value}}）", { value: overview?.timezone ?? "Asia/Shanghai" })}
                 </p>
               </div>
 
@@ -362,7 +364,7 @@ export function AdminOverviewPage() {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  流水 & 抽成
+                  {t("流水 & 抽成")}
                 </button>
                 <button
                   type="button"
@@ -374,7 +376,7 @@ export function AdminOverviewPage() {
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  请求 & Token
+                  {t("请求 & Token")}
                 </button>
               </div>
             </div>
@@ -384,23 +386,23 @@ export function AdminOverviewPage() {
               <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2 text-xs text-destructive">
                 <span>{overviewError}</span>
                 <Button size="xs" variant="outline" onClick={() => setOverviewToken((n) => n + 1)}>
-                  重试
+                  {t("重试")}
                 </Button>
               </div>
             )}
 
             <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-xs">
               <div>
-                <div className="text-muted-foreground">时段 ({activePoint?.label ?? "—"})</div>
+                <div className="text-muted-foreground">{t("时段 ({{value}})", { value: activePoint?.label ?? "—" })}</div>
                 <div className="mt-0.5 font-mono text-sm font-semibold">
                   {chartMetric === "revenue"
                     ? formatUsdFromMicros(activePoint?.gmv_micros ?? 0)
-                    : `${(activePoint?.requests ?? 0).toLocaleString("en-US")} 次`}
+                    : t("{{total}} 次", { total: (activePoint?.requests ?? 0).toLocaleString("en-US") })}
                 </div>
               </div>
               <div>
                 <div className="text-muted-foreground">
-                  {chartMetric === "revenue" ? "平台抽成" : "Token 吞吐"}
+                  {chartMetric === "revenue" ? t("平台抽成") : t("Token 吞吐")}
                 </div>
                 <div className="mt-0.5 font-mono text-sm font-semibold text-success">
                   {chartMetric === "revenue"
@@ -410,7 +412,7 @@ export function AdminOverviewPage() {
               </div>
               <div>
                 <div className="text-muted-foreground">
-                  {chartMetric === "revenue" ? "商户净入账" : "平均单次消耗"}
+                  {chartMetric === "revenue" ? t("商户净入账") : t("平均单次消耗")}
                 </div>
                 <div className="mt-0.5 font-mono text-sm font-semibold">
                   {chartMetric === "revenue"
@@ -470,7 +472,7 @@ export function AdminOverviewPage() {
             </div>
             {overview && totalRequests === 0 && (
               <p className="mt-2 text-center text-[12px] text-muted-foreground">
-                该时间范围内暂无网关调用记录
+                {t("该时间范围内暂无网关调用记录")}
               </p>
             )}
           </div>
@@ -487,17 +489,16 @@ export function AdminOverviewPage() {
             {ledgerBalanced ? (
               <span className="flex items-center gap-1.5 font-medium text-success">
                 <CheckCircle2Icon className="size-3.5 shrink-0" />
-                整数微美元账本对账一致
+                {t("整数微美元账本对账一致")}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 font-medium text-destructive">
                 <AlertTriangleIcon className="size-3.5 shrink-0" />
-                分账不平：差额 {formatUsdFromMicros(gmvMicros - merchantNetMicros - feeMicros)}
+                {t("分账不平：差额 {{amount}}", { amount: formatUsdFromMicros(gmvMicros - merchantNetMicros - feeMicros) })}
               </span>
             )}
             <span className="font-mono text-[12px] text-muted-foreground">
-              实付 {formatUsdFromMicros(gmvMicros)} = 商户 {formatUsdFromMicros(merchantNetMicros)} + 抽成{" "}
-              {formatUsdFromMicros(feeMicros)}
+              {t("实付 {{amount}} = 商户 {{amount2}} + 抽成 {{amount3}}", { amount: formatUsdFromMicros(gmvMicros), amount2: formatUsdFromMicros(merchantNetMicros), amount3: formatUsdFromMicros(feeMicros) })}
             </span>
           </div>
         </div>
@@ -506,7 +507,7 @@ export function AdminOverviewPage() {
         <div className="space-y-4 lg:col-span-5">
           {!canMerchants && !canFinance && (
             <div className="rounded-2xl border border-dashed bg-card p-6 text-center text-xs text-muted-foreground">
-              商户审核、渠道告警和提现待办需要对应模块的权限
+              {t("商户审核、渠道告警和提现待办需要对应模块的权限")}
             </div>
           )}
           {/* 1. 待审核入驻商户 */}
@@ -514,7 +515,7 @@ export function AdminOverviewPage() {
             <div className="rounded-2xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">待审核商户入驻</h2>
+                  <h2 className="text-sm font-semibold">{t("待审核商户入驻")}</h2>
                   <Badge variant={pendingMerchants.length > 0 ? "warning" : "secondary"}>
                     {pendingMerchants.length}
                   </Badge>
@@ -523,14 +524,14 @@ export function AdminOverviewPage() {
                   to="/console/admin/merchants"
                   className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                 >
-                  全部审核
+                  {t("全部审核")}
                   <ArrowRightIcon className="size-3" />
                 </Link>
               </div>
 
               {pendingMerchants.length === 0 ? (
                 <div className="mt-3 rounded-xl border border-dashed py-6 text-center text-xs text-muted-foreground">
-                  暂无待审核的商户申请
+                  {t("暂无待审核的商户申请")}
                 </div>
               ) : (
                 <div className="mt-3 space-y-2.5">
@@ -543,7 +544,7 @@ export function AdminOverviewPage() {
                         <div className="flex items-center gap-1.5">
                           <span className="truncate text-xs font-semibold">{m.name}</span>
                           <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
-                            {m.slug || "待分配前缀"}
+                            {m.slug || t("待分配前缀")}
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-1 text-[12px] text-muted-foreground">
@@ -556,7 +557,7 @@ export function AdminOverviewPage() {
                           variant="outline"
                           onClick={() => navigate("/console/admin/merchants")}
                         >
-                          去审核
+                          {t("去审核")}
                         </Button>
                       </div>
                     </div>
@@ -571,23 +572,23 @@ export function AdminOverviewPage() {
             <div className="rounded-2xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">上游渠道熔断巡检</h2>
+                  <h2 className="text-sm font-semibold">{t("上游渠道熔断巡检")}</h2>
                   {unhealthyChannels.length > 0 && (
-                    <Badge variant="destructive">{unhealthyChannels.length} 异常</Badge>
+                    <Badge variant="destructive">{t("{{count}} 异常", { count: unhealthyChannels.length })}</Badge>
                   )}
                 </div>
                 <Link
                   to="/console/admin/merchants?tab=channels"
                   className="text-xs text-muted-foreground hover:text-foreground"
                 >
-                  渠道监控
+                  {t("渠道监控")}
                 </Link>
               </div>
 
               {unhealthyChannels.length === 0 ? (
                 <div className="mt-3 flex items-center gap-2 rounded-xl border border-success/25 bg-success/8 px-3 py-2.5 text-xs text-success">
                   <CheckCircle2Icon className="size-4 shrink-0" />
-                  <span>当前无熔断告警渠道，网关探针全部正常</span>
+                  <span>{t("当前无熔断告警渠道，网关探针全部正常")}</span>
                 </div>
               ) : (
                 <div className="mt-3 space-y-2">
@@ -610,25 +611,25 @@ export function AdminOverviewPage() {
                               probeChannel(ch.id)
                                 .then((saved) => {
                                   if (saved.status === "unhealthy") {
-                                    toast.error(saved.last_error ?? "上游仍不可用", `渠道 ${ch.name} 重测失败`)
+                                    toast.error(localizeCheckError(saved.last_error ?? t("上游仍不可用")), t("渠道 {{name}} 重测失败", { name: ch.name }))
                                   } else {
                                     toast.success(
-                                      `渠道 ${ch.name} 测速正常（${saved.last_latency_ms ?? "—"} ms）`,
-                                      "探针重测成功",
+                                      t("渠道 {{name}} 测速正常（{{value}} ms）", { name: ch.name, value: saved.last_latency_ms ?? "—" }),
+                                      t("探针重测成功"),
                                     )
                                   }
                                 })
                                 .catch((error: unknown) =>
-                                  toast.error(errorMessage(error, "测速失败，请稍后重试"), "测速失败"),
+                                  toast.error(errorMessage(error, t("测速失败，请稍后重试")), t("测速失败")),
                                 )
                             }}
                           >
                             <RefreshCwIcon />
-                            重测恢复
+                            {t("重测恢复")}
                           </Button>
                         </div>
                         <div className="mt-1 text-[12px] text-muted-foreground">
-                          商户：{ch.merchant_name} · {ch.last_error ?? "未知错误"}
+                          {t("商户：{{merchant_name}} · {{value}}", { merchant_name: ch.merchant_name, value: localizeCheckError(ch.last_error ?? t("未知错误")) })}
                         </div>
                       </div>
                     )
@@ -638,7 +639,7 @@ export function AdminOverviewPage() {
                       to="/console/admin/merchants?tab=channels"
                       className="block text-center text-xs font-medium text-primary hover:underline"
                     >
-                      查看全部 {unhealthyChannels.length} 条
+                      {t("查看全部 {{count}} 条", { count: unhealthyChannels.length })}
                     </Link>
                   )}
                 </div>
@@ -651,14 +652,14 @@ export function AdminOverviewPage() {
             <div className="rounded-2xl border bg-card p-4 shadow-2xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold">商户提现队列</h2>
-                  <Badge variant="outline">{withdrawalQueueTotal} 笔待办</Badge>
+                  <h2 className="text-sm font-semibold">{t("商户提现队列")}</h2>
+                  <Badge variant="outline">{t("{{withdrawalQueueTotal}} 笔待办", { withdrawalQueueTotal })}</Badge>
                 </div>
                 <Link
                   to="/console/admin/finance"
                   className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                 >
-                  财务审核
+                  {t("财务审核")}
                   <ArrowUpRightIcon className="size-3" />
                 </Link>
               </div>
@@ -666,7 +667,7 @@ export function AdminOverviewPage() {
               <div className="mt-3 space-y-2">
                 {withdrawalQueue.length === 0 && (
                   <div className="rounded-xl border border-dashed bg-background px-3 py-4 text-center text-xs text-muted-foreground">
-                    暂无待审核或待打款的提现申请
+                    {t("暂无待审核或待打款的提现申请")}
                   </div>
                 )}
                 {withdrawalQueue.map((wd) => (
@@ -682,8 +683,7 @@ export function AdminOverviewPage() {
                         </span>
                       </div>
                       <div className="mt-0.5 text-[12px] text-muted-foreground">
-                        实打 {formatMoneyByCurrency(wd.payout_amount_micros, wd.payout_currency)} ·{" "}
-                        {formatTimestampMinutes(wd.created_at_ms)}
+                        {t("实打 {{moneyByCurrency}} · {{time}}", { moneyByCurrency: formatMoneyByCurrency(wd.payout_amount_micros, wd.payout_currency), time: formatTimestampMinutes(wd.created_at_ms) })}
                       </div>
                     </div>
                     <div className="text-right">
@@ -694,7 +694,7 @@ export function AdminOverviewPage() {
                         variant={wd.status === "pending" ? "warning" : "default"}
                         className="mt-0.5 text-[11px]"
                       >
-                        {wd.status === "pending" ? "待审核" : "待打款"}
+                        {wd.status === "pending" ? t("待审核") : t("待打款")}
                       </Badge>
                     </div>
                   </div>
@@ -709,9 +709,9 @@ export function AdminOverviewPage() {
       <div className="rounded-2xl border bg-card shadow-2xs">
         <div className="flex flex-col justify-between gap-2 border-b px-5 py-4 sm:flex-row sm:items-center">
           <div>
-            <h2 className="text-sm font-semibold">标准模型市场供给与最低倍率快照</h2>
+            <h2 className="text-sm font-semibold">{t("标准模型市场供给与最低倍率快照")}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              实付单价 = 平台基准单价 × 长上下文倍数 × 分时倍数 × 商户倍率
+              {t("实付单价 = 平台基准单价 × 长上下文倍数 × 分时倍数 × 商户倍率")}
             </p>
           </div>
           {canModels && (
@@ -719,7 +719,7 @@ export function AdminOverviewPage() {
               to="/console/admin/models"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
             >
-              管理全部模型与分时策略
+              {t("管理全部模型与分时策略")}
               <ArrowRightIcon className="size-3.5" />
             </Link>
           )}
@@ -729,12 +729,12 @@ export function AdminOverviewPage() {
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b bg-muted/40 text-muted-foreground">
-                <th className="px-5 py-3 font-medium">标准模型</th>
-                <th className="px-4 py-3 font-medium">基准输入 / 输出 (/1M)</th>
-                <th className="px-4 py-3 font-medium">计费策略</th>
-                <th className="px-4 py-3 font-medium">在售商户</th>
-                <th className="px-4 py-3 font-medium">全网最低倍率 (折算输入)</th>
-                <th className="px-4 py-3 font-medium text-right">今日请求 / 均值 TTFT</th>
+                <th className="px-5 py-3 font-medium">{t("标准模型")}</th>
+                <th className="px-4 py-3 font-medium">{t("基准输入 / 输出 (/1M)")}</th>
+                <th className="px-4 py-3 font-medium">{t("计费策略")}</th>
+                <th className="px-4 py-3 font-medium">{t("在售商户")}</th>
+                <th className="px-4 py-3 font-medium">{t("全网最低倍率 (折算输入)")}</th>
+                <th className="px-4 py-3 font-medium text-right">{t("今日请求 / 均值 TTFT")}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -763,7 +763,7 @@ export function AdminOverviewPage() {
                         <div className="flex flex-wrap gap-1">
                           {model.cache_read_price_micros !== null && (
                             <Badge variant="outline">
-                              缓存读 {formatUnitPrice(model.cache_read_price_micros)}
+                              {t("缓存读 {{unitPrice}}", { unitPrice: formatUnitPrice(model.cache_read_price_micros) })}
                             </Badge>
                           )}
                           {model.long_context_enabled && model.long_context_threshold && (
@@ -776,16 +776,16 @@ export function AdminOverviewPage() {
                           {activeTimePrice && (
                             <Badge variant="success">
                               <ClockIcon />
-                              闲时 {formatMultiplierFromBps(activeTimePrice.input_multiplier_bps)}
+                              {t("闲时 {{multiplier}}", { multiplier: formatMultiplierFromBps(activeTimePrice.input_multiplier_bps) })}
                             </Badge>
                           )}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 font-mono">
                         {offerCount > 0 ? (
-                          <span>{offerCount} 家在售</span>
+                          <span>{t("{{offerCount}} 家在售", { offerCount })}</span>
                         ) : (
-                          <span className="text-muted-foreground">暂无报价</span>
+                          <span className="text-muted-foreground">{t("暂无报价")}</span>
                         )}
                       </td>
                       <td className="px-4 py-3.5">

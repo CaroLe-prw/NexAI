@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Pagination } from "@/components/ui/pagination"
 import { formatMultiplierFromBps } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import {
   formatSubsidyAmount,
   listMerchantSubsidies,
@@ -16,13 +16,13 @@ import { formatTimestampSeconds } from "@/lib/usage"
 import { usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
-const KIND_OPTIONS: readonly (readonly ["all" | SubsidyKind, string])[] = [
+const KIND_OPTIONS: readonly (readonly ["all" | SubsidyKind, string])[] = localized(() => [
   ["all", t("全部")],
   ["probe", SUBSIDY_KIND_LABEL.probe],
   ["pelican", SUBSIDY_KIND_LABEL.pelican],
   ["candy", SUBSIDY_KIND_LABEL.candy],
   ["fingerprint", SUBSIDY_KIND_LABEL.fingerprint],
-]
+])
 
 function TokenCount({ reported, billed }: { reported: number; billed: number }) {
   return (

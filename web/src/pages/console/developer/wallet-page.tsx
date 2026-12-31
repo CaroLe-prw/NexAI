@@ -30,7 +30,7 @@ import {
   usdInputToMicros,
   formatMicrosExact,
 } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import { localizeMemo } from "@/lib/server-text"
 import {
   listPaymentMethodOptions,
@@ -74,11 +74,11 @@ import {
 } from "./wallet-shared"
 
 const CURRENCY_ORDER: readonly PayCurrency[] = ["CNY", "USDT", "USD"]
-const CURRENCY_LABEL: Record<PayCurrency, string> = {
+const CURRENCY_LABEL: Record<PayCurrency, string> = localized(() => ({
   CNY: t("人民币 CNY"),
   USDT: "USDT",
   USD: t("美元 USD"),
-}
+}))
 const CENT_MICROS = 10_000
 const RETURN_POLL_INTERVAL_MS = 3_000
 const RETURN_POLL_ATTEMPTS = 40

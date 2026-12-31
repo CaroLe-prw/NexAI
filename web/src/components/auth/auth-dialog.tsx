@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { t } from "@/lib/i18n";
+import { localized, t } from "@/lib/i18n";
 import { errorMessage } from "@/lib/api";
 import {
   forgotPassword,
@@ -31,7 +31,7 @@ import { useToast } from "@/providers/toast-context";
 
 import { InviteCodeField } from "./invite-code-field";
 
-const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
+const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = localized(() => ({
   login: {
     title: t("欢迎回到 GoLLM"),
     sub: t("登录以管理你的 API Key 或商户模型倍率"),
@@ -47,7 +47,7 @@ const COPY: Record<AuthMode, { title: string; sub: string; submit: string }> = {
     sub: t("输入注册邮箱，我们将发送重置密码链接"),
     submit: t("发送重置链接"),
   },
-};
+}));
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CODE_COOLDOWN_SECONDS = 60;

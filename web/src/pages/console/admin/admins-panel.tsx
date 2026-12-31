@@ -13,6 +13,7 @@ import {
 } from "@/lib/admin-access"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes } from "@/lib/format"
+import { localized, t } from "@/lib/i18n"
 import { isAbortError, usePagedList, type PageRequest } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
@@ -21,11 +22,11 @@ import { AdminGrantDialog, AdminRevokeDialog } from "./admin-grant-dialog"
 const ACTION_META: Record<
   AdminGrantLog["action"],
   { label: string; variant: "success" | "default" | "destructive" }
-> = {
-  granted: { label: "设为管理员", variant: "success" },
-  updated: { label: "修改权限", variant: "default" },
-  revoked: { label: "移除", variant: "destructive" },
-}
+> = localized(() => ({
+  granted: { label: t("设为管理员"), variant: "success" },
+  updated: { label: t("修改权限"), variant: "default" },
+  revoked: { label: t("移除"), variant: "destructive" },
+}))
 
 export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged: () => void }) {
   const [admins, setAdmins] = useState<AdminGrant[] | null>(null)
@@ -37,7 +38,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
     (page: PageRequest, signal?: AbortSignal) => listAdminGrantLogs(page, signal),
     [],
   )
-  const logs = usePagedList(loadLogs, true, "变更记录加载失败")
+  const logs = usePagedList(loadLogs, true, t("变更记录加载失败"))
 
   useEffect(() => {
     const controller = new AbortController()
@@ -47,7 +48,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
         setError(null)
       })
       .catch((cause: unknown) => {
-        if (!isAbortError(cause)) setError(errorMessage(cause, "管理员列表加载失败"))
+        if (!isAbortError(cause)) setError(errorMessage(cause, t("管理员列表加载失败")))
       })
     return () => controller.abort()
   }, [reloadToken])
@@ -64,11 +65,11 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted-foreground">
-          超级管理员拥有全部权限；普通管理员只能使用勾选的模块。权限变更立即生效
+          {t("超级管理员拥有全部权限；普通管理员只能使用勾选的模块。权限变更立即生效")}
         </p>
         <Button size="sm" onClick={onAdd}>
           <UserPlusIcon />
-          从用户列表添加
+          {t("从用户列表添加")}
         </Button>
       </div>
 
@@ -84,7 +85,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                   className="mt-3"
                   onClick={() => setReloadToken((n) => n + 1)}
                 >
-                  重试
+                  {t("重试")}
                 </Button>
               </>
             ) : (
@@ -96,12 +97,12 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
             <table className="w-full min-w-[860px] text-left text-xs">
               <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">账号</th>
-                  <th className="px-4 py-3 font-medium">类型</th>
-                  <th className="px-4 py-3 font-medium">可用模块</th>
-                  <th className="px-4 py-3 font-medium">授权人 / 时间</th>
-                  <th className="px-4 py-3 font-medium">最近登录</th>
-                  <th className="px-4 py-3 text-right font-medium">操作</th>
+                  <th className="px-4 py-3 font-medium">{t("账号")}</th>
+                  <th className="px-4 py-3 font-medium">{t("类型")}</th>
+                  <th className="px-4 py-3 font-medium">{t("可用模块")}</th>
+                  <th className="px-4 py-3 font-medium">{t("授权人 / 时间")}</th>
+                  <th className="px-4 py-3 font-medium">{t("最近登录")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -110,8 +111,8 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1.5 font-semibold">
                         {admin.email}
-                        {admin.is_self && <Badge variant="outline">你</Badge>}
-                        {admin.status !== "active" && <Badge variant="destructive">已禁用</Badge>}
+                        {admin.is_self && <Badge variant="outline">{t("你")}</Badge>}
+                        {admin.status !== "active" && <Badge variant="destructive">{t("已禁用")}</Badge>}
                       </div>
                       {admin.display_name && (
                         <div className="mt-0.5 text-muted-foreground">{admin.display_name}</div>
@@ -119,11 +120,11 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                     </td>
                     <td className="px-4 py-3">
                       <Badge variant={admin.is_super ? "default" : "secondary"}>
-                        {admin.is_super ? "超级管理员" : "普通管理员"}
+                        {admin.is_super ? t("超级管理员") : t("普通管理员")}
                       </Badge>
                     </td>
                     <td className="max-w-72 px-4 py-3 leading-relaxed text-muted-foreground">
-                      {admin.is_super ? "全部" : moduleLabels(admin.modules)}
+                      {admin.is_super ? t("全部") : moduleLabels(admin.modules)}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       <div>{admin.granted_by_email ?? "—"}</div>
@@ -136,18 +137,18 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       {admin.is_self ? (
-                        <span className="text-muted-foreground">不能修改自己</span>
+                        <span className="text-muted-foreground">{t("不能修改自己")}</span>
                       ) : (
                         <div className="inline-flex items-center gap-1.5">
                           <Button
                             size="xs"
                             variant="outline"
                             disabled={admin.status !== "active"}
-                            title={admin.status !== "active" ? "账号已禁用，请先启用" : undefined}
+                            title={admin.status !== "active" ? t("账号已禁用，请先启用") : undefined}
                             onClick={() => setEditing(admin)}
                           >
                             <PencilIcon />
-                            改权限
+                            {t("改权限")}
                           </Button>
                           <Button
                             size="xs"
@@ -156,7 +157,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                             onClick={() => setRevoking(admin)}
                           >
                             <UserMinusIcon />
-                            移除
+                            {t("移除")}
                           </Button>
                         </div>
                       )}
@@ -171,7 +172,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
 
       <div className="rounded-2xl border bg-card shadow-2xs">
         <div className="flex items-center gap-2 border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">变更记录</h2>
+          <h2 className="text-sm font-semibold">{t("变更记录")}</h2>
           <Badge variant="outline">{logs.total}</Badge>
         </div>
         {logs.items.length === 0 ? (
@@ -179,7 +180,7 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
             {logs.loading ? (
               <Loader2Icon className="mx-auto size-5 animate-spin" />
             ) : (
-              (logs.error ?? "还没有变更记录")
+              (logs.error ?? t("还没有变更记录"))
             )}
           </div>
         ) : (
@@ -188,11 +189,11 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
               <table className="w-full min-w-[760px] text-left text-xs">
                 <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                   <tr>
-                    <th className="px-4 py-3 font-medium">时间</th>
-                    <th className="px-4 py-3 font-medium">操作人</th>
-                    <th className="px-4 py-3 font-medium">动作</th>
-                    <th className="px-4 py-3 font-medium">对象</th>
-                    <th className="px-4 py-3 font-medium">权限</th>
+                    <th className="px-4 py-3 font-medium">{t("时间")}</th>
+                    <th className="px-4 py-3 font-medium">{t("操作人")}</th>
+                    <th className="px-4 py-3 font-medium">{t("动作")}</th>
+                    <th className="px-4 py-3 font-medium">{t("对象")}</th>
+                    <th className="px-4 py-3 font-medium">{t("权限")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -209,8 +210,8 @@ export function AdminsPanel({ onAdd, onChanged }: { onAdd: () => void; onChanged
                         </td>
                         <td className="px-4 py-3">{log.target_email}</td>
                         <td className="px-4 py-3 text-muted-foreground">
-                          {log.action === "revoked" && "原权限："}
-                          {log.is_super ? "超级管理员" : moduleLabels(log.modules)}
+                          {log.action === "revoked" && t("原权限：")}
+                          {log.is_super ? t("超级管理员") : moduleLabels(log.modules)}
                         </td>
                       </tr>
                     )

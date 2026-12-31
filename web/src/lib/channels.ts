@@ -1,6 +1,6 @@
 import { request } from "./api"
 
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 
 export type ChannelProtocol = "openai" | "anthropic" | "gemini"
 export type ChannelStatus = "active" | "disabled" | "unhealthy"
@@ -13,7 +13,7 @@ export const TIME_PRICE_MODES: readonly {
   value: TimePriceMode
   label: string
   description: string
-}[] = [
+}[] = localized(() => [
   {
     value: "platform",
     label: t("跟随平台"),
@@ -29,7 +29,7 @@ export const TIME_PRICE_MODES: readonly {
     label: t("始终峰价"),
     description: t("全天按分时规则中的最高倍率计费，用户在闲时也按峰价付费。"),
   },
-]
+])
 
 export type ChannelListing = {
   id: string

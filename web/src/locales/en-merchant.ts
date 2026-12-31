@@ -409,6 +409,7 @@ export const merchantMessages = {
   "打款完成 {{time}}": "Paid {{time}}",
   "手续费 {{amount}} · 到账": "Fee {{amount}} · you receive",
   "{{label}}：": "{{label}}: ",
+  "{{label}}：{{value}}": "{{label}}: {{value}}",
   "打款流水号：": "Payment reference: ",
   "驳回原因：{{reject_reason}}（冻结金额已退回可提现余额）":
     "Rejected: {{reject_reason}} (the amount on hold is back in your available balance)",
