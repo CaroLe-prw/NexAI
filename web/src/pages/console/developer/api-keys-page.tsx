@@ -20,7 +20,7 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
@@ -43,6 +43,7 @@ import {
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
 import { localized, t } from "@/lib/i18n"
+import { DOCS_PATH } from "@/lib/docs-path"
 import { getMarket, merchantCode, type MarketMerchant, type MarketVendorOrder } from "@/lib/market"
 import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
@@ -355,7 +356,10 @@ export function ApiKeysPage() {
     setReloadToken((t) => t + 1)
   }
 
-  const guideSnippet = buildIntegrationSnippet(guideProtocol, "sk-YOUR_API_KEY")
+  const guideModel = channels
+    .flatMap((channel) => channel.listings)
+    .find((l) => l.protocol === "openai" && !l.is_image && l.available)?.base_model_id
+  const guideSnippet = buildIntegrationSnippet(guideProtocol, "sk-YOUR_API_KEY", guideModel)
 
   return (
     <TooltipProvider>
@@ -375,6 +379,12 @@ export function ApiKeysPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={DOCS_PATH}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              {t("使用文档")}
+            </Link>
             <Button variant="outline" onClick={() => setGuideOpen((v) => !v)}>
               <TerminalIcon />
               {guideOpen ? t("收起接入指南") : t("快速接入指南")}

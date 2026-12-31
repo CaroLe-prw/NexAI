@@ -8,6 +8,7 @@ import { useAuth } from "@/providers/auth-context"
 import { useTheme } from "@/providers/theme-context"
 import { useToast } from "@/providers/toast-context"
 
+import { DOCS_PATH } from "@/lib/docs-path"
 import { t } from "@/lib/i18n"
 
 export function SiteHeader() {
@@ -16,21 +17,29 @@ export function SiteHeader() {
   const { user, status, openAuthDialog, logout } = useAuth()
   const { toast } = useToast()
   const isDark = theme === "dark"
-  const onMarket = useLocation().pathname === "/market"
+  const { pathname } = useLocation()
+  const onMarket = pathname === "/market"
+  const onDocs = pathname === DOCS_PATH || pathname.startsWith(`${DOCS_PATH}/`)
   const redirectTo = onMarket ? "/console/market" : undefined
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
         <div className="flex items-center gap-3 sm:gap-6">
-          <Logo />
-          <Link
-            to="/market"
-            aria-current={onMarket ? "page" : undefined}
-            className="text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary sm:text-sm"
-          >
-            {t("模型广场")}
-          </Link>
+          <Logo compact />
+          {[
+            { to: "/market", label: t("模型广场"), active: onMarket },
+            { to: DOCS_PATH, label: t("文档"), active: onDocs },
+          ].map(({ to, label, active }) => (
+            <Link
+              key={to}
+              to={to}
+              aria-current={active ? "page" : undefined}
+              className="text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground aria-[current=page]:text-primary sm:text-sm"
+            >
+              {label}
+            </Link>
+          ))}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
@@ -58,7 +67,7 @@ export function SiteHeader() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs text-muted-foreground"
+                className="hidden text-xs text-muted-foreground sm:inline-flex"
                 onClick={async () => {
                   await logout()
                   toast(t("已退出登录"))

@@ -26,11 +26,15 @@ export function LogoMark({ className }: { className?: string }) {
   )
 }
 
-export function Logo({ to = "/" }: { to?: string }) {
+export function Logo({ to = "/", compact = false }: { to?: string; compact?: boolean }) {
   return (
     <Link to={to} className="flex shrink-0 items-center gap-2.5">
       <LogoMark />
-      <span className="text-base font-bold tracking-tight">GoLLM</span>
+      <span
+        className={cn("text-base font-bold tracking-tight", compact && "sr-only sm:not-sr-only")}
+      >
+        GoLLM
+      </span>
     </Link>
   )
 }

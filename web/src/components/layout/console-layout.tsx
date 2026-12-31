@@ -2,6 +2,7 @@ import {
   ActivityIcon,
   ArrowLeftIcon,
   BanknoteIcon,
+  BookOpenIcon,
   BoxesIcon,
   CompassIcon,
   EyeIcon,
@@ -37,6 +38,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
 import { canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
+import { DOCS_PATH } from "@/lib/docs-path"
 import { localized, t } from "@/lib/i18n"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
 import { useNotices } from "@/lib/use-notices"
@@ -60,6 +62,7 @@ const DEVELOPER_ITEMS: NavItem[] = localized(() => [
   { to: "/console/keys", label: t("API 密钥"), icon: KeyRoundIcon },
   { to: "/console/wallet", label: t("钱包与充值"), icon: WalletIcon },
   { to: "/console/usage", label: t("调用明细"), icon: ActivityIcon },
+  { to: DOCS_PATH, label: t("使用文档"), icon: BookOpenIcon },
 ])
 
 const ACCOUNT_ITEMS: NavItem[] = localized(() => [

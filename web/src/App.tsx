@@ -77,6 +77,9 @@ const OAuthCallbackPage = lazy(() =>
 const LegalPage = lazy(() =>
   import("@/pages/legal-page").then((m) => ({ default: m.LegalPage })),
 )
+const DocsPage = lazy(() =>
+  import("@/pages/docs-page").then((m) => ({ default: m.DocsPage })),
+)
 const AdminNoticesPage = lazy(() =>
   import("@/pages/console/admin/notices-page").then((m) => ({ default: m.AdminNoticesPage })),
 )
@@ -159,6 +162,14 @@ function LocalizedApp() {
               }
             />
           ))}
+          <Route
+            path="/docs/:slug?"
+            element={
+              <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                <DocsPage />
+              </Suspense>
+            }
+          />
           <Route
             path="/market"
             element={

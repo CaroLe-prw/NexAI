@@ -1,5 +1,6 @@
 import { Link } from "react-router"
 
+import { DOCS_PATH } from "@/lib/docs-path"
 import { t } from "@/lib/i18n"
 import { LEGAL_META } from "@/lib/legal"
 
@@ -12,7 +13,10 @@ export function SiteFooter() {
           <span>·</span>
           <span>{t("多商户 AI 模型聚合网关")}</span>
         </div>
-        <nav aria-label={t("协议")} className="flex items-center gap-4">
+        <nav aria-label={t("文档与协议")} className="flex items-center gap-4">
+          <Link to={DOCS_PATH} className="hover:text-foreground hover:underline">
+            {t("使用文档")}
+          </Link>
           {Object.values(LEGAL_META).map(({ title, path }) => (
             <Link key={path} to={path} className="hover:text-foreground hover:underline">
               {title}

@@ -157,13 +157,17 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 const MIN_MS = 60 * 1000
 
-export function buildIntegrationSnippet(protocol: SnippetProtocol, apiKey: string): string {
+export function buildIntegrationSnippet(
+  protocol: SnippetProtocol,
+  apiKey: string,
+  model = "YOUR_MODEL_ID",
+): string {
   if (protocol === "curl") {
     return `curl ${GATEWAY_BASE_URL}/chat/completions \\
   -H "Authorization: Bearer ${apiKey}" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "claude-sonnet-4-5",
+    "model": "${model}",
     "messages": [{"role": "user", "content": "Hello GoLLM"}]
   }'`
   }
@@ -177,7 +181,7 @@ client = OpenAI(
 )
 
 resp = client.chat.completions.create(
-    model="gpt-4o",
+    model="${model}",
     messages=[{"role": "user", "content": "Hello GoLLM"}],
 )
 print(resp.choices[0].message.content)`
