@@ -1,7 +1,7 @@
 use common::{sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
 
-use crate::billing::TokenUsage;
+use common::billing::TokenUsage;
 
 #[derive(Debug, Default)]
 struct RawUsage {

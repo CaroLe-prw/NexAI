@@ -247,6 +247,7 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
         &row.base_model_id,
         &row.upstream_model,
         fingerprint_limits(state),
+        &mut Vec::new(),
     )
     .await;
     if let Err(error) = fingerprint::save(&state.db, row.id, &row.upstream_model, &result).await {

@@ -98,6 +98,7 @@ export type MerchantWallet = {
   balance_micros: number
   frozen_micros: number
   earning_total_micros: number
+  subsidy_total_micros: number
   withdrawn_total_micros: number
   in_progress_count: number
   writable: boolean
@@ -129,6 +130,7 @@ const EMPTY_WALLET: MerchantWallet = {
   balance_micros: 0,
   frozen_micros: 0,
   earning_total_micros: 0,
+  subsidy_total_micros: 0,
   withdrawn_total_micros: 0,
   in_progress_count: 0,
   writable: false,

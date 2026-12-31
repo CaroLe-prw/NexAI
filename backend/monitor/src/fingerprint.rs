@@ -7,7 +7,10 @@ use lmfpd::{Analysis, Challenge, Decision, Detector, LoadOptions, Output, genera
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::probe::{ChannelProber, ChatSpec, ErrorKind, ProbeResult};
+use crate::{
+    probe::{ChannelProber, ChatSpec, ErrorKind, ProbeResult},
+    subsidy::TokenSpend,
+};
 
 const BANK: &[u8] = include_bytes!("../assets/fingerprint/unified_bank.json");
 const DETECTOR: &[u8] = include_bytes!("../assets/fingerprint/shared_detector.bin");
@@ -125,6 +128,7 @@ pub async fn check(
     base_model_id: &str,
     upstream_model: &str,
     limits: Limits,
+    spends: &mut Vec<TokenSpend>,
 ) -> Result<Report, String> {
     let challenges = generate_challenges(CHALLENGE_COUNT).map_err(|error| {
         tracing::error!(%error, "failed to generate fingerprint challenges");
@@ -136,6 +140,7 @@ pub async fn check(
         &challenges,
         thinks_by_default(base_model_id),
         limits.question,
+        spends,
     );
     let outputs = tokio::time::timeout(limits.total, sampling)
         .await
@@ -161,6 +166,7 @@ async fn sample_all(
     challenges: &[Challenge],
     disable_thinking: bool,
     question_timeout: Duration,
+    spends: &mut Vec<TokenSpend>,
 ) -> Result<Vec<Output>, String> {
     let mut outputs = Vec::with_capacity(challenges.len());
     for (index, challenge) in challenges.iter().enumerate() {
@@ -170,6 +176,7 @@ async fn sample_all(
             challenge,
             disable_thinking,
             question_timeout,
+            spends,
         );
         let output = tokio::time::timeout(question_timeout, sampling)
             .await
@@ -191,6 +198,7 @@ async fn sample(
     challenge: &Challenge,
     disable_thinking: bool,
     timeout: Duration,
+    spends: &mut Vec<TokenSpend>,
 ) -> Result<Output, String> {
     let mut attempt = 1;
     loop {
@@ -204,6 +212,7 @@ async fn sample(
         };
         let result = prober.probe(model, spec).await;
         if result.ok() {
+            spends.extend(TokenSpend::of(&result));
             return Ok(Output {
                 text: result.output.unwrap_or_default(),
                 expected_count: challenge.expected_count,
@@ -543,7 +552,7 @@ mod tests {
     async fn ask(url: &str, timeout: Duration) -> Result<Vec<Output>, String> {
         let prober = ChannelProber::for_test(Protocol::OpenAi, url);
         let challenges = generate_challenges(CHALLENGE_COUNT).unwrap();
-        sample_all(&prober, "m", &challenges, false, timeout).await
+        sample_all(&prober, "m", &challenges, false, timeout, &mut Vec::new()).await
     }
 
     #[tokio::test]

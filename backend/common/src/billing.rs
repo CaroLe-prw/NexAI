@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 const UNIT_BPS: i32 = 10_000;
@@ -185,6 +186,57 @@ fn scale(amount: i128, long_context: i32, time: i32, multiplier: i32) -> Option<
         .checked_mul(i128::from(long_context))?
         .checked_mul(i128::from(time))?
         .checked_mul(i128::from(multiplier))
+}
+
+pub async fn load_pricing(db: &PgPool, id: &str) -> Result<Option<ModelPricing>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT b.id, b.context_length, b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
+            b.cache_write_5m_price_micros, b.cache_write_1h_price_micros, b.long_context_enabled,
+            b.long_context_threshold, b.long_context_input_multiplier_bps,
+            b.long_context_output_multiplier_bps, tp.id AS time_price_id,
+            tp.input_multiplier_bps AS time_input_bps, tp.output_multiplier_bps AS time_output_bps,
+            low.id AS low_time_price_id, low.input_multiplier_bps AS low_time_input_bps,
+            low.output_multiplier_bps AS low_time_output_bps,
+            high.id AS high_time_price_id, high.input_multiplier_bps AS high_time_input_bps,
+            high.output_multiplier_bps AS high_time_output_bps
+         FROM base_models b
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             CROSS JOIN LATERAL (
+                 SELECT moment::time AS at, EXTRACT(ISODOW FROM moment)::smallint AS weekday
+                 FROM (SELECT now() AT TIME ZONE t.timezone AS moment) clock
+             ) local
+             WHERE t.base_model_id = b.id AND t.is_active AND local.weekday = ANY(t.weekdays)
+               AND EXISTS (
+                   SELECT 1 FROM unnest(t.start_times, t.end_times) AS w(start_at, end_at)
+                   WHERE CASE WHEN w.start_at < w.end_at
+                              THEN local.at >= w.start_at AND local.at < w.end_at
+                              ELSE local.at >= w.start_at OR local.at < w.end_at END)
+             ORDER BY t.id
+             LIMIT 1
+         ) tp ON true
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps < 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps, t.id
+             LIMIT 1
+         ) low ON true
+         LEFT JOIN LATERAL (
+             SELECT t.id, t.input_multiplier_bps, t.output_multiplier_bps
+             FROM base_model_time_prices t
+             WHERE t.base_model_id = b.id AND t.is_active
+               AND t.input_multiplier_bps + t.output_multiplier_bps > 20000
+             ORDER BY t.input_multiplier_bps + t.output_multiplier_bps DESC, t.id
+             LIMIT 1
+         ) high ON true
+         WHERE b.id = $1 AND b.is_active",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
 
 #[cfg(test)]

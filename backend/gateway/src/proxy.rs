@@ -20,7 +20,6 @@ use uuid::Uuid;
 use self::attempt::{Failure, attempt};
 use crate::{
     auth::{self, AuthedKey},
-    billing::{ModelPricing, TimePriceMode, TokenUsage, bill},
     catalog,
     error::{GatewayError, set_request_id},
     hold::{self, HoldRequest},
@@ -31,6 +30,7 @@ use crate::{
     state::AppState,
     traffic,
 };
+use common::billing::{ModelPricing, TimePriceMode, TokenUsage, bill};
 
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 500;

@@ -5,11 +5,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{
-    billing::{Bill, TokenUsage},
-    hold,
-    state::AppState,
-};
+use crate::{hold, state::AppState};
+use common::billing::{Bill, TokenUsage};
 
 const PENDING_KEY: &str = "gateway:settle:pending";
 const RECOVERY_INTERVAL: Duration = Duration::from_secs(60);

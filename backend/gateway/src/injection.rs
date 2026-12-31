@@ -1,7 +1,7 @@
 use common::upstream::Protocol;
 use serde_json::Value;
 
-use crate::billing::TokenUsage;
+use common::billing::TokenUsage;
 
 const MAX_TEXT_BYTES: usize = 800;
 const MAX_MESSAGES: i64 = 8;

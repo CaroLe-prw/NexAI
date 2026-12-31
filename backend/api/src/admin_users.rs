@@ -644,6 +644,7 @@ fn ledger_group_kinds(raw: Option<String>) -> Result<Option<Vec<String>>, ApiErr
         Some("usage") => &["usage"],
         Some("earning") => &["earning"],
         Some("refund") => &["refund"],
+        Some("subsidy") => &["probe_subsidy"],
         Some("withdraw") => &["withdraw_freeze", "withdraw_release", "withdraw_paid"],
         Some(_) => return Err(ApiError::BadRequest),
     };

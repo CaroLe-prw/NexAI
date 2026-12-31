@@ -6,7 +6,11 @@ use tokio::{sync::Semaphore, task::JoinSet, time::MissedTickBehavior};
 use uuid::Uuid;
 
 use super::{Limits, REFUSED_PREFIX, Report, check, save, save_unsupported};
-use crate::{probe::ChannelProber, state::MonitorState};
+use crate::{
+    probe::ChannelProber,
+    state::MonitorState,
+    subsidy::{self, SubsidyKind, TokenSpend},
+};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 const RETRY_FAILED_SECS: f64 = 3600.0;
@@ -124,7 +128,17 @@ async fn run_target(state: &MonitorState, target: &TargetRow) -> Result<(), sqlx
             return Ok(());
         }
     }
-    let result = measure(state, target).await;
+    let mut spends = Vec::new();
+    let result = measure(state, target, &mut spends).await;
+    for spend in spends {
+        subsidy::record(
+            state,
+            target.listing_id,
+            SubsidyKind::Fingerprint,
+            Some(spend),
+        )
+        .await;
+    }
     if let Err(detail) = &result {
         tracing::info!(listing_id = %target.listing_id, detail, "fingerprint check failed");
     }
@@ -137,7 +151,11 @@ async fn run_target(state: &MonitorState, target: &TargetRow) -> Result<(), sqlx
     .await
 }
 
-async fn measure(state: &MonitorState, target: &TargetRow) -> Result<Report, String> {
+async fn measure(
+    state: &MonitorState,
+    target: &TargetRow,
+    spends: &mut Vec<TokenSpend>,
+) -> Result<Report, String> {
     let protocol = Protocol::parse(&target.protocol).ok_or("渠道协议无效")?;
     let api_key = state
         .cipher
@@ -161,6 +179,7 @@ async fn measure(state: &MonitorState, target: &TargetRow) -> Result<Report, Str
             question: check_timeout(state),
             total: check_timeout(state),
         },
+        spends,
     )
     .await
 }

@@ -12,6 +12,7 @@ use crate::{
     metrics,
     probe::{ChannelProber, ChatSpec, ErrorKind, ProbeResult},
     state::MonitorState,
+    subsidy::{self, SubsidyKind, TokenSpend},
 };
 
 const LOCK_KEY: &str = "monitor:probe_round:lock";
@@ -210,6 +211,16 @@ async fn probe_channel(state: &MonitorState, job: ChannelJob) -> RoundStats {
 
     if let Err(error) = save_probes(state, job.channel_id, &job.listings, &results).await {
         tracing::warn!(channel_id = %job.channel_id, %error, "failed to save probes");
+    }
+
+    for (listing, result) in job.listings.iter().zip(&results) {
+        subsidy::record(
+            state,
+            listing.listing_id,
+            SubsidyKind::Probe,
+            TokenSpend::of(result),
+        )
+        .await;
     }
 
     if let Err(error) = update_channel_health(state, job.channel_id, &results).await {

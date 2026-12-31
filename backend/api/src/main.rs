@@ -157,6 +157,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/merchant/withdrawals",
             get(finance::merchant::list_withdrawals).post(finance::merchant::create_withdrawal),
         )
+        .route(
+            "/api/merchant/subsidies",
+            get(finance::subsidy::merchant_list),
+        )
         .route("/api/merchant/usage/logs", get(usage::merchant::list_logs))
         .route("/api/merchant/usage/summary", get(usage::merchant::summary))
         .route("/api/usage/logs", get(usage::list_logs))
@@ -369,6 +373,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/admin/usage/logs", get(usage::admin::list_logs))
         .route("/api/admin/usage/summary", get(usage::admin::summary))
+        .route(
+            "/api/admin/probe-subsidy",
+            get(finance::subsidy::admin_get).put(finance::subsidy::admin_update),
+        )
         .route("/api/admin/finance/stats", get(finance::admin::stats))
         .route(
             "/api/admin/withdrawals",

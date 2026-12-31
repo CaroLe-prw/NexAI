@@ -8,6 +8,7 @@ export const LEDGER_GROUP_OPTIONS: readonly (readonly ["all" | LedgerGroup, stri
   ["recharge", "充值"],
   ["usage", "调用扣费"],
   ["earning", "商户分账"],
+  ["subsidy", "检测补贴"],
   ["refund", "原路退款"],
   ["withdraw", "提现相关"],
 ]
@@ -31,6 +32,7 @@ export const LEDGER_KIND_META: Record<
   withdraw_paid: { label: "提现打款", variant: "default" },
   refund: { label: "原路退款", variant: "secondary" },
   adjustment: { label: "人工调账", variant: "default" },
+  probe_subsidy: { label: "检测补贴", variant: "success" },
 }
 
 export const ADJUSTMENT_MEMO_PRESETS = [

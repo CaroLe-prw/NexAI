@@ -12,6 +12,7 @@ use self::{candy::CandyPuzzle, pelican::PelicanTask};
 use crate::{
     probe::{ChannelProber, ChatSpec, ErrorKind, ProbeResult},
     state::MonitorState,
+    subsidy::{self, SubsidyKind, TokenSpend},
 };
 
 const LOCK_KEY: &str = "monitor:quality_round:lock";
@@ -356,6 +357,11 @@ async fn run_job(state: &MonitorState, job: Job) {
     let Some((target, source, result)) = attempt else {
         return;
     };
+    let kind = match job.rule.kind {
+        QualityKind::Candy => SubsidyKind::Candy,
+        QualityKind::Pelican => SubsidyKind::Pelican,
+    };
+    subsidy::record(state, target.listing_id, kind, TokenSpend::of(&result)).await;
     let record = evaluate(&task, &nonce, &result);
     if let Err(error) = save(
         state, &job.rule, target, source, &nonce, &prompt, &result, &record,

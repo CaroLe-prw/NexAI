@@ -36,7 +36,7 @@ const EXPIRY_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_PAGE_SIZE: i64 = 50;
 const MAX_PAGE_SIZE: i64 = 100;
 const MAX_QUERY_LEN: usize = 100;
-const LEDGER_KINDS: [&str; 8] = [
+const LEDGER_KINDS: [&str; 9] = [
     "recharge",
     "usage",
     "earning",
@@ -45,6 +45,7 @@ const LEDGER_KINDS: [&str; 8] = [
     "withdraw_paid",
     "refund",
     "adjustment",
+    "probe_subsidy",
 ];
 const ORDER_STATUSES: [&str; 5] = ["pending", "paid", "failed", "closed", "refunded"];
 const ORDER_SUBJECT: &str = "账户余额充值";

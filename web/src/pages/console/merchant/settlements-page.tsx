@@ -42,6 +42,8 @@ import { isAbortError, usePagedList, type PageRequest } from "@/lib/use-paged-li
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
+import { SubsidyList } from "./subsidy-list"
+
 const CENT_MICROS = 10_000
 
 function feeLabel(method: WithdrawalMethodOption) {
@@ -184,7 +186,9 @@ export function MerchantSettlementsPage() {
           <div className="mt-2 font-mono text-2xl font-bold text-success">
             {formatUsdFromMicros(wallet?.earning_total_micros ?? 0)}
           </div>
-          <div className="mt-2 text-[12px] text-muted-foreground">渠道调用分账累计</div>
+          <div className="mt-2 text-[12px] text-muted-foreground">
+            渠道调用分账累计，另有检测补贴 {formatUsdFromMicros(wallet?.subsidy_total_micros ?? 0)}
+          </div>
         </div>
 
         <div className="rounded-2xl border bg-card p-4 shadow-2xs">
@@ -337,6 +341,8 @@ export function MerchantSettlementsPage() {
           </div>
         )}
       </div>
+
+      <SubsidyList />
 
       {applyOpen && wallet && (
         <WithdrawalApplyDialog

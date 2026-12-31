@@ -2,7 +2,7 @@ use std::{cmp::Reverse, collections::HashSet};
 
 use uuid::Uuid;
 
-use crate::billing::TimePriceMode;
+use common::billing::TimePriceMode;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct RoutingPolicy {

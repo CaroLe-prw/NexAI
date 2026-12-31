@@ -3,9 +3,10 @@ import {
   CoinsIcon,
   CopyIcon,
   CreditCardIcon,
+  GiftIcon,
   KeyRoundIcon,
-  MailIcon,
   ListChecksIcon,
+  MailIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -58,6 +59,7 @@ import { PaymentMethodFormDialog, WithdrawalMethodFormDialog } from "./payment-c
 import { EmailSettingsPanel } from "./email-settings-panel"
 import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
+import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
 import {
   formatCurrencyAmount,
   formatFeeSummary,
@@ -66,7 +68,7 @@ import {
   previewWithdrawalPayoutMicros,
 } from "./payment-config-shared"
 
-type ConfigTab = "payment" | "withdrawal" | "gateway" | "oauth" | "email"
+type ConfigTab = "payment" | "withdrawal" | "gateway" | "oauth" | "email" | "subsidy"
 
 export function AdminPaymentConfigPage() {
   const { toast } = useToast()
@@ -220,7 +222,11 @@ export function AdminPaymentConfigPage() {
 
   const rawTab = searchParams.get("tab")
   const tab: ConfigTab =
-    rawTab === "withdrawal" || rawTab === "gateway" || rawTab === "oauth" || rawTab === "email"
+    rawTab === "withdrawal" ||
+    rawTab === "gateway" ||
+    rawTab === "oauth" ||
+    rawTab === "email" ||
+    rawTab === "subsidy"
       ? rawTab
       : "payment"
 
@@ -390,7 +396,7 @@ export function AdminPaymentConfigPage() {
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">系统设置</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            管理充值与提现、支付网关、第三方登录和邮件服务
+            管理充值与提现、支付网关、第三方登录、邮件服务和检测补贴
           </p>
         </div>
 
@@ -534,6 +540,20 @@ export function AdminPaymentConfigPage() {
             <MailIcon className="size-3.5" />
             <span>邮件设置</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => switchTab("subsidy")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "subsidy"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <GiftIcon className="size-3.5" />
+            <span>检测补贴</span>
+          </button>
         </div>
       </div>
 
@@ -607,6 +627,8 @@ export function AdminPaymentConfigPage() {
         <OAuthProvidersPanel />
       ) : tab === "email" ? (
         <EmailSettingsPanel />
+      ) : tab === "subsidy" ? (
+        <ProbeSubsidyPanel />
       ) : tab === "gateway" ? (
         gwLoading || gwLoadError || gateways.length === 0 ? (
           <ListPlaceholder
@@ -999,7 +1021,7 @@ export function AdminPaymentConfigPage() {
       )}
 
       {/* 底部原型提示条 */}
-      {tab !== "oauth" && tab !== "email" && (
+      {isPaymentTab && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2Icon className="size-3.5 text-primary" />

@@ -72,6 +72,7 @@ struct WalletSummary {
     balance_micros: i64,
     frozen_micros: i64,
     earning_total_micros: i64,
+    subsidy_total_micros: i64,
     withdrawn_total_micros: i64,
     in_progress_count: i64,
 }
@@ -81,6 +82,7 @@ pub struct MerchantWalletView {
     balance_micros: i64,
     frozen_micros: i64,
     earning_total_micros: i64,
+    subsidy_total_micros: i64,
     withdrawn_total_micros: i64,
     in_progress_count: i64,
     writable: bool,
@@ -149,6 +151,9 @@ pub async fn get_wallet(
             COALESCE((SELECT sum(e.amount_micros) FROM ledger_entries e
                       WHERE e.wallet_id = w.id AND e.kind = 'earning'), 0)::bigint
                 AS earning_total_micros,
+            COALESCE((SELECT sum(e.amount_micros) FROM ledger_entries e
+                      WHERE e.wallet_id = w.id AND e.kind = 'probe_subsidy'), 0)::bigint
+                AS subsidy_total_micros,
             COALESCE((SELECT sum(x.amount_micros) FROM withdrawals x
                       WHERE x.merchant_id = m.id AND x.status = 'paid'), 0)::bigint
                 AS withdrawn_total_micros,
@@ -167,6 +172,7 @@ pub async fn get_wallet(
         balance_micros: summary.balance_micros,
         frozen_micros: summary.frozen_micros,
         earning_total_micros: summary.earning_total_micros,
+        subsidy_total_micros: summary.subsidy_total_micros,
         withdrawn_total_micros: summary.withdrawn_total_micros,
         in_progress_count: summary.in_progress_count,
         writable: merchant.is_writable(),

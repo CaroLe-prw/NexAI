@@ -1,5 +1,4 @@
 mod auth;
-mod billing;
 mod catalog;
 mod codex;
 mod config;

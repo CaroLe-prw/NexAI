@@ -5,10 +5,8 @@ use common::{PgPool, RedisPool, redis, upstream::Protocol};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{
-    billing::{ModelPricing, TimePriceMode, TokenUsage, bill},
-    error::{GatewayError, internal},
-};
+use crate::error::{GatewayError, internal};
+use common::billing::{ModelPricing, TimePriceMode, TokenUsage, bill};
 
 const ASCII_CHARS_PER_TOKEN: i64 = 4;
 const ENCODED_BLOB_CHARS: usize = 2000;

@@ -1,5 +1,6 @@
 //! api 和 gateway 共用的基础设施代码
 
+pub mod billing;
 pub mod cache;
 pub mod config;
 pub mod crypto;

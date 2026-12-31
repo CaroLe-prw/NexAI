@@ -4,7 +4,14 @@ import type { LedgerKind } from "./wallet"
 export type UserRole = "user" | "admin"
 export type UserStatus = "active" | "disabled"
 export type WalletKind = "consumer" | "merchant"
-export type LedgerGroup = "adjustment" | "recharge" | "usage" | "earning" | "refund" | "withdraw"
+export type LedgerGroup =
+  | "adjustment"
+  | "recharge"
+  | "usage"
+  | "earning"
+  | "subsidy"
+  | "refund"
+  | "withdraw"
 
 export type AdminWallet = {
   id: string
