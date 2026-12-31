@@ -5,14 +5,20 @@ use std::{collections::HashSet, fs, path::Path, sync::Arc, time::Duration};
 use common::PgPool;
 use lmfpd::{Analysis, Challenge, Decision, Detector, LoadOptions, Output, generate_challenges};
 use serde::Deserialize;
-use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use crate::probe::{ChannelProber, ChatSpec, ErrorKind, ProbeResult};
 
 const BANK: &[u8] = include_bytes!("../assets/fingerprint/unified_bank.json");
 const DETECTOR: &[u8] = include_bytes!("../assets/fingerprint/shared_detector.bin");
-const CHALLENGE_COUNT: usize = 3;
+pub const CHALLENGE_COUNT: usize = 3;
+pub const REFUSED_PREFIX: &str = "上游拒绝验真检测";
+const REFUSAL_MARKERS: [&str; 4] = [
+    "验真",
+    "model-verification",
+    "model verification",
+    "capability-test",
+];
 const MAX_ATTEMPTS: u32 = 2;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_OUTPUT_TOKENS: u32 = 8192;
@@ -21,6 +27,12 @@ const REASONING_EFFORT: &str = "low";
 const CONFIDENT: f64 = 0.75;
 const MIN_VERSION_DIGITS: usize = 4;
 const ALIASES: [(&str, &str); 1] = [("gpt-6-1-sol", "gpt-6-astra")];
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub question: Duration,
+    pub total: Duration,
+}
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -109,10 +121,10 @@ fn load_detector(dir: &Path) -> Result<Detector, BoxError> {
 
 pub async fn check(
     fingerprinter: &Arc<Fingerprinter>,
-    prober: Arc<ChannelProber>,
+    prober: &ChannelProber,
     base_model_id: &str,
     upstream_model: &str,
-    timeout: Duration,
+    limits: Limits,
 ) -> Result<Report, String> {
     let challenges = generate_challenges(CHALLENGE_COUNT).map_err(|error| {
         tracing::error!(%error, "failed to generate fingerprint challenges");
@@ -121,16 +133,16 @@ pub async fn check(
     let sampling = sample_all(
         prober,
         upstream_model,
-        challenges,
+        &challenges,
         thinks_by_default(base_model_id),
-        timeout,
+        limits.question,
     );
-    let outputs = tokio::time::timeout(timeout, sampling)
+    let outputs = tokio::time::timeout(limits.total, sampling)
         .await
         .map_err(|_| {
             format!(
                 "模型指纹检测超过 {} 秒未完成，请稍后重新检测",
-                timeout.as_secs()
+                limits.total.as_secs()
             )
         })??;
     let fingerprinter = fingerprinter.clone();
@@ -144,26 +156,31 @@ pub async fn check(
 }
 
 async fn sample_all(
-    prober: Arc<ChannelProber>,
+    prober: &ChannelProber,
     upstream_model: &str,
-    challenges: Vec<Challenge>,
+    challenges: &[Challenge],
     disable_thinking: bool,
-    timeout: Duration,
+    question_timeout: Duration,
 ) -> Result<Vec<Output>, String> {
-    let mut tasks = JoinSet::new();
-    for challenge in challenges {
-        let prober = prober.clone();
-        let model = upstream_model.to_owned();
-        tasks.spawn(
-            async move { sample(&prober, &model, &challenge, disable_thinking, timeout).await },
+    let mut outputs = Vec::with_capacity(challenges.len());
+    for (index, challenge) in challenges.iter().enumerate() {
+        let sampling = sample(
+            prober,
+            upstream_model,
+            challenge,
+            disable_thinking,
+            question_timeout,
         );
-    }
-    let mut outputs = Vec::with_capacity(CHALLENGE_COUNT);
-    while let Some(joined) = tasks.join_next().await {
-        outputs.push(joined.map_err(|error| {
-            tracing::error!(%error, "fingerprint sample task failed");
-            "模型指纹检测异常中断，请稍后重新检测".to_owned()
-        })??);
+        let output = tokio::time::timeout(question_timeout, sampling)
+            .await
+            .map_err(|_| {
+                format!(
+                    "模型指纹检测第 {} 题超过 {} 秒未完成，请稍后重新检测",
+                    index + 1,
+                    question_timeout.as_secs()
+                )
+            })??;
+        outputs.push(output);
     }
     Ok(outputs)
 }
@@ -192,13 +209,21 @@ async fn sample(
                 expected_count: challenge.expected_count,
             });
         }
+        let detail = result.error_message.as_deref().unwrap_or("上游未正常响应");
+        if is_refusal(detail) {
+            return Err(format!("{REFUSED_PREFIX}：{detail}"));
+        }
         if attempt >= MAX_ATTEMPTS || !is_transient(&result) {
-            let detail = result.error_message.as_deref().unwrap_or("上游未正常响应");
             return Err(format!("模型指纹检测请求失败：{detail}"));
         }
         attempt += 1;
         tokio::time::sleep(RETRY_DELAY).await;
     }
+}
+
+fn is_refusal(detail: &str) -> bool {
+    let detail = detail.to_lowercase();
+    REFUSAL_MARKERS.iter().any(|marker| detail.contains(marker))
 }
 
 fn thinks_by_default(base_model_id: &str) -> bool {
@@ -327,6 +352,11 @@ fn is_digits(part: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use common::upstream::Protocol;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use std::sync::LazyLock;
 
     use super::*;
@@ -473,5 +503,91 @@ mod tests {
             None,
             "x"
         )));
+    }
+
+    async fn serve(status: &'static str, body: &'static str) -> (String, Arc<Load>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let load = Arc::new(Load::default());
+        let shared = load.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let load = shared.clone();
+                tokio::spawn(async move {
+                    let mut buffer = vec![0; 64 * 1024];
+                    let _ = socket.read(&mut buffer).await;
+                    load.total.fetch_add(1, Ordering::SeqCst);
+                    let active = load.active.fetch_add(1, Ordering::SeqCst) + 1;
+                    load.peak.fetch_max(active, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    load.active.fetch_sub(1, Ordering::SeqCst);
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        (url, load)
+    }
+
+    #[derive(Default)]
+    struct Load {
+        total: AtomicUsize,
+        active: AtomicUsize,
+        peak: AtomicUsize,
+    }
+
+    async fn ask(url: &str, timeout: Duration) -> Result<Vec<Output>, String> {
+        let prober = ChannelProber::for_test(Protocol::OpenAi, url);
+        let challenges = generate_challenges(CHALLENGE_COUNT).unwrap();
+        sample_all(&prober, "m", &challenges, false, timeout).await
+    }
+
+    #[tokio::test]
+    async fn questions_are_asked_one_by_one() {
+        let (url, load) = serve(
+            "200 OK",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
+        )
+        .await;
+        let outputs = ask(&url, Duration::from_secs(10)).await.unwrap();
+        assert_eq!(outputs.len(), CHALLENGE_COUNT);
+        assert_eq!(load.total.load(Ordering::SeqCst), CHALLENGE_COUNT);
+        assert_eq!(load.peak.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn refusal_stops_after_the_first_question() {
+        for (status, body) in [
+            (
+                "400 Bad Request",
+                r#"{"error":{"message":"本上游不接受高频的模型验真/能力测试请求"}}"#,
+            ),
+            (
+                "429 Too Many Requests",
+                r#"{"error":{"message":"This upstream does not accept frequent model-verification or capability-test requests"}}"#,
+            ),
+        ] {
+            let (url, load) = serve(status, body).await;
+            let error = ask(&url, Duration::from_secs(10)).await.unwrap_err();
+            assert!(error.starts_with(REFUSED_PREFIX), "{error}");
+            assert_eq!(load.total.load(Ordering::SeqCst), 1);
+        }
+        let (url, load) = serve("400 Bad Request", r#"{"error":"bad model"}"#).await;
+        let error = ask(&url, Duration::from_secs(10)).await.unwrap_err();
+        assert!(!error.starts_with(REFUSED_PREFIX), "{error}");
+        assert_eq!(load.total.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn slow_question_stops_the_check() {
+        let (url, load) = serve("200 OK", "").await;
+        let error = ask(&url, Duration::from_millis(20)).await.unwrap_err();
+        assert!(error.contains("未完成"), "{error}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(load.total.load(Ordering::SeqCst) <= 1);
     }
 }

@@ -187,6 +187,16 @@ impl ChannelProber {
         })
     }
 
+    #[cfg(test)]
+    pub fn for_test(protocol: Protocol, base_url: &str) -> Self {
+        Self {
+            protocol,
+            base_url: base_url.to_owned(),
+            api_key: "k".into(),
+            client: Client::new(),
+        }
+    }
+
     pub async fn probe(&self, model: &str, spec: ChatSpec<'_>) -> ProbeResult {
         let started = Instant::now();
         match tokio::time::timeout(spec.timeout, self.probe_inner(model, spec)).await {
@@ -488,12 +498,7 @@ mod tests {
     use super::*;
 
     fn prober(protocol: Protocol, base_url: &str) -> ChannelProber {
-        ChannelProber {
-            protocol,
-            base_url: base_url.to_owned(),
-            api_key: "k".into(),
-            client: Client::new(),
-        }
+        ChannelProber::for_test(protocol, base_url)
     }
 
     #[test]

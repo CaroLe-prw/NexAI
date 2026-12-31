@@ -1,7 +1,7 @@
 mod candy;
 mod pelican;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use common::{RedisPool, redis, upstream::Protocol};
 use sqlx::FromRow;
@@ -98,6 +98,7 @@ struct TargetRow {
 }
 
 struct Job {
+    channel_id: Uuid,
     rule: Rule,
     candidates: Vec<(TargetRow, ModelSource)>,
 }
@@ -221,7 +222,7 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
     }
 
     let mut jobs: Vec<Job> = Vec::new();
-    for (_, listings) in &channels {
+    for (channel_id, listings) in &channels {
         let tier = listings.first().and_then(|t| t.tier_id.as_deref());
         for kind in QualityKind::ALL {
             let Some(rule) = resolve_rule(&rules, kind, tier).filter(|r| r.due) else {
@@ -240,6 +241,7 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
                 .collect();
             if !candidates.is_empty() {
                 jobs.push(Job {
+                    channel_id: *channel_id,
                     rule: rule.clone(),
                     candidates,
                 });
@@ -258,16 +260,23 @@ async fn probe_all(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
         .await?;
 
     let count = jobs.len();
+    let mut channels: HashMap<Uuid, Vec<Job>> = HashMap::new();
+    for job in jobs {
+        channels.entry(job.channel_id).or_default().push(job);
+    }
     let semaphore = Arc::new(Semaphore::new(state.config.quality_concurrency));
     let mut tasks = JoinSet::new();
-    for job in jobs {
+    for jobs in channels.into_values() {
         let state = state.clone();
         let semaphore = semaphore.clone();
         tasks.spawn(async move {
             let Ok(_permit) = semaphore.acquire_owned().await else {
                 return;
             };
-            run_job(&state, job).await;
+            for job in jobs {
+                let _turn = state.channel_queue.background_turn(job.channel_id).await;
+                run_job(&state, job).await;
+            }
         });
     }
     while let Some(joined) = tasks.join_next().await {

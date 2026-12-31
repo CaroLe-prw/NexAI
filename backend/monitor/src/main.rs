@@ -4,6 +4,7 @@ mod listing_test;
 mod metrics;
 mod probe;
 mod quality;
+mod queue;
 mod round;
 mod state;
 
@@ -18,7 +19,9 @@ use common::{
 use tokio::time::MissedTickBehavior;
 use tracing_subscriber::EnvFilter;
 
-use crate::{config::MonitorConfig, fingerprint::Fingerprinter, state::MonitorState};
+use crate::{
+    config::MonitorConfig, fingerprint::Fingerprinter, queue::ChannelQueue, state::MonitorState,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -60,6 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         cipher,
         config,
         fingerprinter,
+        channel_queue: ChannelQueue::default(),
     });
 
     let test_worker = tokio::spawn(listing_test::run(state.clone()));

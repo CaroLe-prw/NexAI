@@ -1,15 +1,16 @@
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use common::{redis, upstream::Protocol};
 use sqlx::FromRow;
 use tokio::{sync::Semaphore, task::JoinSet, time::MissedTickBehavior};
 use uuid::Uuid;
 
-use super::{Report, check, save, save_unsupported};
+use super::{Limits, REFUSED_PREFIX, Report, check, save, save_unsupported};
 use crate::{probe::ChannelProber, state::MonitorState};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 const RETRY_FAILED_SECS: f64 = 3600.0;
+const RETRY_REFUSED_SECS: f64 = 24.0 * 3600.0;
 const BATCH: i64 = 100;
 const CONCURRENCY: usize = 2;
 const CLAIM_GRACE_SECS: u64 = 60;
@@ -18,6 +19,7 @@ const MIN_TIMEOUT: Duration = Duration::from_secs(300);
 #[derive(Debug, FromRow)]
 struct TargetRow {
     listing_id: Uuid,
+    channel_id: Uuid,
     base_model_id: String,
     upstream_model: String,
     protocol: String,
@@ -54,7 +56,7 @@ pub async fn run(state: Arc<MonitorState>) {
 
 async fn run_due(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
     let targets: Vec<TargetRow> = sqlx::query_as(
-        "SELECT l.id AS listing_id, l.base_model_id, l.upstream_model,
+        "SELECT l.id AS listing_id, l.channel_id, l.base_model_id, l.upstream_model,
                 c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce
          FROM listings l
          JOIN channels c ON c.id = l.channel_id
@@ -67,27 +69,38 @@ async fn run_due(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
                SELECT 1 FROM listing_fingerprints f
                WHERE f.listing_id = l.id AND f.upstream_model = l.upstream_model
                  AND f.created_at > now() - make_interval(
-                     secs => CASE WHEN f.status = 'failed' THEN least($1, $2) ELSE $1 END))
+                     secs => CASE WHEN f.status = 'failed' AND starts_with(f.error, $4) THEN $5
+                                  WHEN f.status = 'failed' THEN least($1, $2)
+                                  ELSE $1 END))
          ORDER BY random()
          LIMIT $3",
     )
     .bind(state.config.fingerprint_interval.as_secs_f64())
     .bind(RETRY_FAILED_SECS)
     .bind(BATCH)
+    .bind(REFUSED_PREFIX)
+    .bind(RETRY_REFUSED_SECS)
     .fetch_all(&state.db)
     .await?;
     let count = targets.len();
+    let mut channels: HashMap<Uuid, Vec<TargetRow>> = HashMap::new();
+    for target in targets {
+        channels.entry(target.channel_id).or_default().push(target);
+    }
     let semaphore = Arc::new(Semaphore::new(CONCURRENCY));
     let mut tasks = JoinSet::new();
-    for target in targets {
+    for targets in channels.into_values() {
         let state = state.clone();
         let semaphore = semaphore.clone();
         tasks.spawn(async move {
             let Ok(_permit) = semaphore.acquire_owned().await else {
                 return;
             };
-            if let Err(error) = run_target(&state, &target).await {
-                tracing::warn!(listing_id = %target.listing_id, %error, "failed to save fingerprint");
+            for target in targets {
+                let _turn = state.channel_queue.background_turn(target.channel_id).await;
+                if let Err(error) = run_target(&state, &target).await {
+                    tracing::warn!(listing_id = %target.listing_id, %error, "failed to save fingerprint");
+                }
             }
         });
     }
@@ -141,10 +154,13 @@ async fn measure(state: &MonitorState, target: &TargetRow) -> Result<Report, Str
         })?;
     check(
         &state.fingerprinter,
-        Arc::new(prober),
+        &prober,
         &target.base_model_id,
         &target.upstream_model,
-        check_timeout(state),
+        Limits {
+            question: check_timeout(state),
+            total: check_timeout(state),
+        },
     )
     .await
 }

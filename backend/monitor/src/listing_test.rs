@@ -1,18 +1,21 @@
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use common::upstream::Protocol;
 use sqlx::FromRow;
-use tokio::{sync::Semaphore, task::JoinSet};
+use tokio::{
+    sync::Semaphore,
+    task::{self, JoinSet},
+    time::MissedTickBehavior,
+};
 use uuid::Uuid;
 
 use crate::{
-    fingerprint,
+    fingerprint::{self, CHALLENGE_COUNT, Limits},
     probe::{ChannelProber, ChatSpec, ProbeResult},
     state::MonitorState,
 };
 
-const CLAIM_BATCH: i64 = 32;
-const CLAIM_EXPIRE_GRACE_SECS: u64 = 60;
+const CLAIM_EXPIRE_GRACE_SECS: f64 = 60.0;
 const MAX_ERROR_CHARS: usize = 300;
 
 #[derive(Debug, FromRow)]
@@ -60,31 +63,82 @@ pub async fn run(state: Arc<MonitorState>) {
         concurrency = state.config.test_concurrency,
         "listing test worker started"
     );
+    let semaphore = Arc::new(Semaphore::new(state.config.test_concurrency));
+    let mut tasks: JoinSet<()> = JoinSet::new();
+    let mut running: HashMap<task::Id, Uuid> = HashMap::new();
+    let mut ticker = tokio::time::interval(state.config.test_poll);
+    ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        match run_once(&state).await {
-            Ok(0) => tokio::time::sleep(state.config.test_poll).await,
-            Ok(count) => tracing::info!(count, "listing tests finished"),
-            Err(error) => {
-                tracing::warn!(%error, "listing test batch failed");
-                tokio::time::sleep(state.config.test_poll).await;
+        tokio::select! {
+            _ = ticker.tick() => {
+                let channels = match pending_channels(&state).await {
+                    Ok(channels) => channels,
+                    Err(error) => {
+                        tracing::warn!(%error, "failed to list pending listing tests");
+                        continue;
+                    }
+                };
+                for channel_id in channels {
+                    if running.values().any(|id| *id == channel_id) {
+                        continue;
+                    }
+                    let handle =
+                        tasks.spawn(test_channel(state.clone(), semaphore.clone(), channel_id));
+                    running.insert(handle.id(), channel_id);
+                }
             }
+            Some(joined) = tasks.join_next_with_id() => match joined {
+                Ok((id, ())) => {
+                    running.remove(&id);
+                }
+                Err(error) => {
+                    running.remove(&error.id());
+                    tracing::error!(%error, "listing test task panicked");
+                }
+            },
         }
     }
 }
 
-async fn run_once(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
-    let listing_secs =
-        state.config.test_timeout.as_secs() + state.config.fingerprint_timeout.as_secs();
-    let rounds = (CLAIM_BATCH as u64).div_ceil(state.config.test_concurrency as u64);
-    let claim_expire_secs = listing_secs * rounds + CLAIM_EXPIRE_GRACE_SECS;
-    let rows: Vec<ClaimedRow> = sqlx::query_as(
+fn claim_expire_secs(state: &MonitorState) -> f64 {
+    let limits = fingerprint_limits(state);
+    (state.config.test_timeout + limits.total).as_secs_f64() + CLAIM_EXPIRE_GRACE_SECS
+}
+
+fn fingerprint_limits(state: &MonitorState) -> Limits {
+    let question = state.config.fingerprint_timeout;
+    Limits {
+        question,
+        total: question * CHALLENGE_COUNT as u32,
+    }
+}
+
+async fn pending_channels(state: &MonitorState) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT channel_id FROM listings
+         WHERE test_status = 'pending' AND status <> 'banned'
+           AND (test_claimed_at IS NULL
+                OR test_claimed_at < now() - make_interval(secs => $1))
+         GROUP BY channel_id
+         ORDER BY min(updated_at)",
+    )
+    .bind(claim_expire_secs(state))
+    .fetch_all(&state.db)
+    .await
+}
+
+async fn claim_next(
+    state: &MonitorState,
+    channel_id: Uuid,
+) -> Result<Option<ClaimedRow>, sqlx::Error> {
+    sqlx::query_as(
         "WITH picked AS (
              SELECT id FROM listings
-             WHERE test_status = 'pending' AND status <> 'banned'
+             WHERE channel_id = $1 AND test_status = 'pending' AND status <> 'banned'
                AND (test_claimed_at IS NULL
-                    OR test_claimed_at < now() - make_interval(secs => $2::double precision))
-             ORDER BY updated_at
-             LIMIT $1
+                    OR test_claimed_at < now() - make_interval(secs => $2))
+             ORDER BY updated_at, base_model_id
+             LIMIT 1
              FOR UPDATE SKIP LOCKED
          )
          UPDATE listings l
@@ -95,44 +149,38 @@ async fn run_once(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
                    (EXTRACT(EPOCH FROM l.test_claimed_at) * 1000000)::bigint AS claim_us,
                    c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce",
     )
-    .bind(CLAIM_BATCH)
-    .bind(claim_expire_secs as f64)
-    .fetch_all(&state.db)
-    .await?;
-    if rows.is_empty() {
-        return Ok(0);
-    }
+    .bind(channel_id)
+    .bind(claim_expire_secs(state))
+    .fetch_optional(&state.db)
+    .await
+}
 
-    let count = rows.len();
-    let semaphore = Arc::new(Semaphore::new(state.config.test_concurrency));
-    let mut tasks = JoinSet::new();
-    for row in rows {
-        let state = state.clone();
-        let semaphore = semaphore.clone();
-        tasks.spawn(async move {
-            let Ok(_permit) = semaphore.acquire_owned().await else {
+async fn test_channel(state: Arc<MonitorState>, semaphore: Arc<Semaphore>, channel_id: Uuid) {
+    let _turn = state.channel_queue.urgent_turn(channel_id).await;
+    loop {
+        let Ok(_permit) = semaphore.acquire().await else {
+            return;
+        };
+        let row = match claim_next(&state, channel_id).await {
+            Ok(Some(row)) => row,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(%channel_id, %error, "failed to claim listing test");
                 return;
-            };
-            let outcome = test_listing(&state, &row).await;
-            if !outcome.passed {
-                tracing::info!(
-                    listing_id = %row.id,
-                    channel_id = %row.channel_id,
-                    detail = outcome.error.as_deref().unwrap_or_default(),
-                    "listing test failed"
-                );
             }
-            if let Err(error) = save_outcome(&state, &row, &outcome).await {
-                tracing::warn!(listing_id = %row.id, %error, "failed to save listing test");
-            }
-        });
-    }
-    while let Some(joined) = tasks.join_next().await {
-        if let Err(error) = joined {
-            tracing::error!(%error, "listing test task panicked");
+        };
+        let outcome = test_listing(&state, &row).await;
+        tracing::info!(
+            listing_id = %row.id,
+            channel_id = %row.channel_id,
+            passed = outcome.passed,
+            detail = outcome.error.as_deref().unwrap_or_default(),
+            "listing test finished"
+        );
+        if let Err(error) = save_outcome(&state, &row, &outcome).await {
+            tracing::warn!(listing_id = %row.id, %error, "failed to save listing test");
         }
     }
-    Ok(count)
 }
 
 async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
@@ -152,7 +200,7 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
         }
     };
     let prober = match ChannelProber::connect(protocol, &row.base_url, api_key).await {
-        Ok(prober) => Arc::new(prober),
+        Ok(prober) => prober,
         Err(failure) => return Outcome::from_probe(&failure),
     };
     let result = prober
@@ -172,10 +220,10 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
     }
     let result = fingerprint::check(
         &state.fingerprinter,
-        prober,
+        &prober,
         &row.base_model_id,
         &row.upstream_model,
-        state.config.fingerprint_timeout,
+        fingerprint_limits(state),
     )
     .await;
     if let Err(error) = fingerprint::save(&state.db, row.id, &row.upstream_model, &result).await {
