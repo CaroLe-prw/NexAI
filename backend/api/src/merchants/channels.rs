@@ -89,7 +89,7 @@ macro_rules! select_listings {
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
                 l.test_status, l.test_error,
                 (EXTRACT(EPOCH FROM l.tested_at) * 1000)::bigint AS tested_at_ms,
-                b.input_price_micros, b.output_price_micros
+                b.input_price_micros, b.output_price_micros, b.image_prices_micros
              FROM listings l
              JOIN channels c ON c.id = l.channel_id
              JOIN base_models b ON b.id = l.base_model_id ",
@@ -152,6 +152,7 @@ pub struct ListingView {
     tested_at_ms: Option<i64>,
     input_price_micros: i64,
     output_price_micros: i64,
+    image_prices_micros: Option<Vec<Option<i64>>>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -161,6 +162,7 @@ pub struct BaseModelOption {
     vendor: String,
     input_price_micros: i64,
     output_price_micros: i64,
+    image_prices_micros: Option<Vec<Option<i64>>>,
     has_time_price: bool,
     time_low_input_bps: i32,
     time_low_output_bps: i32,
@@ -386,6 +388,7 @@ pub async fn base_models(
     OwnedMerchant::load(&state.db, current.user_id).await?;
     let models: Vec<BaseModelOption> = sqlx::query_as(
         "SELECT b.id, b.display_name, b.vendor, b.input_price_micros, b.output_price_micros,
+            b.image_prices_micros,
             EXISTS (SELECT 1 FROM base_model_time_prices t
                     WHERE t.base_model_id = b.id AND t.is_active) AS has_time_price,
             COALESCE(low.input_multiplier_bps, 10000) AS time_low_input_bps,
@@ -495,6 +498,7 @@ pub async fn create(
     .map_err(write_error("create channel"))?;
     let new_models: Vec<&ListingFields> = fields.models.iter().collect();
     insert_listings(&mut tx, merchant.id, channel_id, &new_models).await?;
+    skip_image_tests(&mut tx, channel_id).await?;
     tx.commit()
         .await
         .map_err(internal("commit create channel"))?;
@@ -645,6 +649,7 @@ pub async fn update(
     }
     update_listings(&mut tx, &changed).await?;
     insert_listings(&mut tx, merchant.id, channel_id, &added).await?;
+    skip_image_tests(&mut tx, channel_id).await?;
     tx.commit()
         .await
         .map_err(internal("commit update channel"))?;
@@ -980,6 +985,24 @@ async fn insert_listings(
     .execute(conn)
     .await
     .map_err(write_error("insert listings"))?;
+    Ok(())
+}
+
+pub(super) async fn skip_image_tests(
+    conn: &mut PgConnection,
+    channel_id: Uuid,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE listings l
+         SET status = 'active', test_status = NULL, test_error = NULL, test_claimed_at = NULL
+         FROM base_models b
+         WHERE l.channel_id = $1 AND l.test_status = 'pending' AND l.status <> 'banned'
+           AND b.id = l.base_model_id AND b.image_prices_micros IS NOT NULL",
+    )
+    .bind(channel_id)
+    .execute(conn)
+    .await
+    .map_err(internal("activate image listings"))?;
     Ok(())
 }
 

@@ -11,7 +11,7 @@ use axum::{
     extract::{ConnectInfo, Path, Query, Request, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
-        header::{CONTENT_LENGTH, USER_AGENT},
+        header::{CONTENT_LENGTH, CONTENT_TYPE, USER_AGENT},
     },
     response::Response,
 };
@@ -26,6 +26,7 @@ use crate::{
     catalog,
     error::{GatewayError, set_request_id},
     hold::{self, HoldRequest},
+    image::{self, ImageAction, ImageRequest, Images, form::Form},
     injection, ip,
     routing::{Candidate, Route, Selection, select},
     session,
@@ -33,7 +34,7 @@ use crate::{
     state::AppState,
     traffic,
 };
-use common::billing::{ModelPricing, TimePriceMode, TokenUsage, bill};
+use common::billing::{ImageSize, ModelPricing, TimePriceMode, TokenUsage, bill, bill_images};
 
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 500;
@@ -51,6 +52,9 @@ pub struct Call {
     pub hide_usage: bool,
     pub anthropic_beta: Vec<String>,
     pub user_agent: Option<HeaderValue>,
+    pub image: Option<ImageRequest>,
+    pub image_action: Option<ImageAction>,
+    pub form: Option<Form>,
     pub started: Instant,
     key: AuthedKey,
     pricing: ModelPricing,
@@ -66,12 +70,13 @@ enum Api {
     Responses,
     Messages,
     Gemini(String),
+    Images(ImageAction),
 }
 
 impl Api {
     fn protocol(&self) -> Protocol {
         match self {
-            Self::Chat | Self::Responses => Protocol::OpenAi,
+            Self::Chat | Self::Responses | Self::Images(_) => Protocol::OpenAi,
             Self::Messages => Protocol::Anthropic,
             Self::Gemini(_) => Protocol::Gemini,
         }
@@ -98,6 +103,22 @@ pub async fn openai_responses(
     request: Request,
 ) -> Response {
     handle(state, peer, request, Api::Responses).await
+}
+
+pub async fn openai_image_generate(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Api::Images(ImageAction::Generate)).await
+}
+
+pub async fn openai_image_edit(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Api::Images(ImageAction::Edit)).await
 }
 
 pub async fn anthropic_messages(
@@ -219,8 +240,25 @@ async fn prepare(
     let bytes = axum::body::to_bytes(body, MAX_BODY_BYTES)
         .await
         .map_err(|_| body_error())?;
-    let mut body: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| GatewayError::invalid("The request body is not valid JSON"))?;
+    let form = match (
+        &api,
+        headers.get(CONTENT_TYPE).and_then(|v| v.to_str().ok()),
+    ) {
+        (Api::Images(ImageAction::Edit), Some(content_type))
+            if content_type
+                .trim_start()
+                .to_ascii_lowercase()
+                .starts_with("multipart/form-data") =>
+        {
+            Some(Form::parse(content_type, bytes.clone()).await?)
+        }
+        _ => None,
+    };
+    let mut body: Value = match &form {
+        Some(form) => form.fields()?,
+        None => serde_json::from_slice(&bytes)
+            .map_err(|_| GatewayError::invalid("The request body is not valid JSON"))?,
+    };
     if !body.is_object() {
         return Err(GatewayError::invalid(
             "The request body must be a JSON object",
@@ -250,6 +288,7 @@ async fn prepare(
             format!("This API key is not allowed to call model {}", pricing.id),
         ));
     }
+    let image = image_request(&api, &pricing, &body)?;
     key.ensure_funds()?;
     let mut candidates =
         catalog::load_candidates(&state.db, key.id, &pricing.id, target.merchant.as_deref())
@@ -257,12 +296,13 @@ async fn prepare(
     for candidate in &mut candidates {
         candidate.time_bps = pricing.time_price(candidate.time_price_mode).average_bps();
     }
+    let prompt = matches!(api, Api::Images(_)).then(|| json!({ "input": body.get("prompt") }));
     let session = session::fingerprint(
         protocol,
         &pricing.id,
         target.merchant.as_deref(),
         &headers,
-        &body,
+        prompt.as_ref().unwrap_or(&body),
     );
     let hide_usage = matches!(api, Api::Chat) && target.stream && request_usage(&mut body);
     let previous_response = body
@@ -286,6 +326,12 @@ async fn prepare(
             .get(USER_AGENT)
             .filter(|value| !value.is_empty())
             .cloned(),
+        image,
+        image_action: match api {
+            Api::Images(action) => Some(action),
+            _ => None,
+        },
+        form,
         started,
         key,
         pricing,
@@ -296,6 +342,38 @@ async fn prepare(
         received_at_ms,
     };
     Ok((call, candidates))
+}
+
+fn image_request(
+    api: &Api,
+    pricing: &ModelPricing,
+    body: &Value,
+) -> Result<Option<ImageRequest>, GatewayError> {
+    let model = &pricing.id;
+    let request = match (api, pricing.is_image()) {
+        (Api::Images(_), true) => image::openai_request(body)?,
+        (Api::Gemini(_), true) => image::gemini_request(body)?,
+        (Api::Images(_), false) => {
+            return Err(GatewayError::invalid(format!(
+                "Model {model} does not support image generation"
+            )));
+        }
+        (_, true) => {
+            return Err(GatewayError::invalid(format!(
+                "Model {model} generates images. Use /v1/images/generations, /v1/images/edits or the Gemini generateContent endpoint"
+            )));
+        }
+        (_, false) => return Ok(None),
+    };
+    if let Some(size) = request.size
+        && pricing.image_price(size).is_none()
+    {
+        return Err(GatewayError::invalid(format!(
+            "Model {model} does not support {} images",
+            size.as_str().to_uppercase()
+        )));
+    }
+    Ok(Some(request))
 }
 
 async fn run(
@@ -330,6 +408,9 @@ async fn run(
 async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(), GatewayError> {
     let config = &state.config;
     let estimate = |multiplier: i32, long_context_surcharge: bool, time_price_mode| {
+        if let Some(image) = &call.image {
+            return image_hold_micros(&call.pricing, image, multiplier, time_price_mode);
+        }
         hold::estimate_micros(
             &call.pricing,
             multiplier,
@@ -356,9 +437,23 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
         user_id: call.key.user_id,
         key_id: call.key.id,
         estimate_micros,
+        exact: call.image.is_some(),
         lifetime: config.first_byte_timeout + config.request_timeout,
     };
     hold::place(&state.db, &state.redis, &request).await
+}
+
+fn image_hold_micros(
+    pricing: &ModelPricing,
+    request: &ImageRequest,
+    multiplier_bps: i32,
+    time_price_mode: TimePriceMode,
+) -> i64 {
+    let size = request.size.unwrap_or(ImageSize::K1);
+    pricing
+        .image_usage(size, request.count)
+        .and_then(|images| bill_images(pricing, multiplier_bps, 0, time_price_mode, &images))
+        .map_or(i64::MAX / 4, |bill| bill.cost_micros)
 }
 
 async fn forward(
@@ -516,6 +611,7 @@ async fn fail(
     let outcome = Outcome {
         status,
         usage: None,
+        images: None,
         error: Some(message),
         ttft_ms: None,
         latency_ms: elapsed_ms(call.started),
@@ -526,6 +622,7 @@ async fn fail(
 pub struct Outcome {
     pub status: StatusCode,
     pub usage: Option<TokenUsage>,
+    pub images: Option<Images>,
     pub error: Option<String>,
     pub ttft_ms: Option<i32>,
     pub latency_ms: i32,
@@ -548,7 +645,13 @@ pub async fn record(
             )
         },
     );
+    let images = outcome
+        .images
+        .and_then(|images| call.pricing.image_usage(images.size, images.count));
     let price = |usage: &TokenUsage| {
+        if let Some(images) = &images {
+            return bill_images(&call.pricing, multiplier, fee, time_price_mode, images);
+        }
         bill(
             &call.pricing,
             multiplier,
@@ -575,8 +678,9 @@ pub async fn record(
     let injected_tokens = outcome
         .status
         .is_success()
-        .then(|| injection::estimate(call.protocol, &call.body, &usage))
-        .flatten();
+        .then_some(())
+        .filter(|()| call.image.is_none())
+        .and_then(|()| injection::estimate(call.protocol, &call.body, &usage));
     let record = UsageRecord {
         request_id: call.request_id.clone(),
         user_id: call.key.user_id,
@@ -588,6 +692,7 @@ pub async fn record(
         protocol: call.protocol.as_str().to_owned(),
         stream: call.stream,
         usage,
+        images,
         bill,
         status_code: i32::from(outcome.status.as_u16()),
         error_message: error.map(|text| {

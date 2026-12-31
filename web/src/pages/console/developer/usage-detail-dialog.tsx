@@ -13,6 +13,7 @@ import {
 import { useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
+import { ImageBill } from "@/components/image-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -209,76 +210,82 @@ export function UsageLogDetailDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <CoinsIcon className="size-3.5 text-primary" />
-                <span>{t("五类 Token 明细与计费拆解")}</span>
+                <span>{log.image_count ? t("图片计费明细") : t("五类 Token 明细与计费拆解")}</span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  {t("总输入 {{tokens}}", { tokens: formatTokens(totalInputTokens(log)) })}
-                </Badge>
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  {t("总计 {{tokens}}", { tokens: formatTokens(totalTokens(log)) })}
-                </Badge>
-                {hitPct !== null && hitPct > 0 && (
-                  <Badge variant="success" className="font-mono text-[11px]">
-                    {t("缓存命中 {{value}}%", { value: hitPct.toFixed(1) })}
+              {!log.image_count && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    {t("总输入 {{tokens}}", { tokens: formatTokens(totalInputTokens(log)) })}
                   </Badge>
-                )}
-              </div>
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    {t("总计 {{tokens}}", { tokens: formatTokens(totalTokens(log)) })}
+                  </Badge>
+                  {hitPct !== null && hitPct > 0 && (
+                    <Badge variant="success" className="font-mono text-[11px]">
+                      {t("缓存命中 {{value}}%", { value: hitPct.toFixed(1) })}
+                    </Badge>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="overflow-x-auto rounded-xl border bg-background">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">{t("Token 类别")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("数量")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/1M)")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("折后实付")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tokenRows.map((row) => (
-                    <tr
-                      key={row.field}
-                      className={cn(row.tokens === 0 && "text-muted-foreground/60")}
-                    >
-                      <td className="px-3 py-2">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "font-medium",
-                              row.field === "cache_read_tokens" && row.tokens > 0
-                                ? "text-success"
-                                : "text-foreground",
-                              row.tokens === 0 && "text-muted-foreground",
-                            )}
-                          >
-                            {row.label}
-                          </span>
-                          <code className="font-mono text-[11px] text-muted-foreground">
-                            {row.field}
-                          </code>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono">
-                        {row.tokens.toLocaleString("en-US")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                        {row.unitPriceMicros !== null ? formatUnitPrice(row.unitPriceMicros) : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono font-medium">
-                        {row.costMicros === null
-                          ? "—"
-                          : row.tokens > 0
-                            ? formatMicroUsdSmart(row.costMicros)
-                            : "$0.00"}
-                      </td>
+            {log.image_count ? (
+              <ImageBill log={log} />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border bg-background">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">{t("Token 类别")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("数量")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/1M)")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("折后实付")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {!breakdown && (
+                  </thead>
+                  <tbody className="divide-y">
+                    {tokenRows.map((row) => (
+                      <tr
+                        key={row.field}
+                        className={cn(row.tokens === 0 && "text-muted-foreground/60")}
+                      >
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "font-medium",
+                                row.field === "cache_read_tokens" && row.tokens > 0
+                                  ? "text-success"
+                                  : "text-foreground",
+                                row.tokens === 0 && "text-muted-foreground",
+                              )}
+                            >
+                              {row.label}
+                            </span>
+                            <code className="font-mono text-[11px] text-muted-foreground">
+                              {row.field}
+                            </code>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {row.tokens.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-muted-foreground">
+                          {row.unitPriceMicros !== null ? formatUnitPrice(row.unitPriceMicros) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-medium">
+                          {row.costMicros === null
+                            ? "—"
+                            : row.tokens > 0
+                              ? formatMicroUsdSmart(row.costMicros)
+                              : "$0.00"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {!log.image_count && !breakdown && (
               <p className="text-[12px] text-muted-foreground">
                 {t("该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。")}
               </p>
@@ -325,7 +332,7 @@ export function UsageLogDetailDialog({
                   </span>
                 </div>
               </div>
-              {breakdown && (
+              {!log.image_count && breakdown && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                   <span className="text-muted-foreground">{t("综合倍数")}</span>
                   <span className="font-mono">

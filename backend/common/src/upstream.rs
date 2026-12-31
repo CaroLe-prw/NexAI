@@ -77,6 +77,14 @@ pub fn responses_endpoint(base_url: &str) -> Option<Url> {
     Url::parse(&format!("{}/responses", base_url.trim_end_matches('/'))).ok()
 }
 
+pub fn images_endpoint(base_url: &str, action: &str) -> Option<Url> {
+    Url::parse(&format!(
+        "{}/images/{action}",
+        base_url.trim_end_matches('/')
+    ))
+    .ok()
+}
+
 pub async fn read_limited(response: &mut Response, limit: usize) -> Vec<u8> {
     let mut body = Vec::new();
     while body.len() < limit {

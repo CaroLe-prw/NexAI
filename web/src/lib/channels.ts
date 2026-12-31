@@ -1,4 +1,5 @@
 import { request } from "./api"
+import type { ImagePrices } from "./image-prices"
 
 import { localized, t } from "@/lib/i18n"
 
@@ -49,6 +50,7 @@ export type ChannelListing = {
   tested_at_ms: number | null
   input_price_micros: number
   output_price_micros: number
+  image_prices_micros?: ImagePrices | null
 }
 
 export type MerchantChannel = {
@@ -83,6 +85,7 @@ export type BaseModelOption = {
   vendor: string
   input_price_micros: number
   output_price_micros: number
+  image_prices_micros?: ImagePrices | null
   has_time_price?: boolean
   time_low_input_bps?: number
   time_low_output_bps?: number

@@ -195,6 +195,7 @@ export function catalogEntryToDraft(
     tag_ids: featuresToTagIds(entry.features, availableTagIds),
     is_active: isActive,
     price_source_key: entry.model_key,
+    image_prices_micros: null,
   }
 }
 

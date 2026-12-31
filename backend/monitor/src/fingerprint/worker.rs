@@ -69,6 +69,7 @@ async fn run_due(state: &Arc<MonitorState>) -> Result<usize, sqlx::Error> {
          WHERE l.status = 'active' AND l.test_status IS DISTINCT FROM 'pending'
            AND c.status IN ('active', 'unhealthy')
            AND m.status = 'approved' AND b.is_active
+           AND b.image_prices_micros IS NULL
            AND NOT EXISTS (
                SELECT 1 FROM listing_fingerprints f
                WHERE f.listing_id = l.id AND f.upstream_model = l.upstream_model

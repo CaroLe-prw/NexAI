@@ -9,7 +9,7 @@ use axum::{
     response::Response,
 };
 use bytes::Bytes;
-use common::{sse::SseEvent, upstream::Protocol};
+use common::{billing::TokenUsage, sse::SseEvent, upstream::Protocol};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
@@ -32,6 +32,7 @@ const CLIENT_BUFFER: usize = 64;
 const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TRAILING_TIMEOUT: Duration = Duration::from_secs(5);
 const MISSING_USAGE: &str = "上游未返回用量，本次未计费";
+const MISSING_IMAGE: &str = "上游未返回图片，本次未计费";
 const CLIENT_LEFT: &str = "客户端提前断开，已按上游实际用量结算";
 
 pub async fn deliver(
@@ -67,6 +68,7 @@ pub async fn deliver(
             Outcome {
                 status,
                 usage: None,
+                images: None,
                 error: Some(error),
                 ttft_ms: None,
                 latency_ms: elapsed_ms(started),
@@ -100,7 +102,7 @@ fn full(
     started: Instant,
     sender: oneshot::Sender<Response>,
 ) -> Outcome {
-    let mut tracker = UsageTracker::new(call.protocol, call.responses);
+    let mut tracker = UsageTracker::new(call.protocol, call.responses).with_images(call.image);
     tracker.apply_full(json);
     let delivered = sender
         .send(response(
@@ -110,11 +112,11 @@ fn full(
             call,
         ))
         .is_ok();
-    let usage = tracker.usage();
     Outcome {
         status: StatusCode::OK,
-        error: note(usage.is_some(), delivered),
-        usage,
+        error: note(&tracker, delivered),
+        usage: chat_usage(&tracker),
+        images: tracker.image_total(),
         ttft_ms: None,
         latency_ms: elapsed_ms(started),
     }
@@ -151,7 +153,11 @@ async fn pump(
         let wait = if stream.tracker.finished {
             TRAILING_TIMEOUT
         } else {
-            state.config.idle_timeout.min(remaining)
+            if call.image.is_some() {
+                remaining
+            } else {
+                state.config.idle_timeout.min(remaining)
+            }
         };
         let (chunk, events) = match tokio::time::timeout(wait, stream.response.chunk()).await {
             Err(_) => {
@@ -186,14 +192,13 @@ async fn pump(
         }
     }
 
-    let usage = stream.tracker.usage();
     let failure = if stream.tracker.finished && stream.tracker.error.is_none() {
         None
     } else if let Some(error) = &stream.tracker.error {
         Some(format!("上游流式返回错误: {}", snippet(error)))
     } else if let Some(reason) = broken {
         Some(reason.to_owned())
-    } else if usage.is_none() {
+    } else if !stream.tracker.billable() {
         Some("上游流式响应未正常结束".to_owned())
     } else {
         None
@@ -206,6 +211,7 @@ async fn pump(
         return Outcome {
             status: StatusCode::BAD_GATEWAY,
             usage: None,
+            images: None,
             error: Some(error),
             ttft_ms,
             latency_ms,
@@ -213,8 +219,9 @@ async fn pump(
     }
     Outcome {
         status: StatusCode::OK,
-        error: note(usage.is_some(), client.tx.is_some()),
-        usage,
+        error: note(&stream.tracker, client.tx.is_some()),
+        usage: chat_usage(&stream.tracker),
+        images: stream.tracker.image_total(),
         ttft_ms,
         latency_ms,
     }
@@ -252,9 +259,18 @@ impl Client {
     }
 }
 
-fn note(has_usage: bool, delivered: bool) -> Option<String> {
-    if !has_usage {
-        Some(MISSING_USAGE.to_owned())
+fn chat_usage(tracker: &UsageTracker) -> Option<TokenUsage> {
+    tracker.images.is_none().then(|| tracker.usage()).flatten()
+}
+
+fn note(tracker: &UsageTracker, delivered: bool) -> Option<String> {
+    if !tracker.billable() {
+        let missing = if tracker.images.is_some() {
+            MISSING_IMAGE
+        } else {
+            MISSING_USAGE
+        };
+        Some(missing.to_owned())
     } else if !delivered {
         Some(CLIENT_LEFT.to_owned())
     } else {

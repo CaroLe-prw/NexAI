@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     OwnedMerchant,
-    channels::{ListingView, select_listings, validate_listing_status},
+    channels::{ListingView, select_listings, skip_image_tests, validate_listing_status},
 };
 use crate::{
     auth::middleware::CurrentUser,
@@ -40,6 +40,11 @@ pub async fn update(
         .await?
         .writable()?;
 
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin update listing"))?;
     let updated: Option<Uuid> = sqlx::query_scalar(
         "UPDATE listings
          SET status = CASE WHEN $3::text = 'paused' THEN 'paused' ELSE status END,
@@ -56,17 +61,21 @@ pub async fn update(
                       AND test_status IS DISTINCT FROM 'pending' THEN NULL
                  ELSE test_claimed_at END
          WHERE id = $1 AND merchant_id = $2 AND status <> 'banned'
-         RETURNING id",
+         RETURNING channel_id",
     )
     .bind(listing_id)
     .bind(merchant.id)
     .bind(status)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(internal("update listing"))?;
-    if updated.is_none() {
+    let Some(channel_id) = updated else {
         return Err(missing_reason(&state.db, merchant.id, listing_id).await?);
-    }
+    };
+    skip_image_tests(&mut tx, channel_id).await?;
+    tx.commit()
+        .await
+        .map_err(internal("commit update listing"))?;
 
     Ok(ApiResponse::ok(fetch_view(&state.db, listing_id).await?))
 }
@@ -80,22 +89,29 @@ pub async fn test(
     let merchant = OwnedMerchant::load(&state.db, current.user_id)
         .await?
         .writable()?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(internal("begin listing test"))?;
     let updated: Option<Uuid> = sqlx::query_scalar(
         "UPDATE listings
          SET test_claimed_at = CASE WHEN test_status = 'pending' THEN test_claimed_at END,
              test_status = 'pending',
              test_error = NULL
          WHERE id = $1 AND merchant_id = $2 AND status <> 'banned'
-         RETURNING id",
+         RETURNING channel_id",
     )
     .bind(listing_id)
     .bind(merchant.id)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(internal("request listing test"))?;
-    if updated.is_none() {
+    let Some(channel_id) = updated else {
         return Err(missing_reason(&state.db, merchant.id, listing_id).await?);
-    }
+    };
+    skip_image_tests(&mut tx, channel_id).await?;
+    tx.commit().await.map_err(internal("commit listing test"))?;
 
     Ok(ApiResponse::ok(fetch_view(&state.db, listing_id).await?))
 }

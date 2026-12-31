@@ -6,7 +6,7 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{hold, state::AppState};
-use common::billing::{Bill, TokenUsage};
+use common::billing::{Bill, ImageUsage, TokenUsage};
 
 const PENDING_KEY: &str = "gateway:settle:pending";
 const RECOVERY_INTERVAL: Duration = Duration::from_secs(60);
@@ -25,6 +25,8 @@ pub struct UsageRecord {
     pub protocol: String,
     pub stream: bool,
     pub usage: TokenUsage,
+    #[serde(default)]
+    pub images: Option<ImageUsage>,
     pub bill: Bill,
     pub status_code: i32,
     pub error_message: Option<String>,
@@ -153,12 +155,13 @@ async fn insert_usage_log(
             error_message, ttft_ms, latency_ms, client_ip, created_at, input_price_micros,
             output_price_micros, cache_read_price_micros, cache_write_5m_price_micros,
             cache_write_1h_price_micros, long_context_input_bps, long_context_output_bps,
-            time_input_bps, time_output_bps, injected_tokens)
+            time_input_bps, time_output_bps, injected_tokens, image_count, image_size,
+            image_price_micros)
          VALUES ($1, $2, (SELECT id FROM api_keys WHERE id = $3), $4,
             (SELECT id FROM listings WHERE id = $5), $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
             (SELECT id FROM base_model_time_prices WHERE id = $16), $17, $18, $19, $20, $21, $22,
             $23, $24::inet, 'epoch'::timestamptz + $25 * interval '1 millisecond', $26, $27, $28,
-            $29, $30, $31, $32, $33, $34, $35)
+            $29, $30, $31, $32, $33, $34, $35, $36, $37, $38)
          ON CONFLICT (request_id) DO NOTHING
          RETURNING id",
     )
@@ -197,6 +200,9 @@ async fn insert_usage_log(
     .bind(bill.time_input_bps)
     .bind(bill.time_output_bps)
     .bind(record.injected_tokens)
+    .bind(record.images.map(|images| images.count))
+    .bind(record.images.map(|images| images.size.as_str()))
+    .bind(record.images.map(|images| images.price_micros))
     .fetch_optional(&mut **tx)
     .await?;
     Ok(inserted.is_some())

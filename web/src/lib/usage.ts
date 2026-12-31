@@ -35,6 +35,9 @@ export type UsageLog = {
   long_context_output_bps: number | null
   time_input_bps: number | null
   time_output_bps: number | null
+  image_count: number | null
+  image_size: string | null
+  image_price_micros: number | null
   cost_micros: number
   cache_saved_micros: number | null
   status_code: number

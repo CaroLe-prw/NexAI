@@ -1,4 +1,5 @@
 import { request } from "./api"
+import type { ImagePrices } from "./image-prices"
 
 export type BaseModel = {
   id: string
@@ -18,6 +19,7 @@ export type BaseModel = {
   tag_ids: string[]
   is_active: boolean
   price_source_key: string | null
+  image_prices_micros: ImagePrices | null
   created_at_ms: number
   updated_at_ms: number
 }

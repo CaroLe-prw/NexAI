@@ -877,6 +877,7 @@ export function MerchantChannelsPage() {
                                   platformFeeBps={platformFeeBps}
                                   baseModel={baseModels.find((m) => m.id === model.base_model_id)}
                                   timePriceMode={channel.time_price_mode ?? "platform"}
+                                  imagePrices={model.image_prices_micros}
                                 />
                               </td>
 

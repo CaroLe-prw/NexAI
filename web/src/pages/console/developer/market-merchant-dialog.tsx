@@ -23,6 +23,8 @@ import {
   formatUnitPrice,
 } from "@/lib/format"
 import { errorMessage } from "@/lib/api"
+import { imagePricesText } from "@/lib/image-prices"
+import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 import {
   merchantCode,
   merchantMultiplierRange,
@@ -124,11 +126,14 @@ function MarketMerchantDialogBody({
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
   const healthMeta = HEALTH_META[merchant.health]
+  const tokenListings = sortedListings.filter((listing) => !listing.image_prices_micros)
+  const selectedListing = sortedListings.find((l) => l.base_model_id === selectedModelId)
   const slug = merchant.slug ?? ""
   const prefixedTarget = slug ? `${slug}/${selectedModelId}` : selectedModelId
 
-  const snippet =
-    snippetMode === "curl"
+  const snippet = selectedListing?.image_prices_micros
+    ? imageSnippet(prefixedTarget, selectedListing.protocol === "gemini", snippetMode)
+    : snippetMode === "curl"
       ? `curl ${GATEWAY_BASE_URL}/chat/completions \\
   -H "Authorization: Bearer sk-YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -182,7 +187,7 @@ resp = client.chat.completions.create(
 
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <MiniStat
-            label={t("探测成功率")}
+            label={merchant.request_based ? t("请求成功率") : t("探测成功率")}
             value={
               merchant.success_rate_pct === null ? "—" : `${merchant.success_rate_pct.toFixed(2)}%`
             }
@@ -301,11 +306,16 @@ resp = client.chat.completions.create(
                           {formatMultiplierFromBps(listing.multiplier_bps)}
                         </Badge>
                         <span className="font-mono text-xs font-semibold text-foreground">
-                          {formatUnitPrice(effectiveIn)} / {formatUnitPrice(effectiveOut)}
+                          {listing.image_prices_micros
+                            ? imagePricesText(
+                                listing.image_prices_micros,
+                                (listing.multiplier_bps * listing.time_output_bps) / 10_000,
+                              )
+                            : `${formatUnitPrice(effectiveIn)} / ${formatUnitPrice(effectiveOut)}`}
                         </span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {t("实付输入 / 输出（每 1M Tokens）")}
+                        {listing.image_prices_micros ? t("实付（每张图片）") : t("实付输入 / 输出（每 1M Tokens）")}
                       </div>
                     </div>
 
@@ -335,7 +345,9 @@ resp = client.chat.completions.create(
           </div>
         </section>
 
-        <FingerprintSection listings={sortedListings} formatTime={formatProbeTime} />
+        {tokenListings.length > 0 && (
+          <FingerprintSection listings={tokenListings} formatTime={formatProbeTime} />
+        )}
 
         {!requireLogin && (
           <>
@@ -358,7 +370,7 @@ resp = client.chat.completions.create(
                   {(
                     [
                       ["curl", "cURL"],
-                      ["python", "OpenAI Python"],
+                      ["python", selectedListing?.image_prices_micros ? "Python" : "OpenAI Python"],
                     ] as const
                   ).map(([mode, label]) => (
                     <button
@@ -430,6 +442,51 @@ resp = client.chat.completions.create(
       </div>
     </>
   )
+}
+
+function imageSnippet(model: string, gemini: boolean, mode: "curl" | "python"): string {
+  if (gemini) {
+    const url = `${GATEWAY_ORIGIN}/v1beta/models/${model}:generateContent`
+    return mode === "curl"
+      ? `curl "${url}" \\
+  -H "x-goog-api-key: sk-YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "contents": [{"parts": [{"text": "A cute cat"}]}],
+    "generationConfig": {"imageConfig": {"imageSize": "1K"}}
+  }'`
+      : `import requests
+
+resp = requests.post(
+    "${url}",
+    headers={"x-goog-api-key": "sk-YOUR_API_KEY"},
+    json={
+        "contents": [{"parts": [{"text": "A cute cat"}]}],
+        "generationConfig": {"imageConfig": {"imageSize": "1K"}},
+    },
+)`
+  }
+  return mode === "curl"
+    ? `curl ${GATEWAY_BASE_URL}/images/generations \\
+  -H "Authorization: Bearer sk-YOUR_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "${model}",
+    "prompt": "A cute cat",
+    "size": "1024x1024"
+  }'`
+    : `from openai import OpenAI
+
+client = OpenAI(
+    base_url="${GATEWAY_BASE_URL}",
+    api_key="sk-YOUR_API_KEY",
+)
+
+resp = client.images.generate(
+    model="${model}",
+    prompt="A cute cat",
+    size="1024x1024",
+)`
 }
 
 function MiniStat({

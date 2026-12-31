@@ -43,6 +43,7 @@ import {
   type CatalogSyncRun,
 } from "@/lib/model-catalog"
 import { toBaseModelInput } from "@/lib/base-models"
+import { scaledImagePrices } from "@/lib/image-prices"
 import { localizeCatalogError } from "@/lib/server-text"
 import {
   ALL_TIME_PRICE_TIMEZONES,
@@ -1015,16 +1016,29 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono font-medium whitespace-nowrap">
-                          {formatTokens(model.context_length)}
+                          {model.image_prices_micros ? "—" : formatTokens(model.context_length)}
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono whitespace-nowrap">
-                          <div className="font-semibold text-foreground">
-                            {t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(model.input_price_micros) })}
-                          </div>
-                          <div className="mt-0.5 text-muted-foreground">
-                            {t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(model.output_price_micros) })}
-                          </div>
+                          {model.image_prices_micros ? (
+                            scaledImagePrices(model.image_prices_micros).map(({ size, micros }) => (
+                              <div key={size}>
+                                <span className="text-muted-foreground">{size}</span>{" "}
+                                <span className="font-semibold text-foreground">
+                                  {t("{{price}}/张", { price: formatUnitPrice(micros) })}
+                                </span>
+                              </div>
+                            ))
+                          ) : (
+                            <>
+                              <div className="font-semibold text-foreground">
+                                {t("入 {{unitPrice}}", { unitPrice: formatUnitPrice(model.input_price_micros) })}
+                              </div>
+                              <div className="mt-0.5 text-muted-foreground">
+                                {t("出 {{unitPrice}}", { unitPrice: formatUnitPrice(model.output_price_micros) })}
+                              </div>
+                            </>
+                          )}
                           {drifted && catalogEntry && (
                             <Badge
                               variant="warning"
@@ -1037,7 +1051,9 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono whitespace-nowrap">
-                          {model.cache_read_price_micros !== null ? (
+                          {model.image_prices_micros ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : model.cache_read_price_micros !== null ? (
                             <span className="font-medium text-success">
                               {formatUnitPrice(model.cache_read_price_micros)}
                             </span>
@@ -1047,18 +1063,24 @@ export function AdminModelsPage() {
                         </td>
 
                         <td className="px-2.5 py-3.5 font-mono text-[12px] whitespace-nowrap">
-                          <div className="text-foreground">
-                            <span className="text-muted-foreground">5m </span>
-                            {model.cache_write_5m_price_micros !== null
-                              ? formatUnitPrice(model.cache_write_5m_price_micros)
-                              : t("同输入")}
-                          </div>
-                          <div className="mt-0.5 text-muted-foreground">
-                            <span>1h </span>
-                            {model.cache_write_1h_price_micros !== null
-                              ? formatUnitPrice(model.cache_write_1h_price_micros)
-                              : t("同输入")}
-                          </div>
+                          {model.image_prices_micros ? (
+                            <span className="text-muted-foreground">—</span>
+                          ) : (
+                            <>
+                              <div className="text-foreground">
+                                <span className="text-muted-foreground">5m </span>
+                                {model.cache_write_5m_price_micros !== null
+                                  ? formatUnitPrice(model.cache_write_5m_price_micros)
+                                  : t("同输入")}
+                              </div>
+                              <div className="mt-0.5 text-muted-foreground">
+                                <span>1h </span>
+                                {model.cache_write_1h_price_micros !== null
+                                  ? formatUnitPrice(model.cache_write_1h_price_micros)
+                                  : t("同输入")}
+                              </div>
+                            </>
+                          )}
                         </td>
 
                         <td className="px-2.5 py-3.5 whitespace-nowrap">

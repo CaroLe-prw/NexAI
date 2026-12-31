@@ -1197,6 +1197,7 @@ function ChannelFormBody({
                                     platformFeeBps={platformFeeBps}
                                     baseModel={baseModelMap.get(row.base_model_id)}
                                     timePriceMode={timePriceMode}
+                                    imagePrices={refModel.image_prices_micros}
                                   />
                                 ) : (
                                   <span className="text-muted-foreground">—</span>

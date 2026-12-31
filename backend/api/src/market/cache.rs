@@ -137,7 +137,7 @@ fn is_fresh(view: &MarketView) -> bool {
 }
 
 fn cache_key(window: MarketWindow) -> String {
-    format!("market:view:v3:{}", window.as_str())
+    format!("market:view:v4:{}", window.as_str())
 }
 
 async fn read_shared(state: &AppState, window: MarketWindow) -> Result<Option<String>, String> {

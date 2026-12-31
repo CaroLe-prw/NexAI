@@ -48,12 +48,16 @@ pub async fn load_candidates(
                 c.multiplier_effective_at) AS multiplier_bps, m.fee_bps,
             c.long_context_surcharge, c.time_price_mode,
             l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
-            CASE WHEN lm.probe_total > 0
-                 THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int END AS success_bps,
+            CASE WHEN b.image_prices_micros IS NULL AND lm.probe_total > 0
+                      THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int
+                 WHEN b.image_prices_micros IS NOT NULL AND lm.request_total > 0
+                      THEN (lm.request_ok::bigint * 10000 / lm.request_total)::int
+                 END AS success_bps,
             lm.avg_ttft_ms, lm.cache_hit_bps, kb.position, kb.weight
          FROM listings l
          JOIN channels c ON c.id = l.channel_id
          JOIN merchants m ON m.id = l.merchant_id
+         JOIN base_models b ON b.id = l.base_model_id
          LEFT JOIN listing_metrics lm ON lm.listing_id = l.id
          LEFT JOIN api_key_bindings kb ON kb.channel_id = c.id AND kb.api_key_id = $2
          WHERE l.base_model_id = $1 AND l.status = 'active' AND c.status = 'active'

@@ -1,6 +1,7 @@
 use common::{sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
 
+use crate::image::{ImageRequest, ImageTally, Images};
 use common::billing::TokenUsage;
 
 #[derive(Debug, Default)]
@@ -22,6 +23,7 @@ pub struct UsageTracker {
     pub finished: bool,
     pub error: Option<String>,
     pub response_id: Option<String>,
+    pub images: Option<ImageTally>,
 }
 
 impl UsageTracker {
@@ -34,11 +36,34 @@ impl UsageTracker {
             finished: false,
             error: None,
             response_id: None,
+            images: None,
+        }
+    }
+
+    pub fn with_images(mut self, request: Option<ImageRequest>) -> Self {
+        self.images = request.map(ImageTally::new);
+        self
+    }
+
+    pub fn image_total(&self) -> Option<Images> {
+        self.images.as_ref()?.total()
+    }
+
+    pub fn billable(&self) -> bool {
+        match &self.images {
+            Some(images) => images.total().is_some(),
+            None => self.usage().is_some(),
         }
     }
 
     pub fn apply_event(&mut self, event: &SseEvent) -> bool {
         let data = event.data.trim();
+        if let Some(images) = &mut self.images {
+            images.add_event(self.protocol, event);
+            if self.protocol == Protocol::OpenAi {
+                return self.apply_image_event(data);
+            }
+        }
         if self.protocol == Protocol::OpenAi && data == "[DONE]" {
             self.finished = true;
             return false;
@@ -60,7 +85,29 @@ impl UsageTracker {
         }
     }
 
+    fn apply_image_event(&mut self, data: &str) -> bool {
+        if data == "[DONE]" {
+            self.finished = true;
+            return false;
+        }
+        let Ok(json) = serde_json::from_str::<Value>(data) else {
+            return false;
+        };
+        let kind = json.get("type").and_then(Value::as_str).unwrap_or_default();
+        if kind == "error" || json.get("error").is_some_and(|error| !error.is_null()) {
+            self.error = Some(error_text(json.get("error").unwrap_or(&json)));
+            return false;
+        }
+        self.finished |= self.images.as_ref().is_some_and(ImageTally::complete);
+        kind.ends_with(".partial_image") || kind.ends_with(".completed")
+    }
+
     pub fn apply_full(&mut self, json: &Value) {
+        if let Some(images) = &mut self.images {
+            images.add_full(self.protocol, json);
+            self.finished = true;
+            return;
+        }
         if self.responses {
             self.read_response(json);
             self.finished = true;

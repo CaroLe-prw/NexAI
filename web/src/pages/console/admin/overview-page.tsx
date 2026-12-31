@@ -34,6 +34,7 @@ import { errorMessage } from "@/lib/api"
 import { canAdmin } from "@/lib/admin-access"
 import { formatMoneyByCurrency } from "@/lib/finance"
 import { localized, t } from "@/lib/i18n"
+import { imagePricesText } from "@/lib/image-prices"
 import { localizeCheckError } from "@/lib/server-text"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/providers/auth-context"
@@ -755,9 +756,15 @@ export function AdminOverviewPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 font-mono">
-                        <span>{formatUnitPrice(model.input_price_micros)}</span>
-                        <span className="mx-1 text-muted-foreground">/</span>
-                        <span>{formatUnitPrice(model.output_price_micros)}</span>
+                        {model.image_prices_micros ? (
+                          t("{{prices}}（每张）", { prices: imagePricesText(model.image_prices_micros) })
+                        ) : (
+                          <>
+                            <span>{formatUnitPrice(model.input_price_micros)}</span>
+                            <span className="mx-1 text-muted-foreground">/</span>
+                            <span>{formatUnitPrice(model.output_price_micros)}</span>
+                          </>
+                        )}
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-wrap gap-1">
@@ -794,9 +801,11 @@ export function AdminOverviewPage() {
                             <Badge variant="success" className="font-mono">
                               {formatMultiplierFromBps(minMultiplierBps)}
                             </Badge>
-                            <span className="font-mono text-muted-foreground">
-                              {formatUnitPrice(lowestInputMicros)} / 1M
-                            </span>
+                            {!model.image_prices_micros && (
+                              <span className="font-mono text-muted-foreground">
+                                {formatUnitPrice(lowestInputMicros)} / 1M
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="text-muted-foreground">—</span>

@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { CLAUSE_SEPARATOR, LIST_SEPARATOR, localized, t } from "@/lib/i18n"
+import { imagePricesText } from "@/lib/image-prices"
 import { localizeReason } from "@/lib/quality-reasons"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
@@ -44,6 +45,7 @@ import {
   type MarketQualityVerdict,
   type MarketRecentPelican,
   merchantMultiplierRange,
+  type MarketListing,
   type MarketMerchant,
   type MarketSlotState,
   type MarketTimelineSlot,
@@ -102,22 +104,26 @@ function SlotMark({
   index,
   anchor,
   className,
+  requestBased,
 }: {
   slot: MarketTimelineSlot
   index: number
   anchor: TimelineAnchor
   className: string
+  requestBased: boolean
 }) {
   const startMs = anchor.startMs + index * anchor.slotMs
-  const rate =
-    slot.total > 0 ? `${((slot.passed / slot.total) * 100).toFixed(1)}%` : t("暂无探测")
+  const missing = requestBased ? t("尚无请求样本") : t("暂无探测")
+  const rate = slot.total > 0 ? `${((slot.passed / slot.total) * 100).toFixed(1)}%` : missing
+  const countsHidden = slot.total === 0 && slot.state !== "none"
   return (
     <Tooltip>
       <TooltipTrigger
         render={<span className={cn("cursor-default", className, SLOT_COLOR[slot.state])} />}
       />
       <TooltipContent className="font-mono">
-        {formatSlotTime(startMs)} · {rate}
+        {formatSlotTime(startMs)}
+        {!countsHidden && ` · ${rate}`}
         {slot.total > 0 && (
           <span className="ml-1.5 text-muted-foreground">
             ({slot.passed}/{slot.total})
@@ -233,6 +239,34 @@ function PelicanCell({ merchant }: { merchant: MarketMerchant }) {
         </div>
       </div>
     </div>
+  )
+}
+
+function lacksRequests(merchant: MarketMerchant): boolean {
+  return merchant.request_based && merchant.success_rate_pct === null
+}
+
+function windowLabel(window: MarketWindow): string {
+  return window.endsWith("d")
+    ? t("近 {{count}} 天", { count: Number.parseInt(window, 10) })
+    : t("近 {{count}} 小时", { count: Number.parseInt(window, 10) })
+}
+
+function ImagePriceRows({ listings }: { listings: MarketListing[] }) {
+  return listings.map((listing) =>
+    listing.image_prices_micros ? (
+      <div key={listing.id} className="space-y-0.5 whitespace-normal">
+        <div className="break-all text-muted-foreground">{listing.base_model_id}</div>
+        <div className="font-mono font-semibold text-foreground">
+          {t("{{prices}}（每张）", {
+            prices: imagePricesText(
+              listing.image_prices_micros,
+              (listing.multiplier_bps * listing.time_output_bps) / 10_000,
+            ),
+          })}
+        </div>
+      </div>
+    ) : null,
   )
 }
 
@@ -365,7 +399,7 @@ export function MarketPage() {
   )
 
   const stats = {
-    total: market?.summary.merchant_total ?? 0,
+    total: (market?.summary.merchant_total ?? 0) - allMerchants.filter(lacksRequests).length,
     healthy: market?.summary.healthy ?? 0,
     fluctuating: market?.summary.fluctuating ?? 0,
     degraded: market?.summary.degraded ?? 0,
@@ -878,6 +912,7 @@ function MerchantGridCard({
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const hasDrawings = merchant.quality_kinds.includes("pelican")
+  const tokenListings = pricedListings(merchant, modelFilter).filter((l) => !l.image_prices_micros)
   const requireLogin = useMarketGuest()
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
@@ -978,13 +1013,21 @@ function MerchantGridCard({
               <span className="text-muted-foreground">{t("状态")}</span>
               <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
                 <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
-                {healthMeta.label}
+                {lacksRequests(merchant) ? t("尚无请求样本") : healthMeta.label}
               </span>
             </div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">{t("成功率")}</span>
+              <span className="text-muted-foreground">
+                {lacksRequests(merchant)
+                  ? t("统计范围")
+                  : merchant.request_based
+                    ? t("请求成功率")
+                    : t("成功率")}
+              </span>
               <span className="font-mono font-semibold text-foreground">
-                {formatPct(merchant.success_rate_pct)}
+                {lacksRequests(merchant)
+                  ? windowLabel(timeWindow)
+                  : formatPct(merchant.success_rate_pct)}
               </span>
             </div>
             {merchant.quality_kinds.includes("candy") && (
@@ -995,8 +1038,13 @@ function MerchantGridCard({
                 </span>
               </div>
             )}
-            <InjectionRow listings={pricedListings(merchant, modelFilter)} />
-            <FingerprintRow listings={pricedListings(merchant, modelFilter)} />
+            {tokenListings.length > 0 && (
+              <>
+                <InjectionRow listings={tokenListings} />
+                <FingerprintRow listings={tokenListings} />
+              </>
+            )}
+            <ImagePriceRows listings={pricedListings(merchant, modelFilter)} />
           </div>
         </div>
 
@@ -1038,6 +1086,7 @@ function MerchantGridCard({
                 index={idx}
                 anchor={anchor}
                 className="h-5 flex-1 rounded-[2px] opacity-90"
+                requestBased={merchant.request_based}
               />
             ))}
           </div>
@@ -1217,10 +1266,12 @@ function MerchantTableView({
                   <td className="px-3 py-3.5">
                     <div className={cn("inline-flex items-center gap-1.5 font-semibold", healthMeta.textClass)}>
                       <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
-                      {healthMeta.label}
+                      {lacksRequests(merchant) ? t("尚无请求样本") : healthMeta.label}
                     </div>
                     <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
-                      {t("{{probe_passed}}/{{probe_total}} · 近 {{timeWindow}}", { probe_passed: merchant.probe_passed, probe_total: merchant.probe_total, timeWindow })}
+                      {merchant.request_based && merchant.probe_total === 0
+                        ? windowLabel(timeWindow)
+                        : t("{{probe_passed}}/{{probe_total}} · 近 {{timeWindow}}", { probe_passed: merchant.probe_passed, probe_total: merchant.probe_total, timeWindow })}
                     </div>
                   </td>
 
@@ -1260,6 +1311,7 @@ function MerchantTableView({
                             index={idx}
                             anchor={anchor}
                             className="h-3 flex-1 rounded-[1px]"
+                            requestBased={merchant.request_based}
                           />
                         ))}
                       </div>
@@ -1270,7 +1322,15 @@ function MerchantTableView({
                   </td>
 
                   <td className="px-3 py-3.5 text-right whitespace-nowrap">
-                    <InjectionValue listings={pricedListings(merchant, modelFilter)} />
+                    {merchant.request_based ? (
+                      <span className="text-muted-foreground">—</span>
+                    ) : (
+                      <InjectionValue
+                        listings={pricedListings(merchant, modelFilter).filter(
+                          (l) => !l.image_prices_micros,
+                        )}
+                      />
+                    )}
                   </td>
 
                   {showCandy && (

@@ -115,6 +115,7 @@ function placeholderChannel(id: string): MarketMerchant {
     recent_pelicans: [],
     quality: [],
     quality_kinds: [],
+    request_based: false,
     listings: [],
   }
 }

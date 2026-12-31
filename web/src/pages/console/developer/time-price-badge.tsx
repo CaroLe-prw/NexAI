@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { LIST_SEPARATOR, t } from "@/lib/i18n"
 import { formatUnitPrice } from "@/lib/format"
+import { imagePricesText } from "@/lib/image-prices"
 import { effectivePriceMicros, type MarketListing, type MarketTimePrice } from "@/lib/market"
 import { formatWeekdays } from "@/lib/time-prices"
 
@@ -50,10 +51,11 @@ function ListingTimePrice({ listing }: { listing: MarketListing }) {
       <div>
         <span className="font-mono">{listing.base_model_id}</span>{" "}{t("当前实付")}{" "}
         <span className="font-mono">
-          {formatUnitPrice(effectivePriceMicros(listing.input_price_micros, multiplier, input))} /{" "}
-          {formatUnitPrice(effectivePriceMicros(listing.output_price_micros, multiplier, output))}
+          {listing.image_prices_micros
+            ? imagePricesText(listing.image_prices_micros, (multiplier * output) / UNIT_BPS)
+            : `${formatUnitPrice(effectivePriceMicros(listing.input_price_micros, multiplier, input))} / ${formatUnitPrice(effectivePriceMicros(listing.output_price_micros, multiplier, output))}`}
         </span>
-        {t("（输入 / 输出，每 1M Tokens）")}
+        {listing.image_prices_micros ? t("（每张图片）") : t("（输入 / 输出，每 1M Tokens）")}
       </div>
       {!followsPlatform && (
         <div>

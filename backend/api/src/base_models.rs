@@ -4,6 +4,7 @@ use axum::{
 };
 use std::collections::HashSet;
 
+use common::billing::ImageSize;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, Transaction};
 
@@ -30,7 +31,7 @@ macro_rules! select_models {
                 m.cache_write_5m_price_micros, m.cache_write_1h_price_micros,
                 m.long_context_enabled, m.long_context_threshold,
                 m.long_context_input_multiplier_bps, m.long_context_output_multiplier_bps,
-                m.is_active, m.price_source_key,
+                m.is_active, m.price_source_key, m.image_prices_micros,
                 COALESCE(
                     array_agg(bmt.tag_id ORDER BY t.sort_order, bmt.tag_id)
                         FILTER (WHERE bmt.tag_id IS NOT NULL),
@@ -65,6 +66,7 @@ pub struct BaseModelView {
     long_context_output_multiplier_bps: i32,
     is_active: bool,
     price_source_key: Option<String>,
+    image_prices_micros: Option<Vec<Option<i64>>>,
     tag_ids: Vec<String>,
     created_at_ms: i64,
     updated_at_ms: i64,
@@ -95,6 +97,8 @@ pub struct ModelFieldsInput {
     is_active: bool,
     #[serde(default)]
     price_source_key: Option<String>,
+    #[serde(default)]
+    image_prices_micros: Option<Vec<Option<i64>>>,
 }
 
 #[derive(Deserialize)]
@@ -141,7 +145,7 @@ struct ModelFields {
     display_name: String,
     vendor: String,
     description: Option<String>,
-    context_length: i32,
+    context_length: Option<i32>,
     input_price_micros: i64,
     output_price_micros: i64,
     cache_read_price_micros: Option<i64>,
@@ -154,6 +158,7 @@ struct ModelFields {
     tag_ids: Vec<String>,
     is_active: bool,
     price_source_key: Option<String>,
+    image_prices_micros: Option<Vec<Option<i64>>>,
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<ApiResponse<ModelList>, ApiError> {
@@ -278,7 +283,7 @@ pub async fn update(
             cache_write_5m_price_micros = $9, cache_write_1h_price_micros = $10,
             long_context_enabled = $11, long_context_threshold = $12,
             long_context_input_multiplier_bps = $13, long_context_output_multiplier_bps = $14,
-            is_active = $15, price_source_key = $16
+            is_active = $15, price_source_key = $16, image_prices_micros = $17
          WHERE id = $1",
     )
     .bind(&id)
@@ -297,6 +302,7 @@ pub async fn update(
     .bind(fields.long_context_output_multiplier_bps)
     .bind(fields.is_active)
     .bind(&fields.price_source_key)
+    .bind(&fields.image_prices_micros)
     .execute(&mut *tx)
     .await
     .map_err(internal("update base model"))?;
@@ -379,8 +385,8 @@ async fn insert_model(
             cache_write_5m_price_micros, cache_write_1h_price_micros,
             long_context_enabled, long_context_threshold,
             long_context_input_multiplier_bps, long_context_output_multiplier_bps,
-            is_active, price_source_key
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+            is_active, price_source_key, image_prices_micros
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
         ON CONFLICT (id) DO NOTHING",
     )
     .bind(id)
@@ -399,6 +405,7 @@ async fn insert_model(
     .bind(fields.long_context_output_multiplier_bps)
     .bind(fields.is_active)
     .bind(&fields.price_source_key)
+    .bind(&fields.image_prices_micros)
     .execute(conn)
     .await
     .map_err(internal("insert base model"))?;
@@ -491,7 +498,42 @@ fn multiplier(value: i32) -> Result<i32, ApiError> {
     }
 }
 
+fn image_prices(input: Option<Vec<Option<i64>>>) -> Result<Option<Vec<Option<i64>>>, ApiError> {
+    let Some(prices) = input else {
+        return Ok(None);
+    };
+    if prices.len() != ImageSize::ALL.len() || prices.iter().all(Option::is_none) {
+        return Err(ApiError::ModelInvalid);
+    }
+    prices
+        .into_iter()
+        .map(optional_price)
+        .collect::<Result<_, _>>()
+        .map(Some)
+}
+
+fn as_image_model(input: ModelFieldsInput) -> ModelFieldsInput {
+    ModelFieldsInput {
+        context_length: 0,
+        input_price_micros: 0,
+        output_price_micros: 0,
+        cache_read_price_micros: None,
+        cache_write_5m_price_micros: None,
+        cache_write_1h_price_micros: None,
+        long_context_enabled: false,
+        long_context_threshold: None,
+        price_source_key: None,
+        ..input
+    }
+}
+
 fn validate_fields(input: ModelFieldsInput) -> Result<ModelFields, ApiError> {
+    let is_image = input.image_prices_micros.is_some();
+    let input = if is_image {
+        as_image_model(input)
+    } else {
+        input
+    };
     let display_name = non_empty_text(&input.display_name, MAX_NAME_CHARS)?;
     let vendor = non_empty_text(&input.vendor, MAX_NAME_CHARS)?;
     let description = match input.description.as_deref().map(str::trim) {
@@ -503,7 +545,7 @@ fn validate_fields(input: ModelFieldsInput) -> Result<ModelFields, ApiError> {
         }
         _ => None,
     };
-    if input.context_length <= 0 {
+    if !is_image && input.context_length <= 0 {
         return Err(ApiError::ModelInvalid);
     }
     let long_context_threshold = if input.long_context_enabled {
@@ -540,7 +582,7 @@ fn validate_fields(input: ModelFieldsInput) -> Result<ModelFields, ApiError> {
         display_name,
         vendor,
         description,
-        context_length: input.context_length,
+        context_length: (!is_image).then_some(input.context_length),
         input_price_micros: price(input.input_price_micros)?,
         output_price_micros: price(input.output_price_micros)?,
         cache_read_price_micros: optional_price(input.cache_read_price_micros)?,
@@ -553,6 +595,7 @@ fn validate_fields(input: ModelFieldsInput) -> Result<ModelFields, ApiError> {
         tag_ids,
         is_active: input.is_active,
         price_source_key,
+        image_prices_micros: image_prices(input.image_prices_micros)?,
     })
 }
 
@@ -578,6 +621,30 @@ mod tests {
             tag_ids: vec!["vision".into(), " tools ".into(), "vision".into()],
             is_active: true,
             price_source_key: Some(" ".into()),
+            image_prices_micros: None,
+        }
+    }
+
+    #[test]
+    fn image_models_need_a_price_and_ignore_token_fields() {
+        let with_prices = |prices| {
+            let mut input = sample();
+            input.context_length = 0;
+            input.image_prices_micros = Some(prices);
+            validate_fields(input)
+        };
+        let fields = with_prices(vec![Some(40_000), None, Some(120_000), None]).unwrap();
+        assert_eq!(
+            (fields.context_length, fields.input_price_micros),
+            (None, 0)
+        );
+        assert_eq!(fields.cache_read_price_micros, None);
+        for bad in [
+            vec![None; 4],
+            vec![Some(1); 3],
+            vec![Some(-1), None, None, None],
+        ] {
+            assert_eq!(with_prices(bad).unwrap_err(), ApiError::ModelInvalid);
         }
     }
 

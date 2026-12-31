@@ -2,6 +2,7 @@ import { request } from "./api"
 import type { ChannelProtocol, TimePriceMode } from "./channels"
 import { formatTokens } from "./format"
 import type { TagCategory } from "./model-tags"
+import type { ImagePrices } from "./image-prices"
 
 import { CLAUSE_SEPARATOR, localized, t } from "@/lib/i18n"
 
@@ -83,6 +84,7 @@ export type MarketListing = {
   input_price_micros: number
   output_price_micros: number
   cache_read_price_micros: number | null
+  image_prices_micros: ImagePrices | null
   tag_ids: string[]
   tier_vendor: string | null
   tier_name: string | null
@@ -209,6 +211,7 @@ export type MarketMerchant = {
   recent_pelicans: MarketRecentPelican[]
   quality: MarketQualityStat[]
   quality_kinds: MarketQualityKind[]
+  request_based: boolean
   listings: MarketListing[]
 }
 
@@ -319,9 +322,11 @@ async function fetchMarket(
       })),
       quality: merchant.quality ?? [],
       quality_kinds: merchant.quality_kinds ?? [],
+      request_based: merchant.request_based ?? false,
       listings: (merchant.listings ?? []).map((l) => ({
         ...l,
         available: l.available ?? null,
+        image_prices_micros: l.image_prices_micros ?? null,
         time_price_mode: l.time_price_mode ?? "platform",
         time_input_bps: l.time_input_bps ?? 10_000,
         time_output_bps: l.time_output_bps ?? 10_000,

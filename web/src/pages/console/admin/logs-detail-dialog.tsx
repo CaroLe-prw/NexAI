@@ -13,6 +13,7 @@ import {
 import { useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
+import { ImageBill } from "@/components/image-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -255,59 +256,62 @@ export function AdminLogDetailDialog({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-foreground">
-                {t("五类 Token × 长上下文 × 分时 × 商户倍率")}
+                {log.image_count ? t("张数 × 单价 × 分时 × 商户倍率") : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
               </span>
               <span className="font-mono text-[12px] text-muted-foreground">
-                {t("总输入 {{tokens}} · 输出 {{tokens2}}", { tokens: formatTokens(totalInputTokens(log)), tokens2: formatTokens(log.completion_tokens) })}
+                {!log.image_count && t("总输入 {{tokens}} · 输出 {{tokens2}}", { tokens: formatTokens(totalInputTokens(log)), tokens2: formatTokens(log.completion_tokens) })}
               </span>
             </div>
 
-            <div className="overflow-x-auto rounded-xl border bg-background">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 font-medium">{t("Token 类别")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("数量")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/1M)")}</th>
-                    <th className="px-3 py-2 text-right font-medium">{t("折后小计")}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y">
-                  {tokenRows.map((r) => (
-                    <tr
-                      key={r.field}
-                      className={cn(r.tokens === 0 && "text-muted-foreground/60")}
-                    >
-                      <td className="px-3 py-2">
-                        <span
-                          className={cn(
-                            "font-medium",
-                            r.field === "cache_read_tokens" ? "text-success" : "text-foreground",
-                            r.tokens === 0 && "text-muted-foreground",
-                          )}
-                        >
-                          {r.label}
-                        </span>{" "}
-                        <code className="font-mono text-[11px] text-muted-foreground">
-                          {r.field}
-                        </code>
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono">
-                        {r.tokens.toLocaleString("en-US")}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                        {r.unitPriceMicros !== null ? formatUnitPrice(r.unitPriceMicros) : "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono font-medium">
-                        {r.costMicros === null ? "—" : formatMicroUsdSmart(r.costMicros)}
-                      </td>
+            {log.image_count ? (
+              <ImageBill log={log} />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border bg-background">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">{t("Token 类别")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("数量")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("基准单价 (/1M)")}</th>
+                      <th className="px-3 py-2 text-right font-medium">{t("折后小计")}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {!breakdown && (
+                  </thead>
+                  <tbody className="divide-y">
+                    {tokenRows.map((r) => (
+                      <tr
+                        key={r.field}
+                        className={cn(r.tokens === 0 && "text-muted-foreground/60")}
+                      >
+                        <td className="px-3 py-2">
+                          <span
+                            className={cn(
+                              "font-medium",
+                              r.field === "cache_read_tokens" ? "text-success" : "text-foreground",
+                              r.tokens === 0 && "text-muted-foreground",
+                            )}
+                          >
+                            {r.label}
+                          </span>{" "}
+                          <code className="font-mono text-[11px] text-muted-foreground">
+                            {r.field}
+                          </code>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {r.tokens.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-muted-foreground">
+                          {r.unitPriceMicros !== null ? formatUnitPrice(r.unitPriceMicros) : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono font-medium">
+                          {r.costMicros === null ? "—" : formatMicroUsdSmart(r.costMicros)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {!log.image_count && !breakdown && (
               <p className="text-[12px] text-muted-foreground">
                 {t("该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。")}
               </p>
@@ -338,7 +342,7 @@ export function AdminLogDetailDialog({
                   </span>
                 </div>
               </div>
-              {breakdown && (
+              {!log.image_count && breakdown && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-muted-foreground">{t("综合倍数")}</span>
                   <span className="font-mono">

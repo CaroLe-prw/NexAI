@@ -95,6 +95,14 @@ fn hide_private(merchant: &mut MarketMerchant) {
     merchant.merchant_id = Uuid::nil();
     for slot in &mut merchant.timeline {
         slot.failed_models.clear();
+        if merchant.request_based {
+            slot.passed = 0;
+            slot.total = 0;
+        }
+    }
+    if merchant.request_based {
+        merchant.probe_passed = 0;
+        merchant.probe_total = 0;
     }
     for probe in &mut merchant.recent_pelicans {
         probe.reasons.clear();
@@ -145,7 +153,7 @@ mod tests {
                 "verdict": "failed", "reasons": ["缺少元素"], "base_model_id": "gpt",
                 "created_at_ms": 1,
             }],
-            "quality_kinds": ["candy"],
+            "quality_kinds": ["candy"], "request_based": false,
             "quality": [{
                 "kind": "candy", "passed": 3, "failed": 1, "errors": 0,
                 "last": {

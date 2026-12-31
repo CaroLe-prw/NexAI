@@ -1,6 +1,7 @@
 import { request } from "./api"
 import type { ChannelProtocol, ChannelStatus, ListingStatus } from "./channels"
 import type { MerchantStatus } from "./merchants"
+import type { ImagePrices } from "./image-prices"
 
 export type AdminListing = {
   id: string
@@ -18,6 +19,7 @@ export type AdminListing = {
   base_model_active: boolean
   input_price_micros: number
   output_price_micros: number
+  image_prices_micros?: ImagePrices | null
   upstream_model: string
   multiplier_bps: number
   rpm_limit: number | null

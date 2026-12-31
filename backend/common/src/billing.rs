@@ -4,6 +4,10 @@ use uuid::Uuid;
 
 const UNIT_BPS: i32 = 10_000;
 const SCALE: i128 = 1_000_000_000_000_000_000;
+const IMAGE_SCALE: i128 = 100_000_000;
+const MAX_1K_PIXELS: u64 = 1_700_000;
+const MAX_2K_PIXELS: u64 = 4_700_000;
+const MAX_4K_PIXELS: u64 = 18_500_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsage {
@@ -45,6 +49,51 @@ pub struct ModelPricing {
     pub high_time_price_id: Option<Uuid>,
     pub high_time_input_bps: Option<i32>,
     pub high_time_output_bps: Option<i32>,
+    pub image_prices_micros: Option<Vec<Option<i64>>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ImageSize {
+    #[serde(rename = "1k")]
+    K1,
+    #[serde(rename = "2k")]
+    K2,
+    #[serde(rename = "4k")]
+    K4,
+    #[serde(rename = "8k")]
+    K8,
+}
+
+impl ImageSize {
+    pub const ALL: [Self; 4] = [Self::K1, Self::K2, Self::K4, Self::K8];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::K1 => "1k",
+            Self::K2 => "2k",
+            Self::K4 => "4k",
+            Self::K8 => "8k",
+        }
+    }
+
+    pub fn from_pixels(pixels: u64) -> Self {
+        if pixels <= MAX_1K_PIXELS {
+            Self::K1
+        } else if pixels <= MAX_2K_PIXELS {
+            Self::K2
+        } else if pixels <= MAX_4K_PIXELS {
+            Self::K4
+        } else {
+            Self::K8
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageUsage {
+    pub size: ImageSize,
+    pub count: i32,
+    pub price_micros: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
@@ -69,6 +118,26 @@ impl TimePrice {
 }
 
 impl ModelPricing {
+    pub fn is_image(&self) -> bool {
+        self.image_prices_micros.is_some()
+    }
+
+    pub fn image_price(&self, size: ImageSize) -> Option<i64> {
+        *self.image_prices_micros.as_ref()?.get(size as usize)?
+    }
+
+    pub fn image_usage(&self, size: ImageSize, count: i32) -> Option<ImageUsage> {
+        let smaller = ImageSize::ALL.into_iter().rev().filter(|s| *s <= size);
+        let larger = ImageSize::ALL.into_iter().filter(|s| *s > size);
+        smaller.chain(larger).find_map(|size| {
+            Some(ImageUsage {
+                size,
+                count,
+                price_micros: self.image_price(size)?,
+            })
+        })
+    }
+
     pub fn time_price(&self, mode: TimePriceMode) -> TimePrice {
         let (id, input_bps, output_bps) = match mode {
             TimePriceMode::Platform => (
@@ -181,6 +250,41 @@ pub fn bill(
     Some(bill)
 }
 
+pub fn bill_images(
+    pricing: &ModelPricing,
+    multiplier_bps: i32,
+    fee_bps: i32,
+    time_price_mode: TimePriceMode,
+    images: &ImageUsage,
+) -> Option<Bill> {
+    let time_price = pricing.time_price(time_price_mode);
+    let amount = i128::from(images.count)
+        .checked_mul(i128::from(images.price_micros))?
+        .checked_mul(i128::from(time_price.output_bps))?
+        .checked_mul(i128::from(multiplier_bps))?;
+    let cost = (amount + IMAGE_SCALE / 2) / IMAGE_SCALE;
+    let fee = (cost * i128::from(fee_bps) + 5000) / 10_000;
+    let cost_micros = i64::try_from(cost).ok()?;
+    let platform_fee_micros = i64::try_from(fee).ok()?;
+    Some(Bill {
+        multiplier_bps,
+        input_price_micros: 0,
+        output_price_micros: 0,
+        cache_read_price_micros: 0,
+        cache_write_5m_price_micros: 0,
+        cache_write_1h_price_micros: 0,
+        long_context: false,
+        long_context_input_bps: UNIT_BPS,
+        long_context_output_bps: UNIT_BPS,
+        time_price_id: time_price.id,
+        time_input_bps: time_price.input_bps,
+        time_output_bps: time_price.output_bps,
+        cost_micros,
+        platform_fee_micros,
+        merchant_earning_micros: cost_micros - platform_fee_micros,
+    })
+}
+
 fn scale(amount: i128, long_context: i32, time: i32, multiplier: i32) -> Option<i128> {
     amount
         .checked_mul(i128::from(long_context))?
@@ -193,7 +297,7 @@ pub async fn load_pricing(db: &PgPool, id: &str) -> Result<Option<ModelPricing>,
         "SELECT b.id, b.context_length, b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
             b.cache_write_5m_price_micros, b.cache_write_1h_price_micros, b.long_context_enabled,
             b.long_context_threshold, b.long_context_input_multiplier_bps,
-            b.long_context_output_multiplier_bps, tp.id AS time_price_id,
+            b.long_context_output_multiplier_bps, b.image_prices_micros, tp.id AS time_price_id,
             tp.input_multiplier_bps AS time_input_bps, tp.output_multiplier_bps AS time_output_bps,
             low.id AS low_time_price_id, low.input_multiplier_bps AS low_time_input_bps,
             low.output_multiplier_bps AS low_time_output_bps,
@@ -265,7 +369,53 @@ mod tests {
             high_time_price_id: None,
             high_time_input_bps: None,
             high_time_output_bps: None,
+            image_prices_micros: None,
         }
+    }
+
+    #[test]
+    fn image_sizes_follow_total_pixels() {
+        for (width, height, size) in [
+            (1024, 1024, ImageSize::K1),
+            (1536, 1024, ImageSize::K1),
+            (2048, 1152, ImageSize::K2),
+            (2560, 1440, ImageSize::K2),
+            (3168, 1344, ImageSize::K2),
+            (2880, 2880, ImageSize::K4),
+            (3840, 2160, ImageSize::K4),
+            (6336, 2688, ImageSize::K4),
+            (8192, 8192, ImageSize::K8),
+        ] {
+            assert_eq!(ImageSize::from_pixels(width * height), size);
+        }
+    }
+
+    #[test]
+    fn images_are_billed_per_piece() {
+        let mut p = pricing();
+        p.time_price_id = None;
+        p.time_input_bps = None;
+        p.time_output_bps = None;
+        p.image_prices_micros = Some(vec![Some(40_000), None, Some(120_000), None]);
+        assert_eq!(p.image_price(ImageSize::K2), None);
+        let images = p.image_usage(ImageSize::K4, 2).unwrap();
+        let bill = bill_images(&p, 8000, 1000, TimePriceMode::Platform, &images).unwrap();
+        assert_eq!(bill.cost_micros, 192_000);
+        assert_eq!(bill.platform_fee_micros, 19_200);
+        assert_eq!(bill.merchant_earning_micros, 172_800);
+    }
+
+    #[test]
+    fn unpriced_sizes_fall_back_to_the_nearest_smaller_price() {
+        let mut p = pricing();
+        p.image_prices_micros = Some(vec![Some(40_000), None, Some(120_000), None]);
+        let size = |size| p.image_usage(size, 1).unwrap().size;
+        assert_eq!(size(ImageSize::K2), ImageSize::K1);
+        assert_eq!(size(ImageSize::K8), ImageSize::K4);
+        p.image_prices_micros = Some(vec![None, None, Some(120_000), None]);
+        assert_eq!(p.image_usage(ImageSize::K1, 1).unwrap().size, ImageSize::K4);
+        p.image_prices_micros = None;
+        assert!(p.image_usage(ImageSize::K1, 1).is_none());
     }
 
     #[test]

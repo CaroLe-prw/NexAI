@@ -204,6 +204,7 @@ pub struct MarketMerchant {
     recent_pelicans: Vec<RecentPelican>,
     quality: Vec<QualityStat>,
     quality_kinds: Vec<String>,
+    request_based: bool,
     listings: Vec<MarketListing>,
 }
 
@@ -328,6 +329,7 @@ pub struct MarketListing {
     input_price_micros: i64,
     output_price_micros: i64,
     cache_read_price_micros: Option<i64>,
+    image_prices_micros: Option<Vec<Option<i64>>>,
     tag_ids: Vec<String>,
     tier_vendor: Option<String>,
     tier_name: Option<String>,
@@ -374,6 +376,7 @@ struct ListingRow {
     input_price_micros: i64,
     output_price_micros: i64,
     cache_read_price_micros: Option<i64>,
+    image_prices_micros: Option<Vec<Option<i64>>>,
     tag_ids: Vec<String>,
     tier_vendor: Option<String>,
     tier_name: Option<String>,
@@ -411,6 +414,8 @@ struct UsageAgg {
     cache_used: i64,
     input_total: i64,
     today_requests: i64,
+    sample_total: i64,
+    sample_ok: i64,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -437,10 +442,8 @@ impl Totals {
         self.usage.cache_used += usage.cache_used;
         self.usage.input_total += usage.input_total;
         self.usage.today_requests += usage.today_requests;
-    }
-
-    fn success_rate_pct(&self) -> Option<f64> {
-        ratio_pct(self.probe.ok_count, self.probe.total)
+        self.usage.sample_total += usage.sample_total;
+        self.usage.sample_ok += usage.sample_ok;
     }
 
     fn avg_ttft_ms(&self) -> Option<i64> {
@@ -498,6 +501,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         (listings, all_tags, vendor_orders, abnormal_channels, time_prices),
         probes,
         timelines,
+        image_timelines,
         usage,
         injections,
         (quality, mut quality_kinds, recent, latest_pelicans, recent_pelicans, mut fingerprints),
@@ -513,6 +517,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         },
         load_probes(state, window_secs),
         load_timelines(state, window, window_start_ms),
+        load_image_timelines(state, window, window_start_ms),
         load_usage(state, window_secs),
         load_injections(state, window_secs),
         async {
@@ -538,7 +543,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         listings,
         &probes,
         &usage,
-        &timelines,
+        (&timelines, &image_timelines),
         &quality,
         &recent,
         (&latest_pelicans, &recent_pelicans),
@@ -612,6 +617,7 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
                 c.description AS channel_description,
                 l.base_model_id, b.display_name AS base_model_name, b.vendor, b.context_length,
                 b.input_price_micros, b.output_price_micros, b.cache_read_price_micros,
+                b.image_prices_micros,
                 COALESCE((SELECT array_agg(bt.tag_id ORDER BY bt.tag_id)
                           FROM base_model_tags bt WHERE bt.base_model_id = b.id), '{}') AS tag_ids,
                 t.vendor AS tier_vendor, t.name AS tier_name, c.protocol,
@@ -630,7 +636,13 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
                      THEN b.long_context_input_multiplier_bps END AS long_context_input_bps,
                 CASE WHEN b.long_context_enabled AND c.long_context_surcharge
                      THEN b.long_context_output_multiplier_bps END AS long_context_output_bps,
-                COALESCE(
+                CASE WHEN b.image_prices_micros IS NOT NULL THEN COALESCE(
+                    (SELECT u.status_code BETWEEN 200 AND 299 FROM usage_logs u
+                     WHERE u.listing_id = l.id AND u.created_at > now() - interval '1 hour'
+                       AND (u.status_code BETWEEN 200 AND 299 OR u.status_code = 429
+                            OR u.status_code >= 500)
+                     ORDER BY u.created_at DESC LIMIT 1), true)
+                ELSE COALESCE(
                     (SELECT p.ok FROM listing_probes p
                      WHERE p.listing_id = l.id
                        AND p.created_at > GREATEST(COALESCE(l.tested_at, '-infinity'),
@@ -639,7 +651,7 @@ async fn load_listings(state: &AppState) -> Result<Vec<ListingRow>, ApiError> {
                      ORDER BY p.created_at DESC LIMIT 1),
                     CASE WHEN l.test_status = 'passed'
                               AND l.tested_at > now() - interval '1 hour' THEN true END
-                ) AS available
+                ) END AS available
          FROM listings l
          JOIN merchants m ON m.id = l.merchant_id
          JOIN channels c ON c.id = l.channel_id
@@ -708,7 +720,12 @@ async fn load_usage(
                     FILTER (WHERE u.created_at >= b.window_start), 0)::bigint AS cache_used,
                 COALESCE(sum(u.prompt_tokens + u.cache_read_tokens + u.cache_write_5m_tokens + u.cache_write_1h_tokens)
                     FILTER (WHERE u.created_at >= b.window_start), 0)::bigint AS input_total,
-                count(*) FILTER (WHERE u.created_at >= b.today_start) AS today_requests
+                count(*) FILTER (WHERE u.created_at >= b.today_start) AS today_requests,
+                count(*) FILTER (WHERE u.created_at >= b.window_start
+                    AND (u.status_code BETWEEN 200 AND 299 OR u.status_code = 429
+                         OR u.status_code >= 500)) AS sample_total,
+                count(*) FILTER (WHERE u.created_at >= b.window_start
+                    AND u.status_code BETWEEN 200 AND 299) AS sample_ok
          FROM usage_logs u CROSS JOIN bounds b
          WHERE u.listing_id IS NOT NULL
            AND u.created_at >= least(b.window_start, b.today_start)
@@ -752,6 +769,37 @@ async fn load_timelines(
     Ok(bucket_slots(slots))
 }
 
+async fn load_image_timelines(
+    state: &AppState,
+    window: MarketWindow,
+    window_start_ms: i64,
+) -> Result<SlotMap, ApiError> {
+    let slots: Vec<SlotRow> = sqlx::query_as(
+        "SELECT l.channel_id,
+                least($3, greatest(0, floor(
+                    (extract(epoch FROM u.created_at) * 1000 - $1) / $2
+                )))::int AS slot,
+                count(*) AS total,
+                count(*) FILTER (WHERE u.status_code BETWEEN 200 AND 299) AS ok_count,
+                COALESCE(array_agg(DISTINCT u.base_model_id)
+                    FILTER (WHERE u.status_code NOT BETWEEN 200 AND 299), '{}')
+         FROM base_models b
+         JOIN listings l ON l.base_model_id = b.id AND l.status = 'active'
+         JOIN usage_logs u ON u.listing_id = l.id
+         WHERE b.image_prices_micros IS NOT NULL
+           AND u.created_at >= to_timestamp($1 / 1000.0)
+           AND (u.status_code BETWEEN 200 AND 299 OR u.status_code = 429 OR u.status_code >= 500)
+         GROUP BY 1, 2",
+    )
+    .bind(window_start_ms as f64)
+    .bind((window.slot_seconds() * 1000) as f64)
+    .bind(TIMELINE_SLOTS as i32 - 1)
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("aggregate image timeline"))?;
+    Ok(bucket_slots(slots))
+}
+
 async fn load_tags(state: &AppState) -> Result<Vec<MarketTag>, ApiError> {
     sqlx::query_as("SELECT id, name, category FROM tags ORDER BY sort_order, id")
         .fetch_all(&state.db)
@@ -786,7 +834,7 @@ fn assemble(
     listings: Vec<ListingRow>,
     probes: &HashMap<Uuid, ProbeAgg>,
     usage: &HashMap<Uuid, UsageAgg>,
-    timelines: &SlotMap,
+    (timelines, image_timelines): (&SlotMap, &SlotMap),
     quality: &HashMap<Uuid, Vec<QualityStat>>,
     recent: &HashMap<Uuid, RecentHealth>,
     (latest_pelicans, recent_pelicans): (
@@ -821,6 +869,7 @@ fn assemble(
                     effective_at_ms,
                 });
 
+            let request_based = rows.iter().all(|row| row.image_prices_micros.is_some());
             let mut totals = Totals::default();
             let mut vendor_counts: BTreeMap<String, usize> = BTreeMap::new();
             let mut tier_badges: Vec<String> = Vec::new();
@@ -828,7 +877,9 @@ fn assemble(
             for row in rows {
                 let probe = probes.get(&row.id).copied().unwrap_or_default();
                 let used = usage.get(&row.id).copied().unwrap_or_default();
-                totals.add(&probe, &used);
+                if request_based || row.image_prices_micros.is_none() {
+                    totals.add(&probe, &used);
+                }
                 let mut listing_totals = Totals::default();
                 listing_totals.add(&probe, &used);
 
@@ -847,6 +898,7 @@ fn assemble(
                     input_price_micros: row.input_price_micros,
                     output_price_micros: row.output_price_micros,
                     cache_read_price_micros: row.cache_read_price_micros,
+                    image_prices_micros: row.image_prices_micros,
                     tag_ids: row.tag_ids,
                     tier_vendor: row.tier_vendor,
                     tier_name: row.tier_name,
@@ -875,10 +927,20 @@ fn assemble(
                 .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
                 .map(|(vendor, _)| vendor.clone())
                 .unwrap_or_default();
-            let success_rate_pct = totals.success_rate_pct();
+            let (passed, total) = if request_based {
+                (totals.usage.sample_ok, totals.usage.sample_total)
+            } else {
+                (totals.probe.ok_count, totals.probe.total)
+            };
+            let success_rate_pct = ratio_pct(passed, total);
             let channel_recent = recent.get(&channel_id).copied().unwrap_or_default();
             let recent_success_pct = ratio_pct(channel_recent.ok, channel_recent.total);
-            let timeline = to_timeline(timelines.get(&channel_id));
+            let slots = if request_based {
+                image_timelines
+            } else {
+                timelines
+            };
+            let timeline = to_timeline(slots.get(&channel_id));
 
             Some(MarketMerchant {
                 id: channel_id,
@@ -899,8 +961,8 @@ fn assemble(
                 avg_total_latency_ms: totals.avg_latency_ms(),
                 avg_ttft_ms: totals.avg_ttft_ms(),
                 tps: totals.tps(),
-                probe_passed: totals.probe.ok_count,
-                probe_total: totals.probe.total,
+                probe_passed: passed,
+                probe_total: total,
                 timeline,
                 recent_pelicans: recent_pelicans
                     .get(&channel_id)
@@ -908,6 +970,7 @@ fn assemble(
                     .unwrap_or_default(),
                 quality: quality.get(&channel_id).cloned().unwrap_or_default(),
                 quality_kinds: Vec::new(),
+                request_based,
                 listings: views,
             })
         })
@@ -987,6 +1050,7 @@ async fn load_quality_kinds(state: &AppState) -> Result<HashMap<Uuid, Vec<String
                SELECT 1 FROM listings l
                JOIN base_models b ON b.id = l.base_model_id
                WHERE l.channel_id = c.id AND l.status = 'active' AND b.is_active
+                 AND b.image_prices_micros IS NULL
                  AND (rule.fallback_any OR l.base_model_id = ANY(rule.model_ids))
            )
          GROUP BY c.id",
@@ -1557,7 +1621,10 @@ mod tests {
                 ..UsageAgg::default()
             },
         );
-        assert_eq!(totals.success_rate_pct(), Some(90.0));
+        assert_eq!(
+            ratio_pct(totals.probe.ok_count, totals.probe.total),
+            Some(90.0)
+        );
         assert_eq!(totals.avg_ttft_ms(), Some(120));
         assert_eq!(totals.avg_latency_ms(), Some(1000));
         assert_eq!(totals.tps(), Some(50.0));

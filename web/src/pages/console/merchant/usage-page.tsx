@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
+import { ImageUsageText } from "@/components/image-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -199,6 +200,8 @@ export function MerchantUsagePage() {
       "cache_write_5m_tokens",
       "cache_write_1h_tokens",
       "completion_tokens",
+      "image_count",
+      "image_size",
       "multiplier",
       "cost_micros",
       "merchant_earning_micros",
@@ -221,6 +224,8 @@ export function MerchantUsagePage() {
         l.cache_write_5m_tokens,
         l.cache_write_1h_tokens,
         l.completion_tokens,
+        l.image_count,
+        l.image_size,
         formatMultiplierFromBps(l.multiplier_bps),
         l.cost_micros,
         l.merchant_earning_micros,
@@ -645,7 +650,9 @@ export function MerchantUsagePage() {
                       </td>
 
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        {isError && totalInputTokens(l) === 0 ? (
+                        {l.image_count ? (
+                          <ImageUsageText log={l} />
+                        ) : isError && totalInputTokens(l) === 0 ? (
                           <span className="text-[12px] text-muted-foreground">{t("无 Token 消耗")}</span>
                         ) : (
                           <div className="space-y-1 font-mono text-[12px]">

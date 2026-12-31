@@ -18,6 +18,7 @@ use crate::{error::GatewayError, routing::Candidate, state::AppState, usage::Usa
 
 const MAX_EVENT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
+const MAX_IMAGE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
 const ERROR_BODY_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_SNIPPET_CHARS: usize = 200;
@@ -109,7 +110,7 @@ pub async fn attempt(
     call: &mut Call,
     candidate: &Candidate,
 ) -> Result<Reply, Failure> {
-    let limit = if call.stream {
+    let limit = if call.stream && call.image.is_none() {
         state.config.first_byte_timeout
     } else {
         state.config.request_timeout
@@ -121,7 +122,9 @@ pub async fn attempt(
         .ok()
         .and_then(|plain| String::from_utf8(plain).ok())
         .ok_or_else(|| Failure::upstream("渠道密钥解密失败"))?;
-    let url = if call.responses {
+    let url = if let Some(action) = call.image_action {
+        upstream::images_endpoint(&candidate.base_url, action.path())
+    } else if call.responses {
         upstream::responses_endpoint(&candidate.base_url)
     } else {
         upstream::endpoint(
@@ -136,12 +139,17 @@ pub async fn attempt(
     if call.protocol != Protocol::Gemini {
         call.body["model"] = Value::String(candidate.upstream_model.clone());
     }
-    let payload =
-        serde_json::to_vec(&call.body).map_err(|_| Failure::upstream("请求体序列化失败"))?;
+    let (content_type, payload) = match &call.form {
+        Some(form) => (form.content_type(), form.encode(&candidate.upstream_model)),
+        None => (
+            "application/json".to_owned(),
+            serde_json::to_vec(&call.body).map_err(|_| Failure::upstream("请求体序列化失败"))?,
+        ),
+    };
 
     let mut request = client
         .post(url)
-        .header(CONTENT_TYPE, "application/json")
+        .header(CONTENT_TYPE, content_type)
         .body(payload);
     if let Some(user_agent) = &call.user_agent {
         request = request.header(USER_AGENT, user_agent);
@@ -182,14 +190,21 @@ pub async fn attempt(
         .await
         .unwrap_or_default();
         return classify(status, content_type, body).map_err(|failure| Failure {
-            unsupported: call.responses && matches!(status.as_u16(), 404 | 405),
+            unsupported: (call.responses || call.image_action.is_some())
+                && matches!(status.as_u16(), 404 | 405),
             ..failure
         });
     }
     if call.stream && content_type.starts_with("text/event-stream") {
-        open_stream(response, call.protocol, call.responses, deadline).await
+        let tracker = UsageTracker::new(call.protocol, call.responses).with_images(call.image);
+        open_stream(response, tracker, deadline).await
     } else {
-        read_full(response, deadline).await
+        let limit = if call.image.is_some() {
+            MAX_IMAGE_BYTES
+        } else {
+            MAX_RESPONSE_BYTES
+        };
+        read_full(response, limit, deadline).await
     }
 }
 
@@ -213,10 +228,14 @@ fn classify(status: StatusCode, content_type: String, body: Vec<u8>) -> Result<R
     }
 }
 
-async fn read_full(mut response: Response, deadline: Instant) -> Result<Reply, Failure> {
+async fn read_full(
+    mut response: Response,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Reply, Failure> {
     let mut body = Vec::new();
     while let Some(chunk) = next_chunk(&mut response, deadline).await? {
-        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+        if body.len() + chunk.len() > limit {
             return Err(Failure::upstream("上游响应过大"));
         }
         body.extend_from_slice(&chunk);
@@ -231,11 +250,15 @@ async fn read_full(mut response: Response, deadline: Instant) -> Result<Reply, F
 
 async fn open_stream(
     mut response: Response,
-    protocol: Protocol,
-    responses: bool,
+    mut tracker: UsageTracker,
     deadline: Instant,
 ) -> Result<Reply, Failure> {
-    let mut decoder = SseDecoder::with_limit(MAX_EVENT_BYTES);
+    let limit = if tracker.images.is_some() {
+        MAX_IMAGE_BYTES
+    } else {
+        MAX_EVENT_BYTES
+    };
+    let mut decoder = SseDecoder::with_limit(limit);
     let mut raw = Vec::new();
     let (events, ended) = loop {
         match next_chunk(&mut response, deadline).await? {
@@ -254,7 +277,6 @@ async fn open_stream(
     if events.is_empty() {
         return Err(Failure::upstream("上游流式响应为空"));
     }
-    let mut tracker = UsageTracker::new(protocol, responses);
     let mut has_output = false;
     for event in &events {
         has_output |= tracker.apply_event(event);

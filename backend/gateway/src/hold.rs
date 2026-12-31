@@ -51,6 +51,7 @@ pub struct HoldRequest<'a> {
     pub user_id: Uuid,
     pub key_id: Uuid,
     pub estimate_micros: i64,
+    pub exact: bool,
     pub lifetime: Duration,
 }
 
@@ -68,7 +69,12 @@ pub async fn place(
     };
     let decision = load_funds(db, request.user_id, request.key_id)
         .await
-        .and_then(|funds| check(&funds, held, request.estimate_micros));
+        .and_then(|funds| {
+            if request.exact {
+                afford(&funds, request.estimate_micros)?;
+            }
+            check(&funds, held, request.estimate_micros)
+        });
     if decision.is_err() {
         release(pool, request.request_id, request.user_id, request.key_id).await;
     }
@@ -229,6 +235,32 @@ fn check(funds: &Funds, held: Option<[Held; 2]>, estimate: i64) -> Result<(), Ga
     Ok(())
 }
 
+fn afford(funds: &Funds, cost: i64) -> Result<(), GatewayError> {
+    let refuse = |code, message| {
+        Err(GatewayError::new(
+            StatusCode::PAYMENT_REQUIRED,
+            code,
+            message,
+        ))
+    };
+    if funds.balance_micros < cost {
+        return refuse(
+            "insufficient_balance",
+            "Insufficient balance. Please top up and try again",
+        );
+    }
+    if funds
+        .monthly_limit_micros
+        .is_some_and(|limit| limit - funds.monthly_spent_micros < cost)
+    {
+        return refuse(
+            "monthly_limit_exceeded",
+            "This API key has reached its monthly spending limit",
+        );
+    }
+    Ok(())
+}
+
 fn covers(available: i64, held: Held, estimate: i64) -> bool {
     held.count == 0 || available.saturating_sub(held.amount) >= estimate
 }
@@ -315,6 +347,24 @@ mod tests {
 
     fn code(result: Result<(), GatewayError>) -> &'static str {
         result.map_or_else(|error| error.code, |()| "ok")
+    }
+
+    #[test]
+    fn images_need_enough_balance_up_front() {
+        let funds = |balance_micros, limit| Funds {
+            balance_micros,
+            monthly_limit_micros: limit,
+            monthly_spent_micros: 10,
+        };
+        assert!(afford(&funds(100, None), 100).is_ok());
+        assert_eq!(
+            afford(&funds(99, None), 100).unwrap_err().code,
+            "insufficient_balance"
+        );
+        assert_eq!(
+            afford(&funds(500, Some(100)), 100).unwrap_err().code,
+            "monthly_limit_exceeded"
+        );
     }
 
     #[test]

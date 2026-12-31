@@ -128,7 +128,7 @@ export function AdminQualityRulesPage() {
   const modelMap = useMemo(() => new Map(models.map((m) => [m.id, m])), [models])
   const sortedModels = useMemo(
     () =>
-      [...models].sort(
+      models.filter((model) => !model.image_prices_micros).sort(
         (a, b) =>
           Number(b.is_active) - Number(a.is_active) ||
           a.vendor.localeCompare(b.vendor) ||

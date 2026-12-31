@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
+import { ImageUsageText } from "@/components/image-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -216,6 +217,8 @@ export function UsagePage() {
       "cache_write_5m_tokens",
       "cache_write_1h_tokens",
       "completion_tokens",
+      "image_count",
+      "image_size",
       "cost_micros",
       "status_code",
       "ttft_ms",
@@ -238,6 +241,8 @@ export function UsagePage() {
         l.cache_write_5m_tokens,
         l.cache_write_1h_tokens,
         l.completion_tokens,
+        l.image_count,
+        l.image_size,
         l.cost_micros,
         l.status_code,
         l.ttft_ms,
@@ -659,7 +664,9 @@ export function UsagePage() {
 
                       {/* 五类 Token 消耗 */}
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        {isError && totalInputTokens(log) === 0 ? (
+                        {log.image_count ? (
+                          <ImageUsageText log={log} />
+                        ) : isError && totalInputTokens(log) === 0 ? (
                           <span className="text-[12px] text-muted-foreground">{t("未产生 Token 消耗")}</span>
                         ) : (
                           <div className="space-y-1 font-mono text-[12px]">

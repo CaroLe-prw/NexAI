@@ -36,6 +36,7 @@ import {
 import { errorMessage } from "@/lib/api"
 import { formatCheckedAt, netMultiplierBps } from "@/lib/channels"
 import { localized, t } from "@/lib/i18n"
+import { imagePricesText } from "@/lib/image-prices"
 import { getNextMerchantSlug } from "@/lib/merchants"
 import { localizeBanReason, localizeCheckError } from "@/lib/server-text"
 import { usePagedRows } from "@/lib/use-paged-list"
@@ -831,7 +832,9 @@ export function AdminMerchantsPage() {
                             </span>
                           </div>
                           <div className="mt-1 font-mono text-[12px] text-muted-foreground">
-                            {formatUnitPrice(effIn)} / {formatUnitPrice(effOut)}
+                            {item.image_prices_micros
+                              ? t("{{prices}}（每张）", { prices: imagePricesText(item.image_prices_micros, item.multiplier_bps) })
+                              : `${formatUnitPrice(effIn)} / ${formatUnitPrice(effOut)}`}
                           </div>
                         </td>
 
