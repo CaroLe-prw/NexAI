@@ -59,6 +59,8 @@ function formatPercent(numerator: number, denominator: number): string {
   return `${((numerator / denominator) * 100).toFixed(1)}%`
 }
 
+const MAX_UNHEALTHY_CHANNELS = 5
+
 export function AdminOverviewPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -557,7 +559,7 @@ export function AdminOverviewPage() {
               </div>
             ) : (
               <div className="mt-3 space-y-2">
-                {unhealthyChannels.map((ch) => {
+                {unhealthyChannels.slice(0, MAX_UNHEALTHY_CHANNELS).map((ch) => {
                   return (
                     <div
                       key={ch.id}
@@ -599,6 +601,14 @@ export function AdminOverviewPage() {
                     </div>
                   )
                 })}
+                {unhealthyChannels.length > MAX_UNHEALTHY_CHANNELS && (
+                  <Link
+                    to="/console/admin/merchants?tab=channels"
+                    className="block text-center text-xs font-medium text-primary hover:underline"
+                  >
+                    查看全部 {unhealthyChannels.length} 条
+                  </Link>
+                )}
               </div>
             )}
           </div>

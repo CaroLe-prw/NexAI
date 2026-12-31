@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
@@ -48,6 +49,7 @@ import {
   formatPercentFromBps,
 } from "@/lib/format"
 import { useReloadAtChange } from "@/lib/use-multiplier-change"
+import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useAdminMock } from "@/pages/console/admin/admin-mock-context"
 import { useToast } from "@/providers/toast-context"
@@ -218,6 +220,10 @@ export function MerchantChannelsPage() {
       )
     })
   }, [channels, search, effectiveVendorFilter, statusFilter])
+  const channelPages = usePagedRows(
+    filteredChannels,
+    JSON.stringify([search.trim(), effectiveVendorFilter, statusFilter]),
+  )
 
   const stats = useMemo(() => {
     const activeChannels = channels.filter((c) => c.status === "active").length
@@ -628,7 +634,7 @@ export function MerchantChannelsPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredChannels.map((channel) => {
+          {channelPages.items.map((channel) => {
             const tripped = isBreakerTripped(channel)
             const statusMeta = tripped
               ? { label: "熔断停用", variant: "destructive" as const }
@@ -979,6 +985,11 @@ export function MerchantChannelsPage() {
               </div>
             )
           })}
+          <Pagination
+            list={channelPages}
+            unit="条"
+            className="rounded-2xl border bg-card shadow-2xs"
+          />
         </div>
       )}
 

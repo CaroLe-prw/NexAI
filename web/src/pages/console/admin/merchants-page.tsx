@@ -25,6 +25,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Pagination } from "@/components/ui/pagination"
 import {
   formatMultiplierFromBps,
   formatPercentFromBps,
@@ -35,6 +36,7 @@ import {
 import { errorMessage } from "@/lib/api"
 import { formatCheckedAt, netMultiplierBps } from "@/lib/channels"
 import { getNextMerchantSlug } from "@/lib/merchants"
+import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -191,6 +193,19 @@ export function AdminMerchantsPage() {
       (c.merchant_slug ?? "").toLowerCase().includes(q)
     )
   })
+
+  const merchantPages = usePagedRows(
+    filteredMerchants,
+    JSON.stringify([search.trim(), merchantFilter]),
+  )
+  const listingPages = usePagedRows(
+    filteredListings,
+    JSON.stringify([search.trim(), listingFilter]),
+  )
+  const channelPages = usePagedRows(
+    filteredChannels,
+    JSON.stringify([search.trim(), channelFilter]),
+  )
 
   function openFeeModal(merchant: MerchantRecord, mode: "approve" | "edit-fee") {
     setFeeModalTarget({ merchant, mode })
@@ -549,7 +564,7 @@ export function AdminMerchantsPage() {
                 {merchantsLoading ? "商户列表加载中…" : "暂无符合条件的商户"}
               </div>
             )}
-            {filteredMerchants.map((m) => {
+            {merchantPages.items.map((m) => {
               const statusMeta = MERCHANT_STATUS_META[m.status]
               return (
                 <div
@@ -672,6 +687,13 @@ export function AdminMerchantsPage() {
                 </div>
               )
             })}
+            {merchantPages.total > 0 && (
+              <Pagination
+                list={merchantPages}
+                unit="家"
+                className="rounded-2xl border bg-card shadow-2xs"
+              />
+            )}
           </div>
         </div>
       )}
@@ -751,7 +773,7 @@ export function AdminMerchantsPage() {
                       </td>
                     </tr>
                   )}
-                  {filteredListings.map((item) => {
+                  {listingPages.items.map((item) => {
                     const effIn = Math.round((item.input_price_micros * item.multiplier_bps) / 10_000)
                     const effOut = Math.round((item.output_price_micros * item.multiplier_bps) / 10_000)
 
@@ -871,6 +893,7 @@ export function AdminMerchantsPage() {
                 </tbody>
               </table>
             </div>
+            {listingPages.total > 0 && <Pagination list={listingPages} />}
           </div>
         </div>
       )}
@@ -956,7 +979,7 @@ export function AdminMerchantsPage() {
                       </td>
                     </tr>
                   )}
-                  {filteredChannels.map((ch) => {
+                  {channelPages.items.map((ch) => {
                     return (
                       <tr key={ch.id} className="transition-colors hover:bg-muted/30">
                         <td className="px-5 py-3.5">
@@ -1051,6 +1074,7 @@ export function AdminMerchantsPage() {
                 </tbody>
               </table>
             </div>
+            {channelPages.total > 0 && <Pagination list={channelPages} />}
           </div>
         </div>
       )}

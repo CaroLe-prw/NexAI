@@ -17,6 +17,7 @@ import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import {
   Select,
   SelectContent,
@@ -50,6 +51,7 @@ import {
 } from "@/lib/market"
 import { compareRecommended } from "@/lib/market-ranking"
 import { useReloadAtChange } from "@/lib/use-multiplier-change"
+import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 
 import { MultiplierChangeBadge } from "../multiplier-change-badge"
@@ -401,6 +403,10 @@ export function MarketPage() {
       return compareRecommended(a, b, (m) => merchantSortPrice(m, modelFilter))
     })
   }, [merchants, modelFilter, search, sortMode])
+  const merchantPages = usePagedRows(
+    filteredMerchants,
+    JSON.stringify([search.trim(), vendorFilter, modelFilter, sortMode]),
+  )
 
   const reloadMarket = useCallback(() => setReloadToken((t) => t + 1), [])
   useReloadAtChange(
@@ -750,29 +756,38 @@ export function MarketPage() {
               清空全部筛选
             </Button>
           </div>
-        ) : viewMode === "grid" ? (
-          /* 竖排卡片网格视图（参考图 #2 风格） */
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
-            {filteredMerchants.map((merchant) => (
-              <MerchantGridCard
-                key={merchant.id}
-                merchant={merchant}
+        ) : (
+          <div className="space-y-4">
+            {viewMode === "grid" ? (
+              /* 竖排卡片网格视图（参考图 #2 风格） */
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
+                {merchantPages.items.map((merchant) => (
+                  <MerchantGridCard
+                    key={merchant.id}
+                    merchant={merchant}
+                    modelFilter={modelFilter}
+                    timeWindow={timeWindow}
+                    anchor={anchor}
+                    onOpenDetail={() => openMerchant(merchant)}
+                  />
+                ))}
+              </div>
+            ) : (
+              /* 横排列表表格视图（参考图 #1 风格） */
+              <MerchantTableView
+                merchants={merchantPages.items}
                 modelFilter={modelFilter}
                 timeWindow={timeWindow}
                 anchor={anchor}
-                onOpenDetail={() => openMerchant(merchant)}
+                onOpenDetail={openMerchant}
               />
-            ))}
+            )}
+            <Pagination
+              list={merchantPages}
+              unit="家"
+              className="rounded-2xl border bg-card shadow-2xs"
+            />
           </div>
-        ) : (
-          /* 横排列表表格视图（参考图 #1 风格） */
-          <MerchantTableView
-            merchants={filteredMerchants}
-            modelFilter={modelFilter}
-            timeWindow={timeWindow}
-            anchor={anchor}
-            onOpenDetail={openMerchant}
-          />
         )}
 
         <div className="rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">

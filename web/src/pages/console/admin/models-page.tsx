@@ -20,6 +20,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Pagination } from "@/components/ui/pagination"
 import { SearchableSelect, type SearchableSelectOption } from "@/components/ui/searchable-select"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
@@ -59,6 +60,7 @@ import {
   windowsOverlap,
   type TimeWindow,
 } from "@/lib/time-prices"
+import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -457,6 +459,10 @@ export function AdminModelsPage() {
       m.vendor.toLowerCase().includes(q)
     )
   })
+  const modelPages = usePagedRows(
+    filteredModels,
+    JSON.stringify([search.trim(), vendorFilter, statusFilter]),
+  )
 
   function modelTimezone(modelId: string, excludeId?: string): string | null {
     const active = timePrices.find(
@@ -923,7 +929,7 @@ export function AdminModelsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {filteredModels.map((model) => {
+                  {modelPages.items.map((model) => {
                     const catalogEntry = model.price_source_key
                       ? catalogEntries.get(model.price_source_key)
                       : undefined
@@ -1172,6 +1178,7 @@ export function AdminModelsPage() {
               </table>
             </div>
             </TooltipProvider>
+            {modelPages.total > 0 && <Pagination list={modelPages} unit="个" />}
           </div>
         </div>
       )}

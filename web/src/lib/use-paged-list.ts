@@ -108,3 +108,25 @@ export function usePagedList<T extends { id: string | number }>(
     upsertItem,
   }
 }
+
+export function usePagedRows<T>(rows: T[], filterKey: string) {
+  const [position, setPosition] = useState({ filterKey, page: 1 })
+  const [pageSize, setPageSizeState] = useState<number>(PAGE_SIZE_OPTIONS[0])
+  const lastPage = Math.max(1, Math.ceil(rows.length / pageSize))
+  const page = position.filterKey === filterKey ? Math.min(position.page, lastPage) : 1
+
+  return {
+    items: rows.slice((page - 1) * pageSize, page * pageSize),
+    total: rows.length,
+    error: null,
+    loading: false,
+    page,
+    pageSize,
+    setPage: (next: number) => setPosition({ filterKey, page: next }),
+    setPageSize: (next: number) => {
+      setPageSizeState(next)
+      setPosition({ filterKey, page: 1 })
+    },
+    reload: () => {},
+  }
+}

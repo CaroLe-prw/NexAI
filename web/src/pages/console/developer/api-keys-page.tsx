@@ -27,6 +27,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { Pagination } from "@/components/ui/pagination"
 import { Switch } from "@/components/ui/switch"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { errorMessage } from "@/lib/api"
@@ -42,6 +43,7 @@ import {
 } from "@/lib/api-keys"
 import { formatUsdFromMicros } from "@/lib/format"
 import { getMarket, merchantCode, type MarketMerchant } from "@/lib/market"
+import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
@@ -225,6 +227,10 @@ export function ApiKeysPage() {
       return matchName || matchPrefix || matchModel
     })
   }, [keys, search, statusFilter, policyFilter])
+  const keyPages = usePagedRows(
+    filteredKeys,
+    JSON.stringify([search.trim(), statusFilter, policyFilter]),
+  )
 
   function openCreateDialog() {
     setEditingKey(null)
@@ -626,7 +632,7 @@ export function ApiKeysPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {filteredKeys.map((item) => {
+            {keyPages.items.map((item) => {
               const statusMeta = STATUS_META[item.status]
               const expiryBadge = getExpiryBadge(item.expires_at_ms, nowMs)
               const isRevoked = item.status === "revoked"
@@ -1048,6 +1054,11 @@ export function ApiKeysPage() {
                 </div>
               )
             })}
+            <Pagination
+              list={keyPages}
+              unit="个"
+              className="rounded-2xl border bg-card shadow-2xs"
+            />
           </div>
         )}
 
