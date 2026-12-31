@@ -31,6 +31,7 @@ const PROVIDER_ICONS: ReadonlyArray<readonly [icon: string, pattern: RegExp]> = 
   ["copilot-color", /365[_\s-]?copilot/i],
   ["githubcopilot", /github[_\s-]?copilot/i],
   ["github", /github/i],
+  ["linuxdo-color", /^linux\.?do$/i],
   ["cloudflare-color", /cloudflare|clf_ai_gateway/i],
   ["vercel", /vercel/i],
   ["v0", /^v0$/i],

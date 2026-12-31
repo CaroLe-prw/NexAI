@@ -1,6 +1,6 @@
 import { request } from "./api"
 
-export type OAuthProviderKey = "github" | "google"
+export type OAuthProviderKey = "github" | "google" | "linuxdo"
 
 export type PublicOAuthProvider = {
   provider: OAuthProviderKey

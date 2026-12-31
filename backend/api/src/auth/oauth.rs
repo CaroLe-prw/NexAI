@@ -42,6 +42,7 @@ const FRONTEND_CALLBACK_PATH: &str = "/auth/oauth/callback";
 enum Provider {
     GitHub,
     Google,
+    LinuxDo,
 }
 
 impl Provider {
@@ -49,6 +50,7 @@ impl Provider {
         match raw {
             "github" => Some(Self::GitHub),
             "google" => Some(Self::Google),
+            "linuxdo" => Some(Self::LinuxDo),
             _ => None,
         }
     }
@@ -57,6 +59,7 @@ impl Provider {
         match self {
             Self::GitHub => "github",
             Self::Google => "google",
+            Self::LinuxDo => "linuxdo",
         }
     }
 
@@ -64,6 +67,7 @@ impl Provider {
         match self {
             Self::GitHub => "GitHub",
             Self::Google => "Google",
+            Self::LinuxDo => "Linux.do",
         }
     }
 
@@ -85,6 +89,12 @@ impl Provider {
                 user: "https://openidconnect.googleapis.com/v1/userinfo",
                 emails: None,
             },
+            Self::LinuxDo => Endpoints {
+                authorize: "https://connect.linux.do/oauth2/authorize",
+                token: "https://connect.linux.do/oauth2/token",
+                user: "https://connect.linux.do/api/user",
+                emails: None,
+            },
         }
     }
 
@@ -92,6 +102,7 @@ impl Provider {
         match self {
             Self::GitHub => "read:user user:email",
             Self::Google => "openid email profile",
+            Self::LinuxDo => "openid profile",
         }
     }
 }
@@ -267,7 +278,7 @@ async fn authorize_url(
         .append_pair("response_type", "code")
         .append_pair("scope", provider.scope())
         .append_pair("state", &token);
-    if intent != Intent::Login {
+    if intent != Intent::Login && provider != Provider::LinuxDo {
         url.query_pairs_mut()
             .append_pair("prompt", "select_account");
     }
@@ -789,17 +800,19 @@ async fn fetch_identity(
     let id = match provider {
         Provider::GitHub => scalar_text(&body, "id")?,
         Provider::Google => body.get("sub")?.as_str()?.to_owned(),
+        Provider::LinuxDo => scalar_text(&body, "id").or_else(|| scalar_text(&body, "sub"))?,
     };
     if id.is_empty() || id.len() > 128 {
         return None;
     }
-    let name = ["name", "login"]
+    let name = ["name", "login", "username"]
         .iter()
-        .find_map(|key| body.get(*key).and_then(Value::as_str))
+        .filter_map(|key| body.get(*key).and_then(Value::as_str))
         .map(str::trim)
-        .filter(|name| !name.is_empty())
+        .find(|name| !name.is_empty())
         .map(|name| name.chars().take(MAX_NAME_CHARS).collect::<String>());
     let (email, email_verified) = match provider {
+        Provider::LinuxDo => (None, false),
         Provider::Google => (
             body.get("email")
                 .and_then(Value::as_str)
@@ -830,6 +843,11 @@ async fn fetch_identity(
     let account_name = match provider {
         Provider::GitHub => body.get("login").and_then(Value::as_str).map(str::to_owned),
         Provider::Google => email.clone(),
+        Provider::LinuxDo => body
+            .get("username")
+            .or_else(|| body.get("login"))
+            .and_then(Value::as_str)
+            .map(str::to_owned),
     }
     .filter(|name| !name.is_empty())
     .map(|name| name.chars().take(MAX_ACCOUNT_NAME_CHARS).collect());
@@ -1059,12 +1077,13 @@ mod tests {
     fn providers_are_known_and_bounded() {
         assert_eq!(Provider::parse("github"), Some(Provider::GitHub));
         assert_eq!(Provider::parse("google"), Some(Provider::Google));
-        assert_eq!(Provider::parse("linuxdo"), None);
+        assert_eq!(Provider::parse("linuxdo"), Some(Provider::LinuxDo));
+        assert_eq!(Provider::parse("gitlab"), None);
         assert_eq!(
             Provider::GitHub.callback_path(),
             "/api/auth/oauth/github/callback"
         );
-        for provider in [Provider::GitHub, Provider::Google] {
+        for provider in [Provider::GitHub, Provider::Google, Provider::LinuxDo] {
             let endpoints = provider.urls();
             for url in [endpoints.authorize, endpoints.token, endpoints.user] {
                 let parsed = Url::parse(url).unwrap();
@@ -1331,6 +1350,48 @@ mod tests {
 
         assert!(
             fetch_identity(&http, Provider::Google, endpoints("/forbidden"), "tok")
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn linuxdo_identity_never_trusts_the_email() {
+        let origin = serve(fixed_body(vec![
+            (
+                "/user",
+                "200",
+                r#"{"id":7,"sub":"7","username":"neo","name":"","email":"victim@example.com",
+                    "email_verified":true,"active":true,"trust_level":0,"silenced":false}"#,
+            ),
+            ("/oidc", "200", r#"{"sub":"8","login":"trinity"}"#),
+            ("/anonymous", "200", r#"{"username":"neo"}"#),
+        ]))
+        .await;
+        let endpoints = |path| Endpoints {
+            authorize: "",
+            token: "",
+            user: leak(format!("{origin}{path}")),
+            emails: None,
+        };
+        let http = reqwest::Client::new();
+        let identity = fetch_identity(&http, Provider::LinuxDo, endpoints("/user"), "tok")
+            .await
+            .unwrap();
+        assert_eq!(identity.id, "7");
+        assert_eq!(identity.account_name.as_deref(), Some("neo"));
+        assert_eq!(identity.name.as_deref(), Some("neo"));
+        assert_eq!(identity.email, None);
+        assert!(!identity.email_verified);
+
+        let identity = fetch_identity(&http, Provider::LinuxDo, endpoints("/oidc"), "tok")
+            .await
+            .unwrap();
+        assert_eq!(identity.id, "8");
+        assert_eq!(identity.account_name.as_deref(), Some("trinity"));
+
+        assert!(
+            fetch_identity(&http, Provider::LinuxDo, endpoints("/anonymous"), "tok")
                 .await
                 .is_none()
         );
