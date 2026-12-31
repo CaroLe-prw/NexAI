@@ -620,4 +620,9 @@ export const merchantMessages = {
   "即将涨价": "Price going up soon",
   "当前每张 {{prices}}": "Now {{prices}} per image",
   "{{time}} 起每张 {{prices}}": "From {{time}}: {{prices}} per image",
+  "模型 / 每张价格": "Model / price per image",
+  "另有 {{count}} 个模型，点击下方「模型」查看_one": "{{count}} more model. Open Models below to see it",
+  "另有 {{count}} 个模型，点击下方「模型」查看_other": "{{count}} more models. Open Models below to see them",
+  "暂无请求": "No requests",
+  "平均耗时": "Avg. time",
 } as const

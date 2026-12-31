@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { CLAUSE_SEPARATOR, LIST_SEPARATOR, localized, t } from "@/lib/i18n"
-import { imagePricesText } from "@/lib/image-prices"
+import { IMAGE_SIZES } from "@/lib/image-prices"
 import { localizeReason } from "@/lib/quality-reasons"
 import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
@@ -253,18 +253,102 @@ function windowLabel(window: MarketWindow): string {
     : t("近 {{count}} 小时", { count: Number.parseInt(window, 10) })
 }
 
-function ImagePriceRows({ listings }: { listings: MarketListing[] }) {
-  return listings.map((listing) =>
-    listing.image_prices_micros ? (
-      <div key={listing.id} className="space-y-0.5 whitespace-normal">
-        <div className="break-all text-muted-foreground">{listing.base_model_id}</div>
-        <div className="font-mono font-semibold text-foreground">
-          {t("{{prices}}（每张）", {
-            prices: imagePricesText(listing.image_prices_micros),
-          })}
+const MAX_IMAGE_ROWS = 6
+
+function ImagePriceTable({ listings }: { listings: MarketListing[] }) {
+  const sizes = IMAGE_SIZES.map((size, index) => ({ size, index })).filter(({ index }) =>
+    listings.some((l) => l.image_prices_micros?.[index] != null),
+  )
+  const hidden = listings.length - MAX_IMAGE_ROWS
+  return (
+    <div className="overflow-hidden rounded-xl border bg-background/60">
+      <table className="w-full table-fixed text-[12px]">
+        <thead>
+          <tr className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+            <th className="px-3 py-1.5 text-left font-medium">{t("模型 / 每张价格")}</th>
+            {sizes.map(({ size }) => (
+              <th key={size} className="w-14 py-1.5 pr-3 text-right font-mono font-medium">
+                {size}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border/60">
+          {listings.slice(0, MAX_IMAGE_ROWS).map((listing) => (
+            <tr key={listing.id}>
+              <td className="py-2 pr-1.5 pl-3">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    title={MODEL_AVAILABILITY_LABEL[String(listing.available)]}
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      listing.available === false
+                        ? "bg-destructive"
+                        : listing.available
+                          ? "bg-success"
+                          : "bg-muted-foreground/40",
+                    )}
+                  />
+                  <span className="min-w-0 font-mono text-[11px] leading-4 break-words text-foreground">
+                    {listing.base_model_id}
+                  </span>
+                </span>
+              </td>
+              {sizes.map(({ size, index }) => {
+                const micros = listing.image_prices_micros?.[index] ?? null
+                return (
+                  <td key={size} className="py-2 pr-3 text-right font-mono">
+                    {micros === null ? (
+                      <span className="text-muted-foreground/50">—</span>
+                    ) : (
+                      <span className="font-semibold text-foreground">{formatUnitPrice(micros)}</span>
+                    )}
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {hidden > 0 && (
+        <div className="border-t px-3 py-1.5 text-[11px] text-muted-foreground">
+          {t("另有 {{count}} 个模型，点击下方「模型」查看", { count: hidden })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ImageMetrics({ merchant }: { merchant: MarketMerchant }) {
+  const healthMeta = MARKET_HEALTH_META[merchant.health]
+  const idle = lacksRequests(merchant)
+  return (
+    <div className="grid grid-cols-3 divide-x rounded-xl border bg-background/70 py-2 text-center">
+      <div className="px-1.5">
+        <div className="text-[11px] text-muted-foreground">{t("状态")}</div>
+        <div
+          className={cn(
+            "mt-0.5 inline-flex items-center gap-1 text-xs font-bold",
+            healthMeta.textClass,
+          )}
+        >
+          <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
+          {idle ? t("暂无请求") : healthMeta.label}
         </div>
       </div>
-    ) : null,
+      <div className="px-1.5">
+        <div className="text-[11px] text-muted-foreground">{t("请求成功率")}</div>
+        <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
+          {formatPct(merchant.success_rate_pct)}
+        </div>
+      </div>
+      <div className="px-1.5">
+        <div className="text-[11px] text-muted-foreground">{t("平均耗时")}</div>
+        <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
+          {formatDurationMs(merchant.avg_total_latency_ms)}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -937,7 +1021,9 @@ function MerchantGridCard({
   const { avgBps } = merchantMultiplierRange(merchant)
   const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
   const hasDrawings = merchant.quality_kinds.includes("pelican")
-  const tokenListings = pricedListings(merchant, modelFilter).filter((l) => !l.is_image)
+  const listings = pricedListings(merchant, modelFilter)
+  const tokenListings = listings.filter((l) => !l.is_image)
+  const imageOnly = tokenListings.length === 0
   const requireLogin = useMarketGuest()
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
@@ -990,117 +1076,125 @@ function MerchantGridCard({
           </div>
         </div>
 
-        {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-background/60 p-2.5">
-          {hasDrawings && (merchant.latest_pelican ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={() =>
-                      requireLogin ? requireLogin(merchant.id) : setLightboxOpen(true)
+        {imageOnly ? (
+          <>
+            <ImagePriceTable listings={listings} />
+            <ImageMetrics merchant={merchant} />
+          </>
+        ) : (
+          <>
+            {/* 状态矩阵区（对齐参考图 #2 左侧徽标 + 24 点阵 + 右侧状态参数） */}
+            <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-background/60 p-2.5">
+              {hasDrawings && (merchant.latest_pelican ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requireLogin ? requireLogin(merchant.id) : setLightboxOpen(true)
+                        }
+                        className="relative h-[120px] w-28 shrink-0 overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50"
+                      >
+                        <img
+                          src={svgDataUrl(merchant.latest_pelican.svg)}
+                          alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
+                          className="size-full object-cover"
+                        />
+                        <span
+                          className={cn(
+                            "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow-sm",
+                            merchant.latest_pelican.verdict === "passed"
+                              ? "bg-card/90 text-foreground"
+                              : "bg-destructive/90 text-white",
+                          )}
+                        >
+                          {merchant.latest_pelican.verdict === "passed" ? t("上次成功") : t("上次未通过")}
+                        </span>
+                      </button>
                     }
-                    className="relative h-[120px] w-28 shrink-0 overflow-hidden rounded-lg border bg-white transition-colors hover:border-primary/50"
-                  >
-                    <img
-                      src={svgDataUrl(merchant.latest_pelican.svg)}
-                      alt={t("{{merchantCode}} 最新绘图检测", { merchantCode: merchantCode(merchant) })}
-                      className="size-full object-cover"
-                    />
-                    <span
-                      className={cn(
-                        "absolute bottom-1.5 left-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium shadow-sm",
-                        merchant.latest_pelican.verdict === "passed"
-                          ? "bg-card/90 text-foreground"
-                          : "bg-destructive/90 text-white",
-                      )}
-                    >
-                      {merchant.latest_pelican.verdict === "passed" ? t("上次成功") : t("上次未通过")}
+                  />
+                  <TooltipContent className="text-xs">
+                    {requireLogin ? t("登录后查看绘图历史") : t("点击查看绘图历史")}{" "}{t("· 最新 {{slotTime}} · {{base_model_id}}", { slotTime: formatSlotTime(merchant.latest_pelican.created_at_ms), base_model_id: merchant.latest_pelican.base_model_id })}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <div className="flex h-[120px] w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card">
+                  <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
+                  <span className="text-[11px] text-muted-foreground">{t("暂无绘图")}</span>
+                </div>
+              ))}
+
+              {hasDrawings && <PelicanDots probes={merchant.recent_pelicans} />}
+
+              <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">{t("状态")}</span>
+                  <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
+                    <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
+                    {lacksRequests(merchant) ? t("尚无请求样本") : healthMeta.label}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    {lacksRequests(merchant)
+                      ? t("统计范围")
+                      : merchant.request_based
+                        ? t("请求成功率")
+                        : t("成功率")}
+                  </span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {lacksRequests(merchant)
+                      ? windowLabel(timeWindow)
+                      : formatPct(merchant.success_rate_pct)}
+                  </span>
+                </div>
+                {merchant.quality_kinds.includes("candy") && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">{t("糖果题")}</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {candyScore(merchant)}
                     </span>
-                  </button>
-                }
-              />
-              <TooltipContent className="text-xs">
-                {requireLogin ? t("登录后查看绘图历史") : t("点击查看绘图历史")}{" "}{t("· 最新 {{slotTime}} · {{base_model_id}}", { slotTime: formatSlotTime(merchant.latest_pelican.created_at_ms), base_model_id: merchant.latest_pelican.base_model_id })}
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <div className="flex h-[120px] w-28 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border bg-card">
-              <ProviderIcon provider={merchant.primary_vendor} className="size-7" />
-              <span className="text-[11px] text-muted-foreground">{t("暂无绘图")}</span>
-            </div>
-          ))}
-
-          {hasDrawings && <PelicanDots probes={merchant.recent_pelicans} />}
-
-          <div className="min-w-32 flex-1 space-y-2.5 text-[12px] whitespace-nowrap">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">{t("状态")}</span>
-              <span className={cn("inline-flex items-center gap-1 font-semibold", healthMeta.textClass)}>
-                <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
-                {lacksRequests(merchant) ? t("尚无请求样本") : healthMeta.label}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-muted-foreground">
-                {lacksRequests(merchant)
-                  ? t("统计范围")
-                  : merchant.request_based
-                    ? t("请求成功率")
-                    : t("成功率")}
-              </span>
-              <span className="font-mono font-semibold text-foreground">
-                {lacksRequests(merchant)
-                  ? windowLabel(timeWindow)
-                  : formatPct(merchant.success_rate_pct)}
-              </span>
-            </div>
-            {merchant.quality_kinds.includes("candy") && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-muted-foreground">{t("糖果题")}</span>
-                <span className="font-mono font-semibold text-foreground">
-                  {candyScore(merchant)}
-                </span>
+                  </div>
+                )}
+                {tokenListings.length > 0 && (
+                  <>
+                    <InjectionRow listings={tokenListings} />
+                    <FingerprintRow listings={tokenListings} />
+                  </>
+                )}
               </div>
-            )}
-            {tokenListings.length > 0 && (
-              <>
-                <InjectionRow listings={tokenListings} />
-                <FingerprintRow listings={tokenListings} />
-              </>
-            )}
-            <ImagePriceRows listings={pricedListings(merchant, modelFilter)} />
-          </div>
-        </div>
+            </div>
 
-        {/* 四格核心指标条 */}
-        <div className="grid grid-cols-4 divide-x rounded-xl border bg-background/70 py-2 text-center">
-          <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">{t("缓存命中")}</div>
-            <div className="mt-0.5 font-mono text-xs font-bold text-success">
-              {formatPct(merchant.cache_hit_pct)}
+            {/* 四格核心指标条 */}
+            <div className="grid grid-cols-4 divide-x rounded-xl border bg-background/70 py-2 text-center">
+              <div className="px-1.5">
+                <div className="text-[11px] text-muted-foreground">{t("缓存命中")}</div>
+                <div className="mt-0.5 font-mono text-xs font-bold text-success">
+                  {formatPct(merchant.cache_hit_pct)}
+                </div>
+              </div>
+              <div className="px-1.5">
+                <div className="text-[11px] text-muted-foreground">{t("总耗时")}</div>
+                <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                  {formatDurationMs(merchant.avg_total_latency_ms)}
+                </div>
+              </div>
+              <div className="px-1.5">
+                <div className="text-[11px] text-muted-foreground">{t("平均首字")}</div>
+                <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                  {formatDurationMs(merchant.avg_ttft_ms)}
+                </div>
+              </div>
+              <div className="px-1.5">
+                <div className="text-[11px] text-muted-foreground">TPS</div>
+                <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
+                  {formatTps(merchant.tps)}
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">{t("总耗时")}</div>
-            <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
-              {formatDurationMs(merchant.avg_total_latency_ms)}
-            </div>
-          </div>
-          <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">{t("平均首字")}</div>
-            <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
-              {formatDurationMs(merchant.avg_ttft_ms)}
-            </div>
-          </div>
-          <div className="px-1.5">
-            <div className="text-[11px] text-muted-foreground">TPS</div>
-            <div className="mt-0.5 font-mono text-xs font-bold text-foreground">
-              {formatTps(merchant.tps)}
-            </div>
-          </div>
-        </div>
+          </>
+        )}
 
         {/* 24 段分时健康条 */}
         <div className="flex items-center gap-2">
@@ -1121,7 +1215,7 @@ function MerchantGridCard({
           </span>
         </div>
 
-        <ModelAvailability merchant={merchant} />
+        <ModelAvailability merchant={merchant} showModels={!imageOnly} />
       </div>
 
       {/* 底部操作栏 */}
@@ -1156,7 +1250,13 @@ function AvailabilityText({ merchant }: { merchant: MarketMerchant }) {
 
 const MAX_MODEL_CHIPS = 8
 
-function ModelAvailability({ merchant }: { merchant: MarketMerchant }) {
+function ModelAvailability({
+  merchant,
+  showModels,
+}: {
+  merchant: MarketMerchant
+  showModels: boolean
+}) {
   const listings = [...merchant.listings].sort(
     (a, b) => Number(a.available !== false) - Number(b.available !== false),
   )
@@ -1174,27 +1274,29 @@ function ModelAvailability({ merchant }: { merchant: MarketMerchant }) {
           <AvailabilityText merchant={merchant} />{" "}{t("· {{value}} 协议", { value: PROTOCOL_META[merchant.protocol]?.label ?? merchant.protocol })}
         </span>
       </div>
-      <div className="flex flex-wrap gap-1">
-        {listings.slice(0, MAX_MODEL_CHIPS).map((l) => (
-          <span
-            key={l.id}
-            title={MODEL_AVAILABILITY_LABEL[String(l.available)]}
-            className={cn(
-              "rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
-              l.available === false
-                ? "border-destructive/35 bg-destructive/10 text-destructive"
-                : l.available
-                  ? "border-success/30 bg-success/10 text-success"
-                  : "bg-muted/50 text-muted-foreground",
-            )}
-          >
-            {l.base_model_id}
-          </span>
-        ))}
-        {hidden > 0 && (
-          <span className="px-1 py-0.5 text-[11px] text-muted-foreground">+{hidden}</span>
-        )}
-      </div>
+      {showModels && (
+        <div className="flex flex-wrap gap-1">
+          {listings.slice(0, MAX_MODEL_CHIPS).map((l) => (
+            <span
+              key={l.id}
+              title={MODEL_AVAILABILITY_LABEL[String(l.available)]}
+              className={cn(
+                "rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
+                l.available === false
+                  ? "border-destructive/35 bg-destructive/10 text-destructive"
+                  : l.available
+                    ? "border-success/30 bg-success/10 text-success"
+                    : "bg-muted/50 text-muted-foreground",
+              )}
+            >
+              {l.base_model_id}
+            </span>
+          ))}
+          {hidden > 0 && (
+            <span className="px-1 py-0.5 text-[11px] text-muted-foreground">+{hidden}</span>
+          )}
+        </div>
+      )}
     </div>
   )
 }

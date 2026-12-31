@@ -834,7 +834,7 @@ async fn load_tags(state: &AppState) -> Result<Vec<MarketTag>, ApiError> {
 
 async fn load_vendor_orders(state: &AppState) -> Result<Vec<VendorOrder>, ApiError> {
     sqlx::query_as(
-        "SELECT CASE WHEN is_image THEN 'image' ELSE lower(trim(vendor)) END AS vendor,
+        "SELECT lower(trim(vendor)) || CASE WHEN is_image THEN '-image' ELSE '' END AS vendor,
                 min(sort_order) AS sort_order
          FROM channel_tiers GROUP BY 1 ORDER BY 2, 1",
     )

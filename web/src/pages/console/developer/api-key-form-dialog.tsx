@@ -59,7 +59,6 @@ import {
   type SmartRoutingPreset,
 } from "./api-keys-shared"
 import {
-  IMAGE_CATEGORY_KEY,
   lowestImagePriceMicros,
   merchantCode,
   merchantMultiplierRange,
@@ -72,7 +71,6 @@ import {
   type MarketVendorOrder,
   MARKET_HEALTH_META,
 } from "@/lib/market"
-import { CategoryIcon } from "./vendor-tabs"
 
 type LimitMode = "unlimited" | "limited"
 type ModelScopeMode = "all" | "whitelist"
@@ -782,7 +780,7 @@ function ApiKeyFormBody({
                   className="flex flex-wrap items-center gap-1.5"
                 >
                   {[
-                    { key: "all", vendor: t("全部"), total: channels.length },
+                    { key: "all", label: t("全部"), vendor: "", total: channels.length },
                     ...categories,
                   ].map((category) => (
                     <button
@@ -798,9 +796,9 @@ function ApiKeyFormBody({
                       )}
                     >
                       {category.key !== "all" && (
-                        <CategoryIcon category={category} className="size-3.5 shrink-0" />
+                        <ProviderIcon provider={category.vendor} className="size-3.5 shrink-0" />
                       )}
-                      <span>{category.vendor}</span>
+                      <span>{category.label}</span>
                       <span className="font-mono text-[11px] opacity-75">{category.total}</span>
                     </button>
                   ))}
@@ -844,7 +842,7 @@ function ApiKeyFormBody({
                 <div className="max-h-60 overflow-y-auto rounded-xl border bg-background">
                   <div className="grid grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-medium text-muted-foreground">
                     <span>{t("商户 / 支持模型")}</span>
-                    <span className="text-right">{vendorTab === IMAGE_CATEGORY_KEY ? t("每张起") : t("倍率")}</span>
+                    <span className="text-right">{categories.find((c) => c.key === vendorTab)?.isImage ? t("每张起") : t("倍率")}</span>
                     <span className="text-right">{t("成功率")}</span>
                     <span className="text-right">{t("平均首字")}</span>
                     <span className="text-right">{t("缓存率")}</span>
@@ -861,8 +859,8 @@ function ApiKeyFormBody({
                         <div key={group.key} className="divide-y">
                           {vendorTab === "all" && (
                             <div className="flex items-center gap-1.5 bg-muted/40 px-3 py-1.5 text-[12px] font-semibold text-foreground">
-                              <CategoryIcon category={group} className="size-3.5 shrink-0" />
-                              <span>{group.vendor}</span>
+                              <ProviderIcon provider={group.vendor} className="size-3.5 shrink-0" />
+                              <span>{group.label}</span>
                               <span className="font-mono text-[11px] font-normal text-muted-foreground">
                                 {group.merchants.length}
                               </span>

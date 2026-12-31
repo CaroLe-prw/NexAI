@@ -1,23 +1,9 @@
-import { CheckCircle2Icon, ImageIcon } from "lucide-react"
+import { CheckCircle2Icon } from "lucide-react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { t } from "@/lib/i18n"
-import { IMAGE_CATEGORY_KEY, type VendorCategory } from "@/lib/market"
+import type { VendorCategory } from "@/lib/market"
 import { cn } from "@/lib/utils"
-
-export function CategoryIcon({
-  category,
-  className,
-}: {
-  category: Pick<VendorCategory, "key" | "vendor">
-  className?: string
-}) {
-  return category.key === IMAGE_CATEGORY_KEY ? (
-    <ImageIcon className={cn("text-primary", className)} />
-  ) : (
-    <ProviderIcon provider={category.vendor} className={className} />
-  )
-}
 
 export function VendorTabs({
   categories,
@@ -45,7 +31,7 @@ export function VendorTabs({
           >
             <span className="min-w-0 space-y-1.5">
               <span className="block truncate text-sm font-semibold text-foreground">
-                {category.vendor}
+                {category.label}
               </span>
               <span className="flex items-center gap-1 text-[12px] whitespace-nowrap text-muted-foreground">
                 <CheckCircle2Icon
@@ -58,7 +44,7 @@ export function VendorTabs({
               </span>
             </span>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-full border bg-background">
-              <CategoryIcon category={category} className="size-6" />
+              <ProviderIcon provider={category.vendor} className="size-6" />
             </span>
           </button>
         )

@@ -422,7 +422,9 @@ export function merchantSortPrice(merchant: MarketMerchant, modelFilter = "all")
 
 export type VendorCategory = {
   key: string
+  label: string
   vendor: string
+  isImage: boolean
   available: number
   total: number
 }
@@ -431,12 +433,9 @@ function vendorKey(vendor: string): string {
   return `vendor:${vendor.trim().toLowerCase()}`
 }
 
-const IMAGE_GROUP = "Image"
-
-export const IMAGE_CATEGORY_KEY = vendorKey(IMAGE_GROUP)
-
 function listingGroup(listing: MarketListing): string {
-  return listing.is_image ? IMAGE_GROUP : listing.vendor.trim()
+  const vendor = listing.vendor.trim()
+  return listing.is_image ? `${vendor}-Image` : vendor
 }
 
 export function vendorCategories(
@@ -453,8 +452,15 @@ export function vendorCategories(
       groups.set(key, [...(groups.get(key) ?? []), listing])
     }
     for (const [key, listings] of groups) {
-      const vendor = listingGroup(listings[0])
-      const category = categories.get(key) ?? { key, vendor, available: 0, total: 0 }
+      const [first] = listings
+      const category = categories.get(key) ?? {
+        key,
+        label: listingGroup(first),
+        vendor: first.vendor.trim(),
+        isImage: first.is_image,
+        available: 0,
+        total: 0,
+      }
       category.total += 1
       if (listings.some((l) => l.available === true)) category.available += 1
       categories.set(key, category)
@@ -462,7 +468,7 @@ export function vendorCategories(
   }
   return [...categories.values()].sort(
     (a, b) =>
-      rank(a.key) - rank(b.key) || b.total - a.total || a.vendor.localeCompare(b.vendor),
+      rank(a.key) - rank(b.key) || b.total - a.total || a.label.localeCompare(b.label),
   )
 }
 
