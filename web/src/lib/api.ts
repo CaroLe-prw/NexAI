@@ -1,4 +1,5 @@
 import { clearToken, getToken } from "./auth-token"
+import { send, type TransportResponse } from "./secure-transport"
 
 export type ApiResult<T> = {
   code: number
@@ -44,17 +45,14 @@ function isApiResult(value: unknown): value is ApiResult<unknown> {
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const hasBody = options.body !== undefined
-  const headers: Record<string, string> = {}
-  if (hasBody) headers["Content-Type"] = "application/json"
   const token = getToken()
-  if (token) headers.Authorization = `Bearer ${token}`
 
-  let response: Response
+  let response: TransportResponse
   try {
-    response = await fetch(path, {
+    response = await send(path, {
       method: options.method ?? (hasBody ? "POST" : "GET"),
-      headers,
       body: hasBody ? JSON.stringify(options.body) : undefined,
+      token,
       signal: options.signal,
     })
   } catch (error) {
@@ -62,7 +60,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new ApiError(NETWORK_ERROR_CODE, "无法连接服务器，请检查网络后重试")
   }
 
-  const result: unknown = await response.json().catch(() => null)
+  const result = response.body
   if (!isApiResult(result)) {
     throw new ApiError(NETWORK_ERROR_CODE, `服务器异常（HTTP ${response.status}），请稍后重试`)
   }

@@ -7,7 +7,7 @@ use axum::{
 use uuid::Uuid;
 
 use super::{session, share};
-use crate::{response::ApiError, state::AppState};
+use crate::{response::ApiError, secure::limit, state::AppState};
 
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
@@ -37,6 +37,7 @@ pub async fn require_auth(
     let session = session::load(&state.redis, &token)
         .await?
         .ok_or(ApiError::Unauthorized)?;
+    limit::user(&state, session.user_id, request.uri().path()).await?;
     request.extensions_mut().insert(CurrentUser {
         user_id: session.user_id,
         role: session.role,

@@ -27,6 +27,7 @@ services:
       <<: *backend-env
       API_ADDR: 0.0.0.0:18081
       DATABASE_AUTO_MIGRATE: "true"
+      API_REQUIRE_ENCRYPTION: ${API_REQUIRE_ENCRYPTION:-false}
     networks:
       - default
       - panel

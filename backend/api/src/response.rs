@@ -65,6 +65,7 @@ pub enum ApiError {
     CurrentPasswordInvalid,
     PasswordUnchanged,
     PasswordAttemptsExceeded,
+    LoginLocked,
     PasswordNotSet,
     OAuthPendingInvalid,
     OAuthLinkExpired,
@@ -165,6 +166,9 @@ pub enum ApiError {
     WithdrawalReviewInvalid,
     BadRequest,
     Unauthorized,
+    SecureExpired,
+    SecureRequired,
+    SecureRejected,
     Forbidden,
     ReadOnlyAccess,
     NotFound,
@@ -201,6 +205,7 @@ impl ApiError {
             Self::OAuthLinkNotFound => 10024,
             Self::OAuthLastLogin => 10025,
             Self::DisplayNameInvalid => 10026,
+            Self::LoginLocked => 10027,
             Self::EmailPasswordRequired => 34003,
             Self::EmailSettingsInvalid => 34002,
             Self::CatalogSyncRunning => 20001,
@@ -293,6 +298,9 @@ impl ApiError {
             Self::WithdrawalReviewInvalid => 47006,
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
+            Self::SecureExpired => 40110,
+            Self::SecureRequired => 40111,
+            Self::SecureRejected => 40112,
             Self::Forbidden => 40300,
             Self::ReadOnlyAccess => 40301,
             Self::NotFound => 40400,
@@ -349,7 +357,11 @@ impl ApiError {
             | Self::WithdrawalMethodUnavailable
             | Self::WithdrawalReviewInvalid
             | Self::BadRequest => StatusCode::BAD_REQUEST,
-            Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::InvalidCredentials
+            | Self::Unauthorized
+            | Self::SecureExpired
+            | Self::SecureRequired
+            | Self::SecureRejected => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
             | Self::Forbidden
             | Self::ReadOnlyAccess
@@ -413,7 +425,9 @@ impl ApiError {
             | Self::WalletNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
-            Self::TooManyRequests | Self::PasswordAttemptsExceeded => StatusCode::TOO_MANY_REQUESTS,
+            Self::TooManyRequests | Self::PasswordAttemptsExceeded | Self::LoginLocked => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
             Self::Internal
             | Self::PaymentNotConfigured
             | Self::ChannelUpstreamAuthFailed
@@ -442,6 +456,7 @@ impl ApiError {
             Self::EmailNotConfigured => "邮件服务未启用，暂不支持该操作",
             Self::EmailCodeInvalid => "验证码错误或已过期，请重新获取",
             Self::CurrentPasswordInvalid => "当前密码不正确",
+            Self::LoginLocked => "密码错误次数过多，请 15 分钟后再试，或使用忘记密码",
             Self::PasswordUnchanged => "新密码不能与当前密码相同",
             Self::PasswordAttemptsExceeded => "密码错误次数过多，请 15 分钟后再试",
             Self::PasswordNotSet => {
@@ -536,6 +551,9 @@ impl ApiError {
                 "充值方式参数不合法：编码为小写字母开头的 2-32 位小写字母、数字或下划线，名称 1-40 字，说明不超过 200 字，币种为 CNY / USD / USDT，汇率大于 0，手续费 0%-100%，限额大于 0 且最高不低于最低，排序值 0-99999；关联支付网关时须同时选择该网关支持的通道与币种（标准易支付：支付宝 / 微信 / QQ 钱包且币种为 CNY；EPUSDT：auto 或 币种.网络 如 usdt.tron，币种 CNY / USD / USDT）"
             }
             Self::Unauthorized => "未登录或登录已过期",
+            Self::SecureExpired => "安全连接已过期，请刷新页面重试",
+            Self::SecureRequired => "请求未加密，请刷新页面重试",
+            Self::SecureRejected => "请求校验未通过，请刷新页面重试",
             Self::Forbidden => "没有权限执行该操作",
             Self::ReadOnlyAccess => "只读访问，不能修改",
             Self::CatalogSyncRunning => "价格库正在同步中，请稍后再试",

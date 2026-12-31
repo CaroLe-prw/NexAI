@@ -17,6 +17,7 @@ mod payment_gateways;
 mod payment_methods;
 mod quality_rules;
 mod response;
+mod secure;
 mod settings;
 mod state;
 mod tags;
@@ -82,6 +83,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         cipher: Arc::new(cipher),
     };
 
+    let secure_policy = secure::SecurePolicy {
+        required: env::var("API_REQUIRE_ENCRYPTION")
+            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("true")),
+    };
+    tracing::info!(required = secure_policy.required, "api encryption policy");
+
     let catalog_scheduler = catalog::sync::spawn_scheduler(state.clone());
 
     let public = Router::new()
@@ -107,6 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(auth::oauth::callback),
         )
         .route("/api/health", get(health))
+        .route("/api/secure/handshake", post(secure::handshake))
         .route("/api/ready", get(ready))
         .route(
             "/api/payments/epay/notify",
@@ -465,6 +473,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .merge(protected)
         .merge(admin)
         .fallback(response::not_found)
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), secure_policy),
+            secure::protect,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 

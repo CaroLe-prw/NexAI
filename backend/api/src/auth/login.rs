@@ -1,6 +1,7 @@
 use axum::{
     Json,
     extract::{State, rejection::JsonRejection},
+    http::HeaderMap,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -12,6 +13,7 @@ use super::{
 };
 use crate::{
     response::{ApiError, ApiResponse, internal},
+    secure::limit,
     state::AppState,
 };
 
@@ -61,6 +63,7 @@ impl From<UserRow> for UserView {
 
 pub async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     payload: Result<Json<Credentials>, JsonRejection>,
 ) -> Result<ApiResponse<LoginResult>, ApiError> {
     let Json(input) = payload?;
@@ -72,6 +75,8 @@ pub async fn login(
     {
         return Err(ApiError::InvalidCredentials);
     }
+    let ip = limit::client_ip(&headers);
+    limit::login_allowed(&state, &email, ip).await?;
 
     let row: Option<UserRow> = sqlx::query_as(
         "SELECT id, email, password_hash, display_name, role, status FROM users WHERE lower(email) = $1",
@@ -83,9 +88,11 @@ pub async fn login(
 
     let stored_hash = row.as_ref().and_then(|row| row.password_hash.clone());
     let matched = password::verify(input.password, stored_hash).await?;
-    let user = row
-        .filter(|_| matched)
-        .ok_or(ApiError::InvalidCredentials)?;
+    let Some(user) = row.filter(|_| matched) else {
+        limit::login_failed(&state, &email, ip).await;
+        return Err(ApiError::InvalidCredentials);
+    };
+    limit::login_succeeded(&state, &email, ip).await;
     if user.status != "active" {
         return Err(ApiError::AccountDisabled);
     }
