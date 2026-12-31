@@ -130,7 +130,15 @@ pub struct MarketView {
     slot_seconds: i64,
     summary: MarketSummary,
     tags: Vec<MarketTag>,
+    #[serde(default)]
+    vendor_orders: Vec<VendorOrder>,
     merchants: Vec<MarketMerchant>,
+}
+
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+pub struct VendorOrder {
+    vendor: String,
+    sort_order: i32,
 }
 
 impl MarketView {
@@ -638,6 +646,13 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         .into_iter()
         .filter(|t| used_tags.contains(t.id.as_str()))
         .collect();
+    let vendor_orders: Vec<VendorOrder> = sqlx::query_as(
+        "SELECT lower(trim(vendor)) AS vendor, min(sort_order) AS sort_order
+         FROM channel_tiers GROUP BY 1 ORDER BY 2, 1",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("list market vendor orders"))?;
 
     let quality = load_quality(state, window_start_ms).await?;
     let recent = load_recent_health(state).await?;
@@ -705,6 +720,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
         slot_seconds: window.slot_seconds(),
         summary,
         tags,
+        vendor_orders,
         merchants,
     })
 }

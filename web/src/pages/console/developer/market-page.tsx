@@ -301,7 +301,10 @@ export function MarketPage() {
   }, [timeWindow, reloadToken])
 
   const allMerchants = useMemo(() => market?.merchants ?? [], [market])
-  const categories = useMemo(() => vendorCategories(allMerchants), [allMerchants])
+  const categories = useMemo(
+    () => vendorCategories(allMerchants, market?.vendor_orders ?? []),
+    [allMerchants, market],
+  )
   const activeVendor = (categories.find((c) => c.key === vendorFilter) ?? categories[0])?.key ?? ""
   const merchants = useMemo(
     () => merchantsOfVendor(allMerchants, activeVendor),

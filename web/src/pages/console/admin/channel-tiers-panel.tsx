@@ -309,7 +309,7 @@ export function ChannelTiersPanel({ search }: { search: string }) {
               {editing ? `编辑渠道类型 · ${editing.vendor} / ${editing.name}` : "新增渠道类型"}
             </DialogTitle>
             <DialogDescription>
-              改厂商或标识会同步影响渠道显示名（单条为「S001 - Pro」，同类型多条为「S001 - Pro-1」）。
+              改厂商或标识会同步影响渠道显示名（单条为「S001 - Pro」，同类型多条为「S001 - Pro-1」）。模型广场的厂商顺序取该厂商下最小的排序值，越小越靠前。
             </DialogDescription>
           </div>
 

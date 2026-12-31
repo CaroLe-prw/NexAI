@@ -248,6 +248,11 @@ export type MarketSummary = {
   probe_channels_total: number
 }
 
+export type MarketVendorOrder = {
+  vendor: string
+  sort_order: number
+}
+
 export type MarketView = {
   window: MarketWindow
   generated_at_ms: number
@@ -255,6 +260,7 @@ export type MarketView = {
   slot_seconds: number
   summary: MarketSummary
   tags: MarketTag[]
+  vendor_orders: MarketVendorOrder[]
   merchants: MarketMerchant[]
 }
 
@@ -270,6 +276,7 @@ export async function getMarket(window: MarketWindow, signal?: AbortSignal) {
   return {
     ...view,
     tags: view.tags ?? [],
+    vendor_orders: view.vendor_orders ?? [],
     merchants: (view.merchants ?? []).map((merchant) => ({
       ...merchant,
       tier_badges: merchant.tier_badges ?? [],
@@ -351,7 +358,12 @@ function vendorKey(vendor: string): string {
   return `vendor:${vendor.trim().toLowerCase()}`
 }
 
-export function vendorCategories(merchants: MarketMerchant[]): VendorCategory[] {
+export function vendorCategories(
+  merchants: MarketMerchant[],
+  orders: MarketVendorOrder[],
+): VendorCategory[] {
+  const orderOf = new Map(orders.map((o) => [vendorKey(o.vendor), o.sort_order]))
+  const rank = (key: string) => orderOf.get(key) ?? Number.MAX_SAFE_INTEGER
   const categories = new Map<string, VendorCategory>()
   for (const merchant of merchants) {
     const groups = new Map<string, MarketListing[]>()
@@ -368,7 +380,8 @@ export function vendorCategories(merchants: MarketMerchant[]): VendorCategory[] 
     }
   }
   return [...categories.values()].sort(
-    (a, b) => b.total - a.total || a.vendor.localeCompare(b.vendor),
+    (a, b) =>
+      rank(a.key) - rank(b.key) || b.total - a.total || a.vendor.localeCompare(b.vendor),
   )
 }
 
