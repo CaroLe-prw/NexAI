@@ -1,25 +1,20 @@
-import { CheckIcon, CopyIcon, KeyRoundIcon, Loader2Icon, RefreshCwIcon } from "lucide-react"
-import { useEffect, useState, type FormEvent, type ReactNode } from "react"
+import { CheckIcon, CopyIcon, Loader2Icon, RefreshCwIcon } from "lucide-react"
+import { useEffect, useState, type ReactNode } from "react"
 
-import { ChangePasswordDialog } from "@/components/auth/change-password-dialog"
+import { ChangePasswordForm } from "@/components/auth/change-password-form"
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import {
   getAccount,
-  MAX_DISPLAY_NAME_CHARS,
   startOAuthLink,
   unlinkOAuthAccount,
-  updateAccount,
   type Account,
   type LinkedAccount,
   type LoginMethod,
 } from "@/lib/account"
 import { errorMessage } from "@/lib/api"
-import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 function formatTime(ms: number | null) {
@@ -28,12 +23,10 @@ function formatTime(ms: number | null) {
 
 export function AccountPage() {
   const { toast } = useToast()
-  const { reloadUser } = useAuth()
   const [account, setAccount] = useState<Account | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [passwordOpen, setPasswordOpen] = useState(false)
   const [linking, setLinking] = useState<string | null>(null)
   const [unlinkTarget, setUnlinkTarget] = useState<{
     method: LoginMethod
@@ -115,14 +108,6 @@ export function AccountPage() {
       {account && (
         <>
           <Section title="基本信息">
-            <DisplayNameForm
-              key={account.display_name ?? ""}
-              account={account}
-              onSaved={(next) => {
-                setAccount(next)
-                void reloadUser().catch(() => undefined)
-              }}
-            />
             <dl className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
               <InfoTile label="登录邮箱">
                 <span className="min-w-0 break-all">{account.email}</span>
@@ -136,7 +121,7 @@ export function AccountPage() {
             </dl>
           </Section>
 
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
             <Section title="登录方式" description="绑定后可直接用第三方账号登录，不影响登录邮箱">
               {account.login_methods.length === 0 && (
                 <div className="rounded-xl border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
@@ -186,32 +171,16 @@ export function AccountPage() {
               )}
             </Section>
 
-            <Section title="账号安全" description="修改登录密码，保护账号安全">
-              <ActionTile
-                icon={<KeyRoundIcon className="size-5 text-muted-foreground" />}
-                title="登录密码"
-                badge={
-                  <Badge variant={account.has_password ? "success" : "outline"}>
-                    {account.has_password ? "已设置" : "未设置"}
-                  </Badge>
-                }
-                detail="用于邮箱和密码登录"
-                action={
-                  account.has_password && (
-                    <Button size="sm" variant="outline" onClick={() => setPasswordOpen(true)}>
-                      修改密码
-                    </Button>
-                  )
-                }
-              />
+            <Section title="修改密码" description="修改后其他设备需要重新登录，当前设备保持登录">
+              {account.has_password ? (
+                <ChangePasswordForm email={account.email} />
+              ) : (
+                <div className="rounded-xl border border-dashed px-4 py-6 text-center text-xs text-muted-foreground">
+                  当前账号未设置登录密码
+                </div>
+              )}
             </Section>
           </div>
-
-          <ChangePasswordDialog
-            open={passwordOpen}
-            email={account.email}
-            onOpenChange={setPasswordOpen}
-          />
         </>
       )}
 
@@ -319,55 +288,5 @@ function UserId({ id }: { id: string }) {
         {copied ? "已复制" : "复制"}
       </button>
     </>
-  )
-}
-
-function DisplayNameForm({
-  account,
-  onSaved,
-}: {
-  account: Account
-  onSaved: (account: Account) => void
-}) {
-  const { toast } = useToast()
-  const [name, setName] = useState(account.display_name ?? "")
-  const [saving, setSaving] = useState(false)
-  const trimmed = name.trim()
-  const unchanged = trimmed === (account.display_name ?? "")
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (saving || unchanged) return
-    if ([...trimmed].length > MAX_DISPLAY_NAME_CHARS) {
-      toast.error(`显示名称最多 ${MAX_DISPLAY_NAME_CHARS} 个字符`, "名称过长")
-      return
-    }
-    setSaving(true)
-    try {
-      const next = await updateAccount({ display_name: trimmed || null })
-      toast.success("显示名称已更新", "保存成功")
-      onSaved(next)
-    } catch (error) {
-      toast.error(errorMessage(error, "保存失败，请稍后重试"), "保存失败")
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="space-y-1.5">
-      <Label htmlFor="account-display-name">显示名称</Label>
-      <div className="flex max-w-md items-center gap-2">
-        <Input
-          id="account-display-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="未设置"
-        />
-        <Button type="submit" disabled={saving || unchanged}>
-          {saving ? "保存中…" : "保存"}
-        </Button>
-      </div>
-    </form>
   )
 }

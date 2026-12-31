@@ -26,7 +26,6 @@ export type Account = {
 }
 
 export const ACCOUNT_PATH = "/console/account"
-export const MAX_DISPLAY_NAME_CHARS = 50
 
 function normalize(account: Account): Account {
   return {
@@ -40,10 +39,6 @@ function normalize(account: Account): Account {
 
 export async function getAccount(signal?: AbortSignal) {
   return normalize(await request<Account>("/api/account", { signal }))
-}
-
-export async function updateAccount(input: { display_name: string | null }) {
-  return normalize(await request<Account>("/api/account", { method: "PATCH", body: input }))
 }
 
 export function startOAuthLink(provider: OAuthProviderKey) {
