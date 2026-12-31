@@ -210,6 +210,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             patch(merchants::channels::set_status),
         )
         .route(
+            "/api/merchant/channels/{id}/multiplier-change",
+            axum::routing::delete(merchants::channels::cancel_multiplier_change),
+        )
+        .route(
             "/api/merchant/channels/{id}/probe",
             post(merchants::channels::probe),
         )

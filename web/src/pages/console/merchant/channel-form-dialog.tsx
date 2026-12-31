@@ -28,6 +28,7 @@ import { errorMessage } from "@/lib/api"
 import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-tiers"
 import {
   bpsToMultiplierInput,
+  cancelMultiplierChange,
   createChannel,
   DEFAULT_MULTIPLIER_BPS,
   discoverChannelModels,
@@ -102,6 +103,7 @@ export function ChannelFormDialog({
   baseModels,
   platformFeeBps,
   onSaved,
+  onChannelChange,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -110,6 +112,7 @@ export function ChannelFormDialog({
   baseModels: BaseModelOption[]
   platformFeeBps: number
   onSaved: (channel: MerchantChannel, isEdit: boolean) => void
+  onChannelChange: (channel: MerchantChannel) => void
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -123,6 +126,7 @@ export function ChannelFormDialog({
             platformFeeBps={platformFeeBps}
             onClose={() => onOpenChange(false)}
             onSaved={onSaved}
+            onChannelChange={onChannelChange}
           />
         )}
       </DialogContent>
@@ -137,6 +141,7 @@ function ChannelFormBody({
   platformFeeBps,
   onClose,
   onSaved,
+  onChannelChange,
 }: {
   editingChannel: MerchantChannel | null
   autoDiscover: boolean
@@ -144,6 +149,7 @@ function ChannelFormBody({
   platformFeeBps: number
   onClose: () => void
   onSaved: (channel: MerchantChannel, isEdit: boolean) => void
+  onChannelChange: (channel: MerchantChannel) => void
 }) {
   const { toast } = useToast()
   const [baseModelList, setBaseModelList] = useState<BaseModelOption[]>(baseModels)
@@ -252,9 +258,12 @@ function ChannelFormBody({
   })
   const [multiplierTouched, setMultiplierTouched] = useState(false)
   const pendingBps = editingChannel?.pending_multiplier_bps ?? null
-  const multiplierLocked = pendingBps !== null
+  const currentBps =
+    editingChannel && editingChannel.models.length > 0
+      ? Math.min(...editingChannel.models.map((m) => m.multiplier_bps))
+      : null
+  const [cancelling, setCancelling] = useState(false)
   const pendingMinutes = useMinutesUntil(editingChannel?.multiplier_effective_at_ms ?? 0)
-  const delaysMultiplier = Boolean(editingChannel && editingChannel.models.length > 0)
   const [fetchingModels, setFetchingModels] = useState(false)
   const [hasFetched, setHasFetched] = useState(() => Boolean(editingChannel))
   const [saving, setSaving] = useState(false)
@@ -266,6 +275,18 @@ function ChannelFormBody({
 
   const selectedCount = rows.filter((r) => r.selected).length
   const batchPreviewBps = parseValidMultiplierBps(batchMultiplierInput)
+  const raises =
+    multiplierTouched &&
+    currentBps !== null &&
+    batchPreviewBps !== null &&
+    batchPreviewBps > currentBps
+  const raiseBlocked = raises && pendingBps !== null
+  const lowers =
+    multiplierTouched &&
+    batchPreviewBps !== null &&
+    (editingChannel?.models.some((m) => batchPreviewBps < m.multiplier_bps) ?? false) &&
+    !raises
+  const multiplierHint = describeMultiplier()
   const unifiedMultiplierInput = bpsToMultiplierInput(batchPreviewBps ?? DEFAULT_MULTIPLIER_BPS)
   const unmappedCount = rows.filter((r) => r.selected && !r.base_model_id).length
   const visibleRows = useMemo(() => {
@@ -400,8 +421,50 @@ function ChannelFormBody({
     void handleDiscoverModels()
   })
 
+  function describeMultiplier() {
+    if (currentBps === null) return null
+    if (lowers) {
+      return {
+        className: "text-success",
+        text:
+          pendingBps !== null
+            ? "降价保存后立即生效，并取消还没生效的涨价。"
+            : "降价保存后立即生效。",
+      }
+    }
+    if (pendingBps !== null) {
+      const when = pendingMinutes > 0 ? `约 ${pendingMinutes} 分钟后生效` : "即将生效"
+      return {
+        className: raiseBlocked ? "text-destructive" : "text-warning",
+        text: `已提交调为 ${formatMultiplierFromBps(pendingBps)}，${when}；生效前只能把倍率降到 ${formatMultiplierFromBps(currentBps)} 以下，其他设置可以照常保存。`,
+      }
+    }
+    if (raises) {
+      return {
+        className: "text-warning",
+        text: "涨价会先在模型广场预告，10 分钟后才生效；等待期间按原倍率计费，不能再涨。",
+      }
+    }
+    return {
+      className: "text-muted-foreground",
+      text: "降价保存后立即生效；涨价会先在模型广场预告，10 分钟后才生效。",
+    }
+  }
+
+  async function handleCancelMultiplierChange() {
+    if (!editingChannel || cancelling) return
+    setCancelling(true)
+    try {
+      onChannelChange(await cancelMultiplierChange(editingChannel.id))
+      toast.success("已取消，继续按当前倍率计费", "调价已取消")
+    } catch (error) {
+      toast.error(errorMessage(error, "取消失败，请稍后重试"), "取消失败")
+    } finally {
+      setCancelling(false)
+    }
+  }
+
   function changeUnifiedMultiplier(valueStr: string) {
-    if (multiplierLocked) return
     setMultiplierTouched(true)
     setBatchMultiplierInput(valueStr)
     const bps = parseValidMultiplierBps(valueStr)
@@ -464,6 +527,11 @@ function ChannelFormBody({
 
     if (!editingChannel && !apiKey.trim()) {
       toast.error("新增渠道时必须填写上游 API Key", "表单校验")
+      return
+    }
+
+    if (raiseBlocked) {
+      toast.error("上一次涨价还未生效，生效前只能降低倍率", "不能涨价")
       return
     }
 
@@ -560,7 +628,7 @@ function ChannelFormBody({
       long_context_surcharge: !showLongContextSurcharge || longContextSurcharge,
       time_price_mode: timePriceMode,
       multiplier_bps:
-        delaysMultiplier && multiplierTouched ? (batchPreviewBps ?? undefined) : undefined,
+        currentBps !== null && multiplierTouched ? (batchPreviewBps ?? undefined) : undefined,
       models: nextModels,
     }
 
@@ -877,7 +945,9 @@ function ChannelFormBody({
                       <button
                         key={preset}
                         type="button"
-                        disabled={multiplierLocked}
+                        disabled={
+                          pendingBps !== null && currentBps !== null && preset * 10_000 > currentBps
+                        }
                         onClick={() => changeUnifiedMultiplier(preset.toFixed(2))}
                         className="rounded-md border bg-background px-2 py-0.5 font-mono text-[12px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-50"
                       >
@@ -890,8 +960,7 @@ function ChannelFormBody({
                     <Input
                       value={batchMultiplierInput}
                       onChange={(e) => changeUnifiedMultiplier(e.target.value)}
-                      disabled={multiplierLocked}
-                      aria-invalid={batchPreviewBps === null}
+                      aria-invalid={batchPreviewBps === null || raiseBlocked}
                       className="h-7 w-20 rounded-lg px-2 font-mono text-xs"
                       placeholder="1.00"
                     />
@@ -903,18 +972,24 @@ function ChannelFormBody({
                       <span className="text-[12px] text-destructive">须在 0.001 ~ 5.00</span>
                     )}
                   </div>
-                  {pendingBps !== null ? (
-                    <p className="w-full text-[12px] text-warning">
-                      已提交调为 {formatMultiplierFromBps(pendingBps)}，
-                      {pendingMinutes > 0 ? `约 ${pendingMinutes} 分钟后生效` : "即将生效"}
-                      ；生效前倍率不能再改，其他设置可以照常保存。
-                    </p>
-                  ) : (
-                    delaysMultiplier && (
-                      <p className="w-full text-[12px] text-muted-foreground">
-                        修改倍率后会先在模型广场预告，10 分钟后才生效；等待期间按原倍率计费，不能再改也不能撤销。
+                  {multiplierHint && (
+                    <div className="flex w-full flex-wrap items-center gap-2">
+                      <p className={cn("min-w-0 flex-1 text-[12px]", multiplierHint.className)}>
+                        {multiplierHint.text}
                       </p>
-                    )
+                      {pendingBps !== null && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={cancelling || saving}
+                          onClick={() => void handleCancelMultiplierChange()}
+                        >
+                          {cancelling && <Loader2Icon className="animate-spin" />}
+                          {currentBps !== null && pendingBps < currentBps ? "取消调价" : "取消涨价"}
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

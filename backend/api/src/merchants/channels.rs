@@ -327,9 +327,16 @@ fn plan_listing(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MultiplierChange {
+    Keep,
+    Lower(i32),
+    Raise(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct MultiplierPlan {
     added_bps: Option<i32>,
-    scheduled_bps: Option<i32>,
+    change: MultiplierChange,
 }
 
 fn plan_multiplier(
@@ -342,15 +349,22 @@ fn plan_multiplier(
         .find(|listing| listing.status != "banned")
         .or(prior.first())
         .map(|listing| listing.multiplier_bps);
-    let scheduled_bps =
-        requested.filter(|bps| prior.iter().any(|listing| listing.multiplier_bps != *bps));
-    if waiting && scheduled_bps.is_some() {
-        return Err(ApiError::ChannelMultiplierPending);
-    }
-    Ok(MultiplierPlan {
-        added_bps: current,
-        scheduled_bps,
-    })
+    let any = |test: fn(i32, i32) -> bool, bps: i32| {
+        prior
+            .iter()
+            .any(|listing| test(bps, listing.multiplier_bps))
+    };
+    let change = match requested {
+        Some(bps) if any(|new, old| new > old, bps) => MultiplierChange::Raise(bps),
+        Some(bps) if any(|new, old| new < old, bps) => MultiplierChange::Lower(bps),
+        _ => MultiplierChange::Keep,
+    };
+    let added_bps = match change {
+        MultiplierChange::Raise(_) if waiting => return Err(ApiError::ChannelMultiplierPending),
+        MultiplierChange::Lower(bps) => Some(bps),
+        _ => current,
+    };
+    Ok(MultiplierPlan { added_bps, change })
 }
 
 fn same_multiplier(models: &[ListingFields]) -> bool {
@@ -584,8 +598,10 @@ pub async fn update(
         }
         clear_multiplier_change(&mut tx, channel_id).await?;
     }
-    if let Some(bps) = plan.scheduled_bps {
-        schedule_multiplier(&mut tx, channel_id, bps).await?;
+    match plan.change {
+        MultiplierChange::Keep => {}
+        MultiplierChange::Lower(bps) => lower_multiplier(&mut tx, channel_id, bps).await?,
+        MultiplierChange::Raise(bps) => schedule_multiplier(&mut tx, channel_id, bps).await?,
     }
     let existing: HashMap<String, PriorListing> = names.into_iter().zip(prior).collect();
     let known: HashSet<String> = existing.keys().cloned().collect();
@@ -670,6 +686,31 @@ pub async fn delete(
         .await
         .map_err(internal("commit delete channel"))?;
     Ok(ApiResponse::ok(DeletedChannel { id: channel_id }))
+}
+
+pub async fn cancel_multiplier_change(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<String>,
+) -> Result<ApiResponse<ChannelView>, ApiError> {
+    let channel_id = parse_channel_id(&id)?;
+    let merchant = OwnedMerchant::load(&state.db, current.user_id)
+        .await?
+        .writable()?;
+    let result = sqlx::query(
+        "UPDATE channels SET pending_multiplier_bps = NULL, multiplier_effective_at = NULL
+         WHERE id = $1 AND merchant_id = $2 AND multiplier_effective_at > now()",
+    )
+    .bind(channel_id)
+    .bind(merchant.id)
+    .execute(&state.db)
+    .await
+    .map_err(internal("cancel multiplier change"))?;
+    let view = fetch_view(&state.db, merchant.id, channel_id).await?;
+    if result.rows_affected() == 0 {
+        return Err(ApiError::ChannelMultiplierNotPending);
+    }
+    Ok(ApiResponse::ok(view))
 }
 
 pub async fn set_status(
@@ -977,6 +1018,20 @@ async fn clear_multiplier_change(
     .await
     .map_err(internal("clear multiplier change"))?;
     Ok(())
+}
+
+async fn lower_multiplier(
+    conn: &mut PgConnection,
+    channel_id: Uuid,
+    bps: i32,
+) -> Result<(), ApiError> {
+    sqlx::query("UPDATE listings SET multiplier_bps = $2 WHERE channel_id = $1")
+        .bind(channel_id)
+        .bind(bps)
+        .execute(&mut *conn)
+        .await
+        .map_err(internal("lower multiplier"))?;
+    clear_multiplier_change(conn, channel_id).await
 }
 
 async fn schedule_multiplier(
@@ -1458,12 +1513,12 @@ mod tests {
     }
 
     #[test]
-    fn multiplier_change_is_scheduled_once() {
+    fn raises_wait_and_cuts_apply_at_once() {
         let listings = [prior("banned", "a", false), prior("active", "b", false)];
         let plan = |requested, waiting| plan_multiplier(requested, &listings, waiting);
         let kept = MultiplierPlan {
             added_bps: Some(800),
-            scheduled_bps: None,
+            change: MultiplierChange::Keep,
         };
         assert_eq!(plan(None, false), Ok(kept));
         assert_eq!(plan(Some(800), true), Ok(kept));
@@ -1472,8 +1527,23 @@ mod tests {
             plan(Some(1200), false),
             Ok(MultiplierPlan {
                 added_bps: Some(800),
-                scheduled_bps: Some(1200),
+                change: MultiplierChange::Raise(1200),
             })
+        );
+        for waiting in [false, true] {
+            assert_eq!(
+                plan(Some(500), waiting),
+                Ok(MultiplierPlan {
+                    added_bps: Some(500),
+                    change: MultiplierChange::Lower(500),
+                })
+            );
+        }
+        let mut mixed = [prior("active", "a", false), prior("active", "b", false)];
+        mixed[1].multiplier_bps = 1000;
+        assert_eq!(
+            plan_multiplier(Some(900), &mixed, false).map(|plan| plan.change),
+            Ok(MultiplierChange::Raise(900))
         );
         assert_eq!(
             plan(Some(1200), true),
@@ -1487,7 +1557,7 @@ mod tests {
             plan_multiplier(Some(1200), &[], true),
             Ok(MultiplierPlan {
                 added_bps: None,
-                scheduled_bps: None,
+                change: MultiplierChange::Keep,
             })
         );
     }

@@ -176,6 +176,10 @@ export function setChannelStatus(id: string, status: "active" | "disabled") {
   })
 }
 
+export function cancelMultiplierChange(id: string) {
+  return request<MerchantChannel>(channelPath(id, "multiplier-change"), { method: "DELETE" })
+}
+
 export function probeChannel(id: string) {
   return request<MerchantChannel>(channelPath(id, "probe"), { method: "POST" })
 }

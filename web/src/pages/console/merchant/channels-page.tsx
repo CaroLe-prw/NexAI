@@ -304,10 +304,14 @@ export function MerchantChannelsPage() {
       isEdit ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved],
     )
     const pendingCount = saved.models.filter(isTestPending).length
-    if (isEdit && saved.pending_multiplier_bps != null && !editingChannel?.pending_multiplier_bps) {
+    const before = isEdit ? editingChannel?.models[0]?.multiplier_bps : undefined
+    const after = saved.models[0]?.multiplier_bps
+    if (saved.pending_multiplier_bps != null && !editingChannel?.pending_multiplier_bps) {
       toast(
-        `新倍率 ${formatMultiplierFromBps(saved.pending_multiplier_bps)} 已在模型广场预告，约 10 分钟后生效`,
+        `涨价到 ${formatMultiplierFromBps(saved.pending_multiplier_bps)} 已在模型广场预告，约 10 分钟后生效`,
       )
+    } else if (before !== undefined && after !== undefined && after < before) {
+      toast.success(`倍率已降为 ${formatMultiplierFromBps(after)}，立即生效`)
     }
     const prefix = isEdit ? `渠道「${saved.name}」已更新` : `渠道「${saved.name}」已创建`
     toast.success(
@@ -987,6 +991,10 @@ export function MerchantChannelsPage() {
         baseModels={baseModels}
         platformFeeBps={platformFeeBps}
         onSaved={handleSaveChannel}
+        onChannelChange={(channel) => {
+          replaceChannel(channel)
+          setEditingChannel(channel)
+        }}
       />
 
       {/* 删除确认弹窗 */}
