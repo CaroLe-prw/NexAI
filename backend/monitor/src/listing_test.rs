@@ -15,6 +15,7 @@ use crate::{
     state::MonitorState,
 };
 
+const CHANNEL_CONCURRENCY: usize = 3;
 const CLAIM_EXPIRE_GRACE_SECS: f64 = 60.0;
 const MAX_ERROR_CHARS: usize = 300;
 
@@ -157,6 +158,28 @@ async fn claim_next(
 
 async fn test_channel(state: Arc<MonitorState>, semaphore: Arc<Semaphore>, channel_id: Uuid) {
     let _turn = state.channel_queue.urgent_turn(channel_id).await;
+    run_lanes(CHANNEL_CONCURRENCY, || {
+        test_pending(state.clone(), semaphore.clone(), channel_id)
+    })
+    .await;
+}
+
+async fn run_lanes<F>(count: usize, lane: impl Fn() -> F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let mut lanes = JoinSet::new();
+    for _ in 0..count {
+        lanes.spawn(lane());
+    }
+    while let Some(joined) = lanes.join_next().await {
+        if let Err(error) = joined {
+            tracing::error!(%error, "listing test lane panicked");
+        }
+    }
+}
+
+async fn test_pending(state: Arc<MonitorState>, semaphore: Arc<Semaphore>, channel_id: Uuid) {
     loop {
         let Ok(_permit) = semaphore.acquire().await else {
             return;
@@ -268,6 +291,11 @@ async fn save_outcome(
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        sync::atomic::{AtomicUsize, Ordering},
+        time::Duration,
+    };
+
     use super::*;
     use crate::probe::ErrorKind;
 
@@ -308,5 +336,32 @@ mod tests {
                 .count(),
             MAX_ERROR_CHARS
         );
+    }
+
+    #[tokio::test]
+    async fn lanes_share_the_queue_up_to_the_limit() {
+        let left = Arc::new(AtomicUsize::new(7));
+        let done = Arc::new(AtomicUsize::new(0));
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        run_lanes(CHANNEL_CONCURRENCY, || {
+            let (left, done) = (left.clone(), done.clone());
+            let (active, peak) = (active.clone(), peak.clone());
+            async move {
+                while left
+                    .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                    .is_ok()
+                {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        })
+        .await;
+        assert_eq!(done.load(Ordering::SeqCst), 7);
+        assert_eq!(peak.load(Ordering::SeqCst), CHANNEL_CONCURRENCY);
     }
 }
