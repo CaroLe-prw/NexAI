@@ -4,6 +4,7 @@ use axum::http::HeaderMap;
 use common::redis;
 use uuid::Uuid;
 
+use super::cloudflare;
 use crate::{response::ApiError, state::AppState};
 
 const MINUTE_SECS: u64 = 60;
@@ -18,6 +19,14 @@ const LOGIN_PER_IP: u64 = 50;
 const COUNT_SCRIPT: &str = "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n";
 
 pub fn client_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let nearest = nearest_public_hop(headers)?;
+    if cloudflare::is_edge(nearest) {
+        return cloudflare::visitor(headers).or(Some(nearest));
+    }
+    Some(nearest)
+}
+
+fn nearest_public_hop(headers: &HeaderMap) -> Option<IpAddr> {
     headers
         .get_all("x-forwarded-for")
         .iter()
@@ -192,5 +201,44 @@ mod tests {
         assert_eq!(ip_of(&["::ffff:1.2.3.4"]).as_deref(), Some("1.2.3.4"));
         assert_eq!(ip_of(&["172.18.0.1, junk"]), None);
         assert_eq!(ip_of(&[]), None);
+    }
+
+    fn ip_with_visitor(forwarded: &str, visitor: &str) -> Option<String> {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-forwarded-for", forwarded.parse().unwrap());
+        headers.insert("cf-connecting-ip", visitor.parse().unwrap());
+        client_ip(&headers).map(|ip| ip.to_string())
+    }
+
+    #[test]
+    fn cloudflare_visitors_are_told_apart() {
+        for forwarded in [
+            "1.2.3.4, 162.158.10.20, 172.18.0.1",
+            "9.9.9.9, 1.2.3.4, 162.158.10.20",
+            "162.158.10.20",
+            "2606:4700::1, 172.18.0.1",
+        ] {
+            assert_eq!(
+                ip_with_visitor(forwarded, "1.2.3.4").as_deref(),
+                Some("1.2.3.4"),
+                "{forwarded}"
+            );
+        }
+        assert_eq!(
+            ip_with_visitor("162.158.10.20", "junk").as_deref(),
+            Some("162.158.10.20")
+        );
+    }
+
+    #[test]
+    fn visitor_header_is_ignored_when_cloudflare_was_bypassed() {
+        assert_eq!(
+            ip_with_visitor("5.6.7.8, 172.18.0.1", "1.2.3.4").as_deref(),
+            Some("5.6.7.8")
+        );
+        assert_eq!(
+            ip_with_visitor("162.158.10.20, 5.6.7.8", "1.2.3.4").as_deref(),
+            Some("5.6.7.8")
+        );
     }
 }
