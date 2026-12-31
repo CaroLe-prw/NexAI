@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { onUnauthorized, request } from "@/lib/api"
 import { clearToken, getToken, setToken } from "@/lib/auth-token"
+import { setAmountsHidden } from "@/lib/format"
 import { setLoginRedirect } from "@/lib/login-redirect"
 
 import { useToast } from "./toast-context"
@@ -15,11 +16,16 @@ type LoginResult = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { toast } = useToast()
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUserState] = useState<User | null>(null)
   const [status, setStatus] = useState<AuthStatus>(() => (getToken() ? "loading" : "ready"))
   const [dialogOpen, setDialogOpen] = useState(false)
   const [dialogMode, setDialogMode] = useState<AuthMode>("login")
   const userRef = useRef<User | null>(null)
+
+  const setUser = useCallback((next: User | null) => {
+    setAmountsHidden(Boolean(next?.read_only))
+    setUserState(next)
+  }, [])
 
   useEffect(() => {
     userRef.current = user
@@ -32,27 +38,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!getToken()) return
+    const token = getToken()
+    if (!token) return
     const controller = new AbortController()
     request<User>("/api/auth/me", { signal: controller.signal })
-      .then(setUser)
+      .then((next) => {
+        if (getToken() === token) setUser(next)
+      })
       .catch(() => undefined)
       .finally(() => {
         if (!controller.signal.aborted) setStatus("ready")
       })
     return () => controller.abort()
-  }, [])
+  }, [setUser])
 
   useEffect(
     () =>
       onUnauthorized(() => {
-        const wasLoggedIn = userRef.current !== null
+        const previous = userRef.current
         setUser(null)
-        if (!wasLoggedIn) return
+        if (!previous) return
+        if (previous.read_only) {
+          toast.error("链接已过期或已被作废", "只读访问已结束")
+          return
+        }
         toast.error("请重新登录", "登录已过期")
         openAuthDialog("login")
       }),
-    [toast, openAuthDialog],
+    [toast, openAuthDialog, setUser],
   )
 
   const login = useCallback(async (email: string, password: string) => {
@@ -64,22 +77,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(result.user)
     setDialogOpen(false)
     return result.user
-  }, [])
+  }, [setUser])
 
   const reloadUser = useCallback(async () => {
     const next = await request<User>("/api/auth/me")
     setUser(next)
     setStatus("ready")
-  }, [])
+  }, [setUser])
 
   const logout = useCallback(async () => {
+    const readOnly = userRef.current?.read_only
     userRef.current = null
-    if (getToken()) {
+    if (getToken() && !readOnly) {
       await request("/api/auth/logout", { method: "POST" }).catch(() => undefined)
     }
     clearToken()
     setUser(null)
-  }, [])
+  }, [setUser])
 
   const value = useMemo(
     () => ({

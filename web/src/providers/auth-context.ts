@@ -7,6 +7,7 @@ export type User = {
   email: string
   display_name: string | null
   role: "user" | "admin"
+  read_only?: boolean
 }
 
 export type AuthStatus = "loading" | "ready"

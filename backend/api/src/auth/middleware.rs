@@ -6,7 +6,7 @@ use axum::{
 };
 use uuid::Uuid;
 
-use super::session;
+use super::{session, share};
 use crate::{response::ApiError, state::AppState};
 
 #[derive(Debug, Clone)]
@@ -14,6 +14,7 @@ pub struct CurrentUser {
     pub user_id: Uuid,
     pub role: String,
     pub token: String,
+    pub read_only: bool,
 }
 
 fn bearer_token(headers: &HeaderMap) -> Option<&str> {
@@ -40,7 +41,11 @@ pub async fn require_auth(
         user_id: session.user_id,
         role: session.role,
         token,
+        read_only: session.read_only,
     });
+    if session.read_only {
+        return share::serve_read_only(request, next).await;
+    }
     Ok(next.run(request).await)
 }
 

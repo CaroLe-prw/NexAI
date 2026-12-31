@@ -27,6 +27,7 @@ pub struct UserView {
     email: String,
     display_name: Option<String>,
     role: String,
+    read_only: bool,
 }
 
 #[derive(Serialize)]
@@ -53,6 +54,7 @@ impl From<UserRow> for UserView {
             email: row.email,
             display_name: row.display_name,
             role: row.role,
+            read_only: false,
         }
     }
 }
@@ -154,7 +156,10 @@ pub async fn me(
     .await
     .map_err(internal("load current user"))?;
     match row {
-        Some(user) if user.status == "active" => Ok(ApiResponse::ok(user.into())),
+        Some(user) if user.status == "active" => Ok(ApiResponse::ok(UserView {
+            read_only: current.read_only,
+            ..user.into()
+        })),
         _ => {
             session::revoke(&state.redis, &current.token, current.user_id).await?;
             Err(ApiError::Unauthorized)

@@ -17,6 +17,8 @@ import {
 import { errorMessage } from "@/lib/api"
 import { useToast } from "@/providers/toast-context"
 
+import { ShareLinkCard } from "./share-link-card"
+
 function formatTime(ms: number | null) {
   return ms === null ? "—" : new Date(ms).toLocaleString("zh-CN", { hour12: false })
 }
@@ -181,6 +183,8 @@ export function AccountPage() {
               )}
             </Section>
           </div>
+
+          {account.role === "admin" && <ShareLinkCard />}
         </>
       )}
 

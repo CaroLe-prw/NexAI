@@ -361,6 +361,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "/api/admin/email-settings/test",
             post(mail::settings::admin_test),
         )
+        .route(
+            "/api/admin/share-link",
+            get(auth::share::status)
+                .post(auth::share::create)
+                .delete(auth::share::revoke),
+        )
         .route("/api/admin/usage/logs", get(usage::admin::list_logs))
         .route("/api/admin/usage/summary", get(usage::admin::summary))
         .route("/api/admin/finance/stats", get(finance::admin::stats))

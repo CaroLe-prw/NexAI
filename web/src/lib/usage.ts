@@ -1,3 +1,4 @@
+import { areAmountsHidden, HIDDEN_AMOUNT } from "./format"
 import { normalizePage, request, withQuery, type Page } from "./api"
 
 export type UsageProtocol = "anthropic" | "openai" | "gemini"
@@ -242,6 +243,7 @@ export function usageBreakdown(log: UsageLog): UsageBreakdown | null {
 }
 
 export function formatMicroUsdSmart(micros: number): string {
+  if (areAmountsHidden()) return HIDDEN_AMOUNT
   const usd = micros / 1_000_000
   if (micros === 0) return "$0.00"
   if (Math.abs(usd) < 0.01) {

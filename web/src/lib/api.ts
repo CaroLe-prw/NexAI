@@ -66,7 +66,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!isApiResult(result)) {
     throw new ApiError(NETWORK_ERROR_CODE, `服务器异常（HTTP ${response.status}），请稍后重试`)
   }
-  if (result.code === UNAUTHORIZED_CODE && token) {
+  if (result.code === UNAUTHORIZED_CODE && token && token === getToken()) {
     clearToken()
     unauthorizedListeners.forEach((listener) => listener())
   }

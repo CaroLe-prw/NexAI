@@ -1,3 +1,4 @@
+import { areAmountsHidden, HIDDEN_AMOUNT } from "@/lib/format"
 import type { PaymentMethodOption } from "@/lib/payment-methods"
 import type { LedgerEntry, RechargeOrder, RechargeOrderStatus } from "@/lib/wallet"
 
@@ -86,6 +87,7 @@ export function formatCurrencyFromMicros(
   currency: "CNY" | "USD" | "USDT",
   digits = 2,
 ): string {
+  if (areAmountsHidden()) return HIDDEN_AMOUNT
   const value = micros / 1_000_000
   const formatted = value.toLocaleString("en-US", {
     minimumFractionDigits: digits,
@@ -117,6 +119,7 @@ export function formatFeeRule(method: PaymentMethodOption): string {
 }
 
 export function formatSignedUsd(micros: number): string {
+  if (areAmountsHidden()) return HIDDEN_AMOUNT
   const abs = Math.abs(micros)
   const usd = abs / 1_000_000
   const formatted = usd.toLocaleString("en-US", {

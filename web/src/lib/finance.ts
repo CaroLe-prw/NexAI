@@ -1,3 +1,4 @@
+import { areAmountsHidden, HIDDEN_AMOUNT } from "./format"
 import { normalizePage, request, withQuery, type Page } from "./api"
 import type { AccountFieldDef } from "./withdrawal-methods"
 
@@ -291,6 +292,7 @@ export const RECHARGE_STATUS_META: Record<
 }
 
 export function formatMoneyByCurrency(micros: number, currency: string, digits = 2): string {
+  if (areAmountsHidden()) return HIDDEN_AMOUNT
   const formatted = (micros / 1_000_000).toLocaleString("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,

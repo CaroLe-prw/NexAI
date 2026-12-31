@@ -24,7 +24,12 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { Pagination } from "@/components/ui/pagination"
 import { ApiError, errorMessage } from "@/lib/api"
-import { formatTimestampMinutes, formatUsdFromMicros, usdInputToMicros } from "@/lib/format"
+import {
+  formatTimestampMinutes,
+  formatUsdFromMicros,
+  usdInputToMicros,
+  formatMicrosExact,
+} from "@/lib/format"
 import {
   listPaymentMethodOptions,
   type PayCurrency,
@@ -486,7 +491,7 @@ export function WalletPage() {
               </div>
               <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted-foreground">
                 <span className="font-mono">
-                  精确余额：{wallet ? wallet.balance_micros.toLocaleString("en-US") : "—"} micros
+                  精确余额：{wallet ? formatMicrosExact(wallet.balance_micros) : "—"} micros
                 </span>
                 <span>1 USD = 1,000,000 micros</span>
               </div>

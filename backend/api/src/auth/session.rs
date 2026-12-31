@@ -23,6 +23,15 @@ pub struct Session {
     pub user_id: Uuid,
     pub role: String,
     pub created_at: u64,
+    #[serde(default)]
+    pub read_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareLink {
+    digest: String,
+    pub created_at: u64,
+    pub expires_at: u64,
 }
 
 fn token_digest(token: &str) -> String {
@@ -42,6 +51,16 @@ fn user_sessions_key(user_id: Uuid) -> String {
     format!("user_sessions:{user_id}")
 }
 
+fn share_key(user_id: Uuid) -> String {
+    format!("share_link:{user_id}")
+}
+
+fn new_token() -> String {
+    let mut bytes = [0u8; TOKEN_BYTES];
+    OsRng.fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
 fn now_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -57,15 +76,14 @@ pub fn is_well_formed(token: &str) -> bool {
 }
 
 pub async fn create(pool: &RedisPool, user_id: Uuid, role: &str) -> Result<String, ApiError> {
-    let mut bytes = [0u8; TOKEN_BYTES];
-    OsRng.fill_bytes(&mut bytes);
-    let token = URL_SAFE_NO_PAD.encode(bytes);
+    let token = new_token();
     let digest = token_digest(&token);
 
     let session = Session {
         user_id,
         role: role.to_owned(),
         created_at: now_secs(),
+        read_only: false,
     };
     let payload = serde_json::to_string(&session).map_err(internal("serialize session"))?;
     let user_key = user_sessions_key(user_id);
@@ -108,6 +126,14 @@ pub async fn load(pool: &RedisPool, token: &str) -> Result<Option<Session>, ApiE
         }
     };
 
+    if session.read_only {
+        drop(conn);
+        let link = load_share(pool, session.user_id).await?;
+        let digest = token_digest(token);
+        return Ok(link
+            .is_some_and(|link| link.digest == digest)
+            .then_some(session));
+    }
     if ttl >= 0 && ttl < SESSION_TTL_SECS as i64 - REFRESH_AFTER_SECS {
         redis::pipe()
             .expire(&key, SESSION_TTL_SECS as i64)
@@ -156,10 +182,74 @@ pub async fn revoke_others(
     }
     pipe.query_async::<()>(&mut conn)
         .await
-        .map_err(internal("revoke other sessions"))
+        .map_err(internal("revoke other sessions"))?;
+    revoke_share(pool, user_id).await
+}
+
+pub async fn load_share(pool: &RedisPool, user_id: Uuid) -> Result<Option<ShareLink>, ApiError> {
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    let raw: Option<String> = redis::cmd("GET")
+        .arg(share_key(user_id))
+        .query_async(&mut conn)
+        .await
+        .map_err(internal("load share link"))?;
+    Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
+}
+
+pub async fn create_share(
+    pool: &RedisPool,
+    user_id: Uuid,
+    role: &str,
+    ttl_secs: u64,
+) -> Result<(String, ShareLink), ApiError> {
+    let token = new_token();
+    let created_at = now_secs();
+    let session = Session {
+        user_id,
+        role: role.to_owned(),
+        created_at,
+        read_only: true,
+    };
+    let link = ShareLink {
+        digest: token_digest(&token),
+        created_at,
+        expires_at: created_at + ttl_secs,
+    };
+    let session_json =
+        serde_json::to_string(&session).map_err(internal("serialize share session"))?;
+    let link_json = serde_json::to_string(&link).map_err(internal("serialize share link"))?;
+    revoke_share(pool, user_id).await?;
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    redis::pipe()
+        .atomic()
+        .set_ex(session_key(&link.digest), session_json, ttl_secs)
+        .ignore()
+        .set_ex(share_key(user_id), link_json, ttl_secs)
+        .ignore()
+        .query_async::<()>(&mut conn)
+        .await
+        .map_err(internal("create share link"))?;
+    Ok((token, link))
+}
+
+pub async fn revoke_share(pool: &RedisPool, user_id: Uuid) -> Result<(), ApiError> {
+    let Some(link) = load_share(pool, user_id).await? else {
+        return Ok(());
+    };
+    let mut conn = pool.get().await.map_err(internal("redis pool"))?;
+    redis::pipe()
+        .atomic()
+        .del(session_key(&link.digest))
+        .ignore()
+        .del(share_key(user_id))
+        .ignore()
+        .query_async::<()>(&mut conn)
+        .await
+        .map_err(internal("revoke share link"))
 }
 
 pub async fn revoke_all(pool: &RedisPool, user_id: Uuid) -> Result<usize, ApiError> {
+    revoke_share(pool, user_id).await?;
     let user_key = user_sessions_key(user_id);
     let mut conn = pool.get().await.map_err(internal("redis pool"))?;
     let digests: Vec<String> = redis::cmd("SMEMBERS")

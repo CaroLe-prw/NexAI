@@ -1,3 +1,4 @@
+import { areAmountsHidden, HIDDEN_AMOUNT } from "@/lib/format"
 import type { LedgerGroup } from "@/lib/admin-users"
 import type { LedgerKind } from "@/lib/wallet"
 
@@ -40,6 +41,7 @@ export const ADJUSTMENT_MEMO_PRESETS = [
 ]
 
 export function formatSignedUsdFromMicros(micros: number): string {
+  if (areAmountsHidden()) return HIDDEN_AMOUNT
   const abs = Math.abs(micros)
   const usd = abs / 1_000_000
   const formatted = usd.toLocaleString("en-US", {

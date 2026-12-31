@@ -5,7 +5,9 @@ pub mod login;
 pub mod middleware;
 pub mod oauth;
 pub mod password;
+mod redact;
 pub mod register;
 pub mod session;
+pub mod share;
 
 pub use middleware::{require_admin, require_auth};

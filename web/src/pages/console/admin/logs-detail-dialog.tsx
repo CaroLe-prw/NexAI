@@ -21,6 +21,7 @@ import {
   formatMultiplierFromBps,
   formatTokens,
   formatUnitPrice,
+  formatMicrosExact,
 } from "@/lib/format"
 import type { SplitUsageLog } from "@/lib/merchant-usage"
 import {
@@ -205,7 +206,7 @@ export function AdminLogDetailDialog({
                   {formatMicroUsdSmart(log.cost_micros)}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                  {log.cost_micros.toLocaleString("en-US")} micros
+                  {formatMicrosExact(log.cost_micros)} micros
                 </div>
               </div>
 
@@ -217,7 +218,7 @@ export function AdminLogDetailDialog({
                   {formatMicroUsdSmart(log.merchant_earning_micros)}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                  {log.merchant_earning_micros.toLocaleString("en-US")} micros
+                  {formatMicrosExact(log.merchant_earning_micros)} micros
                 </div>
               </div>
 
@@ -229,7 +230,7 @@ export function AdminLogDetailDialog({
                   {formatMicroUsdSmart(log.platform_fee_micros)}
                 </div>
                 <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                  {log.platform_fee_micros.toLocaleString("en-US")} micros
+                  {formatMicrosExact(log.platform_fee_micros)} micros
                 </div>
               </div>
             </div>

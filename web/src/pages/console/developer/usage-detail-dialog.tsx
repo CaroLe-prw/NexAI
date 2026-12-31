@@ -21,6 +21,7 @@ import {
   formatMultiplierFromBps,
   formatTokens,
   formatUnitPrice,
+  formatMicrosExact,
 } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
@@ -347,7 +348,7 @@ export function UsageLogDetailDialog({
                     {formatMicroUsdSmart(log.cost_micros)}
                   </div>
                   <div className="font-mono text-[11px] text-muted-foreground">
-                    {log.cost_micros.toLocaleString("en-US")} micros
+                    {formatMicrosExact(log.cost_micros)} micros
                   </div>
                 </div>
               </div>

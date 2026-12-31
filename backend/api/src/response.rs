@@ -166,6 +166,7 @@ pub enum ApiError {
     BadRequest,
     Unauthorized,
     Forbidden,
+    ReadOnlyAccess,
     NotFound,
     TooManyRequests,
     Internal,
@@ -293,6 +294,7 @@ impl ApiError {
             Self::BadRequest => 40000,
             Self::Unauthorized => 40100,
             Self::Forbidden => 40300,
+            Self::ReadOnlyAccess => 40301,
             Self::NotFound => 40400,
             Self::TooManyRequests => 42900,
             Self::Internal => 50000,
@@ -350,6 +352,7 @@ impl ApiError {
             Self::InvalidCredentials | Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled
             | Self::Forbidden
+            | Self::ReadOnlyAccess
             | Self::MerchantNotApproved
             | Self::MerchantReadOnly => StatusCode::FORBIDDEN,
             Self::CatalogSyncRunning => StatusCode::CONFLICT,
@@ -534,6 +537,7 @@ impl ApiError {
             }
             Self::Unauthorized => "未登录或登录已过期",
             Self::Forbidden => "没有权限执行该操作",
+            Self::ReadOnlyAccess => "只读访问，不能修改",
             Self::CatalogSyncRunning => "价格库正在同步中，请稍后再试",
             Self::CatalogSyncFailed => "价格库同步失败，请查看同步状态或稍后重试",
             Self::TagExists => "标签标识已存在",

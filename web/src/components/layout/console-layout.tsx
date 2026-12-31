@@ -4,6 +4,7 @@ import {
   BanknoteIcon,
   BoxesIcon,
   CompassIcon,
+  EyeIcon,
   FileSearchIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
@@ -274,7 +275,7 @@ export function ConsoleLayout() {
               </div>
               <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                 <span className="size-1.5 rounded-full bg-success" />
-                <span>{user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
+                <span>{user.read_only ? "只读访问" : user.role === "admin" ? "平台管理员" : "已登录账号"}</span>
               </div>
             </Link>
             <div className="flex shrink-0 items-center">
@@ -356,6 +357,13 @@ export function ConsoleLayout() {
             </Button>
           </div>
         </header>
+
+        {user?.read_only && (
+          <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-xs text-warning sm:px-6">
+            <EyeIcon className="size-3.5 shrink-0" />
+            <span>只读模式：可以查看所有页面，不能修改。金额已隐藏，token 用量为示例值。</span>
+          </div>
+        )}
 
         <main className="w-full flex-1 p-4 sm:p-6 lg:p-8">
           {isOnAdminRoute && !isRealAdmin ? (

@@ -1,8 +1,25 @@
 const MICRO_UNIT = 1_000_000
 const BPS_UNIT = 10_000
 
+export const HIDDEN_AMOUNT = "****"
+
+let amountsHidden = false
+
+export function setAmountsHidden(hidden: boolean) {
+  amountsHidden = hidden
+}
+
+export function areAmountsHidden(): boolean {
+  return amountsHidden
+}
+
+export function formatMicrosExact(micros: number): string {
+  return amountsHidden ? HIDDEN_AMOUNT : micros.toLocaleString("en-US")
+}
+
 /** 将微美元 (micros) 格式化为美元字符串，例如 3_000_000 -> "$3.00" */
 export function formatUsdFromMicros(micros: number, digits = 2): string {
+  if (amountsHidden) return HIDDEN_AMOUNT
   const usd = micros / MICRO_UNIT
   return `$${usd.toLocaleString("en-US", {
     minimumFractionDigits: digits,

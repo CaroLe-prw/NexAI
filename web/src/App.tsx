@@ -6,6 +6,7 @@ import { SiteFooter } from "@/components/layout/site-footer"
 import { SiteHeader } from "@/components/layout/site-header"
 import { AdminMockProvider } from "@/pages/console/admin/admin-mock-provider"
 import { HomePage } from "@/pages/home"
+import { SharePage } from "@/pages/share-page"
 import { useAuth } from "@/providers/auth-context"
 import { AuthProvider } from "@/providers/auth-provider"
 import { ThemeProvider } from "@/providers/theme-provider"
@@ -122,6 +123,7 @@ function App() {
           <AuthProvider>
             <Routes>
               <Route path="/auth/oauth/callback" element={<OAuthCallbackPage />} />
+              <Route path="/share" element={<SharePage />} />
               <Route
                 path="/reset-password"
                 element={
