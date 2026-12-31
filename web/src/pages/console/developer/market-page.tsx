@@ -1085,9 +1085,9 @@ function MerchantTableView({
               <th className="px-3 py-3 text-right">TPS</th>
               <th className="px-3 py-3">在售模型</th>
               <th className="px-3 py-3">分时趋势</th>
+              <th className="px-3 py-3 text-right">注入</th>
               <th className="px-3 py-3 text-right">糖果题</th>
               <th className="px-3 py-3">绘图</th>
-              <th className="px-3 py-3 text-right">注入</th>
               <th className="px-4 py-3 text-right">操作</th>
             </tr>
           </thead>
@@ -1195,16 +1195,16 @@ function MerchantTableView({
                     </div>
                   </td>
 
+                  <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                    <InjectionValue listings={pricedListings(merchant, modelFilter)} />
+                  </td>
+
                   <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
                     {candyScore(merchant)}
                   </td>
 
                   <td className="px-3 py-3.5">
                     <PelicanCell merchant={merchant} />
-                  </td>
-
-                  <td className="px-3 py-3.5 text-right whitespace-nowrap">
-                    <InjectionValue listings={pricedListings(merchant, modelFilter)} />
                   </td>
 
                   <td className="px-4 py-3.5 text-right">
