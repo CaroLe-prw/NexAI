@@ -37,6 +37,7 @@ export const LEDGER_KIND_META: Record<
   probe_subsidy: { label: t("检测补贴"), variant: "success" },
   referral_transfer: { label: t("返利转入"), variant: "success" },
   referral_reversal: { label: t("返利扣回"), variant: "warning" },
+  redeem: { label: t("兑换码充值"), variant: "success" },
 }))
 
 export const ADJUSTMENT_MEMO_PRESETS = localized(() => [

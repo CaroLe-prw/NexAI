@@ -12,6 +12,7 @@ import {
   SearchIcon,
   ShieldAlertIcon,
   StoreIcon,
+  TicketIcon,
   XCircleIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
@@ -50,8 +51,9 @@ import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
 import { useAdminMock } from "./admin-mock-context"
+import { RedeemCodesPanel } from "./redeem-codes-panel"
 
-type FinanceTab = "withdrawals" | "recharges"
+type FinanceTab = "withdrawals" | "recharges" | "redeem"
 
 const MIN_REASON_CHARS = 4
 
@@ -79,7 +81,7 @@ export function AdminFinancePage() {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawTab = searchParams.get("tab")
-  const tab: FinanceTab = rawTab === "recharges" ? "recharges" : "withdrawals"
+  const tab: FinanceTab = rawTab === "recharges" || rawTab === "redeem" ? rawTab : "withdrawals"
 
   function switchTab(next: FinanceTab) {
     setSearchParams(next === "withdrawals" ? {} : { tab: next }, {
@@ -385,9 +387,25 @@ export function AdminFinancePage() {
             {recharges.total}
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => switchTab("redeem")}
+          className={cn(
+            "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+            tab === "redeem"
+              ? "bg-primary text-primary-foreground shadow-2xs"
+              : "border bg-card text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <TicketIcon className="size-3.5" />
+          <span>{t("兑换码")}</span>
+        </button>
       </div>
 
-      {tab === "withdrawals" ? (
+      {tab === "redeem" ? (
+        <RedeemCodesPanel refreshToken={statsToken} />
+      ) : tab === "withdrawals" ? (
         <div className="space-y-4">
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
             <div className="relative flex-1 lg:max-w-sm">

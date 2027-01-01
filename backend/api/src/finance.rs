@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod merchant;
+pub mod redeem;
 pub mod referral;
 pub mod subsidy;
 

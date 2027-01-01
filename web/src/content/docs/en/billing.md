@@ -4,6 +4,8 @@ In [Wallet & top-up](/console/wallet), choose a currency, amount and payment met
 
 Your balance is in US dollars. Unpaid orders expire after 30 minutes. If a payment doesn't arrive, refresh the order list first. If it's still missing, contact support with your order number.
 
+If you have a redemption code, switch to "Redemption code" on the same page, enter it and choose "Redeem". The amount is added to your balance right away. Each code works once and isn't case-sensitive. After 10 wrong attempts you'll need to wait 15 minutes.
+
 ## Text models
 
 You pay by token:

@@ -17,6 +17,8 @@ const LOGIN_WINDOW_SECS: u64 = 15 * 60;
 const LOGIN_PER_ACCOUNT_AND_IP: u64 = 5;
 const LOGIN_PER_ACCOUNT: u64 = 50;
 const LOGIN_PER_IP: u64 = 50;
+const REDEEM_WINDOW_SECS: u64 = 15 * 60;
+const REDEEM_FAILURES_PER_USER: u64 = 10;
 const COUNT_SCRIPT: &str = "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n";
 
 pub fn client_ip(headers: &HeaderMap) -> Option<IpAddr> {
@@ -136,22 +138,43 @@ fn login_keys(email: &str, ip: Option<IpAddr>) -> Vec<(String, u64)> {
     keys
 }
 
+async fn failures(state: &AppState, key: &str) -> Result<Option<u64>, String> {
+    let mut conn = state.redis.get().await.map_err(|e| e.to_string())?;
+    redis::cmd("GET")
+        .arg(limit_key(key))
+        .query_async(&mut conn)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn redeem_key(user_id: Uuid) -> String {
+    format!("redeem:{user_id}")
+}
+
+pub async fn redeem_allowed(state: &AppState, user_id: Uuid) -> Result<(), ApiError> {
+    match failures(state, &redeem_key(user_id)).await {
+        Ok(Some(failures)) if failures >= REDEEM_FAILURES_PER_USER => Err(ApiError::RedeemLocked),
+        Ok(_) => Ok(()),
+        Err(error) => {
+            tracing::warn!(%error, "redeem limiter unavailable, attempt allowed");
+            Ok(())
+        }
+    }
+}
+
+pub async fn redeem_failed(state: &AppState, user_id: Uuid) {
+    if let Err(error) = count(state, &redeem_key(user_id), REDEEM_WINDOW_SECS).await {
+        tracing::warn!(%error, "failed to count redeem failure");
+    }
+}
+
 pub async fn login_allowed(
     state: &AppState,
     email: &str,
     ip: Option<IpAddr>,
 ) -> Result<(), ApiError> {
     for (key, limit) in login_keys(email, ip) {
-        let failures: Result<Option<u64>, String> = async {
-            let mut conn = state.redis.get().await.map_err(|e| e.to_string())?;
-            redis::cmd("GET")
-                .arg(limit_key(&key))
-                .query_async(&mut conn)
-                .await
-                .map_err(|e| e.to_string())
-        }
-        .await;
-        match failures {
+        match failures(state, &key).await {
             Ok(Some(failures)) if failures >= limit => return Err(ApiError::LoginLocked),
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "login limiter unavailable, attempt allowed"),

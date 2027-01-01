@@ -56,6 +56,7 @@ import {
 } from "@/lib/wallet"
 import { useToast } from "@/providers/toast-context"
 
+import { RedeemCard, TopUpModeTabs, type TopUpMode } from "./redeem-card"
 import { RechargeCheckoutDialog } from "./wallet-checkout-dialog"
 import {
   calculateRechargeQuote,
@@ -103,6 +104,7 @@ export function WalletPage() {
   const [dataReloadToken, setDataReloadToken] = useState(0)
   const [creating, setCreating] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [topUpMode, setTopUpMode] = useState<TopUpMode>("online")
   const returnOrderId = searchParams.get("order")
 
   // 在线充值表单状态
@@ -568,225 +570,230 @@ export function WalletPage() {
         </div>
 
         {/* 右栏：在线充值与实时试算 */}
-        <form
-          noValidate
-          onSubmit={handleCreateOrder}
-          className="flex flex-col justify-between gap-4 rounded-2xl border bg-card p-5 shadow-2xs xl:col-span-7"
-        >
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CoinsIcon className="size-4 text-primary" />
-                <h2 className="text-sm font-bold text-foreground">{t("在线充值（创建充值订单）")}</h2>
+        {topUpMode === "redeem" ? (
+          <RedeemCard onModeChange={setTopUpMode} onRedeemed={reloadData} />
+        ) : (
+          <form
+            noValidate
+            onSubmit={handleCreateOrder}
+            className="flex flex-col justify-between gap-4 rounded-2xl border bg-card p-5 shadow-2xs xl:col-span-7"
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CoinsIcon className="size-4 text-primary" />
+                  <h2 className="text-sm font-bold text-foreground">{t("在线充值（创建充值订单）")}</h2>
+                </div>
+                <TopUpModeTabs value="online" onValueChange={setTopUpMode} />
               </div>
-              <span className="text-[12px] text-muted-foreground">
+              <p className="text-[12px] text-muted-foreground">
                 {t("下单时锁定渠道汇率快照，不受后续汇率调整影响")}
-              </span>
-            </div>
+              </p>
 
-            {/* 1. 选择到账金额 */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-foreground">
-                  {t("1. 选择支付币种与金额")}{activeCurrency ? t("（{{source}}）", { source: activeCurrency }) : ""}
-                </span>
-                {selectedMethod && limitPay && (
-                  <span className="font-mono text-[12px] text-muted-foreground">
-                    {t("限额：")}
-                    {limitPay.min !== null
-                      ? formatCurrencyFromMicros(limitPay.min, selectedMethod.pay_currency)
-                      : t("不限")}
-                    {" ~ "}
-                    {limitPay.max !== null
-                      ? formatCurrencyFromMicros(limitPay.max, selectedMethod.pay_currency)
-                      : t("不限")}
+              {/* 1. 选择到账金额 */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-foreground">
+                    {t("1. 选择支付币种与金额")}{activeCurrency ? t("（{{source}}）", { source: activeCurrency }) : ""}
                   </span>
+                  {selectedMethod && limitPay && (
+                    <span className="font-mono text-[12px] text-muted-foreground">
+                      {t("限额：")}
+                      {limitPay.min !== null
+                        ? formatCurrencyFromMicros(limitPay.min, selectedMethod.pay_currency)
+                        : t("不限")}
+                      {" ~ "}
+                      {limitPay.max !== null
+                        ? formatCurrencyFromMicros(limitPay.max, selectedMethod.pay_currency)
+                        : t("不限")}
+                    </span>
+                  )}
+                </div>
+
+                {currencies.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {currencies.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => switchCurrency(c)}
+                        className={cn(
+                          "cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                          c === activeCurrency
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "bg-background text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {CURRENCY_LABEL[c]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {activeCurrency &&
+                    presets.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setAmountInput(value)}
+                        className={cn(
+                          "cursor-pointer rounded-xl border py-2 font-mono text-xs font-semibold transition-colors",
+                          amountInput === value
+                            ? "border-primary bg-primary/10 text-primary shadow-2xs"
+                            : "bg-background text-foreground hover:border-primary/40 hover:bg-muted/40",
+                        )}
+                      >
+                        {formatPresetAmount(value, activeCurrency)}
+                      </button>
+                    ))}
+                </div>
+
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 font-mono text-sm text-muted-foreground">
+                    {activeCurrency === "CNY" ? "¥" : activeCurrency === "USDT" ? "₮" : "$"}
+                  </span>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={amountInput}
+                    onChange={(e) => setAmountInput(e.target.value)}
+                    placeholder={t("输入实际支付金额（{{value}}）", { value: activeCurrency ?? "USD" })}
+                    aria-invalid={amountValidationError !== null}
+                    className="h-10 pl-8 pr-20 font-mono text-sm"
+                  />
+                  <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-[12px] text-muted-foreground">
+                    {t("{{value}} 支付", { value: activeCurrency ?? "USD" })}
+                  </span>
+                </div>
+                {amountValidationError && (
+                  <p className="text-[12px] text-destructive">{amountValidationError}</p>
                 )}
               </div>
 
-              {currencies.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {currencies.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => switchCurrency(c)}
-                      className={cn(
-                        "cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
-                        c === activeCurrency
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "bg-background text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {CURRENCY_LABEL[c]}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                {activeCurrency &&
-                  presets.map((value) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setAmountInput(value)}
-                      className={cn(
-                        "cursor-pointer rounded-xl border py-2 font-mono text-xs font-semibold transition-colors",
-                        amountInput === value
-                          ? "border-primary bg-primary/10 text-primary shadow-2xs"
-                          : "bg-background text-foreground hover:border-primary/40 hover:bg-muted/40",
-                      )}
-                    >
-                      {formatPresetAmount(value, activeCurrency)}
-                    </button>
-                  ))}
-              </div>
-
-              <div className="relative">
-                <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 font-mono text-sm text-muted-foreground">
-                  {activeCurrency === "CNY" ? "¥" : activeCurrency === "USDT" ? "₮" : "$"}
-                </span>
-                <Input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
-                  placeholder={t("输入实际支付金额（{{value}}）", { value: activeCurrency ?? "USD" })}
-                  aria-invalid={amountValidationError !== null}
-                  className="h-10 pl-8 pr-20 font-mono text-sm"
-                />
-                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-[12px] text-muted-foreground">
-                  {t("{{value}} 支付", { value: activeCurrency ?? "USD" })}
-                </span>
-              </div>
-              {amountValidationError && (
-                <p className="text-[12px] text-destructive">{amountValidationError}</p>
-              )}
-            </div>
-
-            {/* 2. 选择充值方式 */}
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-foreground">{t("2. 选择支付方式")}</div>
-              {activeMethods.length === 0 && (
-                <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background px-3 py-6 text-center text-[12px] text-muted-foreground">
-                  {methodsLoading ? (
-                    <span>{t("正在加载充值方式…")}</span>
-                  ) : methodsError ? (
-                    <>
-                      <span className="text-destructive">{methodsError}</span>
-                      <Button type="button" size="xs" variant="outline" onClick={reloadMethods}>
-                        {t("重试")}
-                      </Button>
-                    </>
-                  ) : (
-                    <span>{t("平台暂未开放充值方式，请稍后再试或联系管理员")}</span>
-                  )}
-                </div>
-              )}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {currencyMethods.map((method) => {
-                  const selected = method.code === selectedMethod?.code
-                  return (
-                    <button
-                      key={method.code}
-                      type="button"
-                      onClick={() => setMethodCode(method.code)}
-                      className={cn(
-                        "cursor-pointer rounded-xl border p-3 text-left transition-colors",
-                        selected
-                          ? "border-primary bg-primary/8 shadow-2xs"
-                          : "bg-background hover:border-primary/35 hover:bg-muted/30",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-semibold text-foreground">
-                            {method.name}
-                          </span>
-                          <span className="rounded bg-muted px-1.5 py-0.2 font-mono text-[11px] text-muted-foreground">
-                            {method.pay_currency}
+              {/* 2. 选择充值方式 */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-foreground">{t("2. 选择支付方式")}</div>
+                {activeMethods.length === 0 && (
+                  <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed bg-background px-3 py-6 text-center text-[12px] text-muted-foreground">
+                    {methodsLoading ? (
+                      <span>{t("正在加载充值方式…")}</span>
+                    ) : methodsError ? (
+                      <>
+                        <span className="text-destructive">{methodsError}</span>
+                        <Button type="button" size="xs" variant="outline" onClick={reloadMethods}>
+                          {t("重试")}
+                        </Button>
+                      </>
+                    ) : (
+                      <span>{t("平台暂未开放充值方式，请稍后再试或联系管理员")}</span>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {currencyMethods.map((method) => {
+                    const selected = method.code === selectedMethod?.code
+                    return (
+                      <button
+                        key={method.code}
+                        type="button"
+                        onClick={() => setMethodCode(method.code)}
+                        className={cn(
+                          "cursor-pointer rounded-xl border p-3 text-left transition-colors",
+                          selected
+                            ? "border-primary bg-primary/8 shadow-2xs"
+                            : "bg-background hover:border-primary/35 hover:bg-muted/30",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-foreground">
+                              {method.name}
+                            </span>
+                            <span className="rounded bg-muted px-1.5 py-0.2 font-mono text-[11px] text-muted-foreground">
+                              {method.pay_currency}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {formatFeeRule(method)}
                           </span>
                         </div>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {formatFeeRule(method)}
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
-                        <span className="truncate">{method.description ?? ""}</span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
-                        <span>{formatExchangeRate(method.exchange_rate_micros, method.pay_currency)}</span>
-                        <span>{t("手续费：{{feeRule}}", { feeRule: formatFeeRule(method) })}</span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* 3. 实时试算摘要 + 提交按钮 */}
-          <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
-            <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
-              <div>
-                <div className="text-[12px] text-muted-foreground">{t("钱包到账金额")}</div>
-                <div className="mt-0.5 font-mono font-semibold text-foreground">
-                  {quote && creditedMicros !== null
-                    ? `${formatUsdFromMicros(creditedMicros)} USD`
-                    : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[12px] text-muted-foreground">
-                  {t("渠道手续费（")}{selectedMethod ? formatFeeRule(selectedMethod) : "—"}{t("）")}
-                </div>
-                <div className="mt-0.5 font-mono font-semibold text-foreground">
-                  {quote
-                    ? quote.feeMicros > 0
-                      ? `+${formatUsdFromMicros(quote.feeMicros)} USD`
-                      : t("$0.00（免手续费）")
-                    : "—"}
-                </div>
-              </div>
-              <div>
-                <div className="text-[12px] text-muted-foreground">
-                  {t("实际应付（{{value}}）", { value: selectedMethod?.pay_currency ?? "—" })}
-                </div>
-                <div className="mt-0.5 font-mono text-base font-bold text-primary">
-                  {quote && selectedMethod
-                    ? formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency)
-                    : "—"}
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[12px] text-muted-foreground">
+                          <span className="truncate">{method.description ?? ""}</span>
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
+                          <span>{formatExchangeRate(method.exchange_rate_micros, method.pay_currency)}</span>
+                          <span>{t("手续费：{{feeRule}}", { feeRule: formatFeeRule(method) })}</span>
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-              <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-                <ShieldCheckIcon className="size-3.5 text-success" />
-                <span>
-                  {selectedMethod
-                    ? formatExchangeRate(
-                        selectedMethod.exchange_rate_micros,
-                        selectedMethod.pay_currency,
-                      )
-                    : t("暂无可用汇率")}
+            {/* 3. 实时试算摘要 + 提交按钮 */}
+            <div className="space-y-3 rounded-xl border bg-muted/30 p-3.5">
+              <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-3">
+                <div>
+                  <div className="text-[12px] text-muted-foreground">{t("钱包到账金额")}</div>
+                  <div className="mt-0.5 font-mono font-semibold text-foreground">
+                    {quote && creditedMicros !== null
+                      ? `${formatUsdFromMicros(creditedMicros)} USD`
+                      : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-muted-foreground">
+                    {t("渠道手续费（")}{selectedMethod ? formatFeeRule(selectedMethod) : "—"}{t("）")}
+                  </div>
+                  <div className="mt-0.5 font-mono font-semibold text-foreground">
+                    {quote
+                      ? quote.feeMicros > 0
+                        ? `+${formatUsdFromMicros(quote.feeMicros)} USD`
+                        : t("$0.00（免手续费）")
+                      : "—"}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[12px] text-muted-foreground">
+                    {t("实际应付（{{value}}）", { value: selectedMethod?.pay_currency ?? "—" })}
+                  </div>
+                  <div className="mt-0.5 font-mono text-base font-bold text-primary">
+                    {quote && selectedMethod
+                      ? formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency)
+                      : "—"}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+                  <ShieldCheckIcon className="size-3.5 text-success" />
+                  <span>
+                    {selectedMethod
+                      ? formatExchangeRate(
+                          selectedMethod.exchange_rate_micros,
+                          selectedMethod.pay_currency,
+                        )
+                      : t("暂无可用汇率")}
+                  </span>
                 </span>
-              </span>
 
-              <Button
-                type="submit"
-                disabled={amountValidationError !== null || !quote || !selectedMethod || creating}
-              >
-                <CreditCardIcon />
-                {quote && selectedMethod
-                  ? t("创建充值订单 · 应付 {{currencyFromMicros}}", { currencyFromMicros: formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency) })
-                  : t("创建充值订单")}
-              </Button>
+                <Button
+                  type="submit"
+                  disabled={amountValidationError !== null || !quote || !selectedMethod || creating}
+                >
+                  <CreditCardIcon />
+                  {quote && selectedMethod
+                    ? t("创建充值订单 · 应付 {{currencyFromMicros}}", { currencyFromMicros: formatCurrencyFromMicros(parsedPayMicros ?? quote.payAmountMicros, selectedMethod.pay_currency) })
+                    : t("创建充值订单")}
+                </Button>
+              </div>
             </div>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
 
       {/* 下方双标签页：账本流水 & 充值订单 */}
@@ -872,6 +879,7 @@ export function WalletPage() {
                     [
                       ["all", t("全部类型")],
                       ["recharge", t("在线充值")],
+                      ["redeem", t("兑换码充值")],
                       ["usage", t("调用扣费")],
                       ["refund", t("订单退款")],
                       ["adjustment", t("平台调账")],

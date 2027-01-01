@@ -169,6 +169,13 @@ pub enum ApiError {
     PaymentGatewayRequestFailed,
     WalletAdjustmentInvalid,
     WalletAdjustmentDuplicate,
+    RedeemCodeNotFound,
+    RedeemCodeUsed,
+    RedeemCodeExpired,
+    RedeemCodeVoided,
+    RedeemLocked,
+    RedeemBatchInvalid,
+    RedeemCodeNotVoidable,
     WalletNotFound,
     WalletInsufficientBalance,
     UserNotFound,
@@ -318,6 +325,13 @@ impl ApiError {
             Self::WalletAdjustmentDuplicate => 45002,
             Self::WalletNotFound => 45003,
             Self::WalletInsufficientBalance => 45004,
+            Self::RedeemCodeNotFound => 45101,
+            Self::RedeemCodeUsed => 45102,
+            Self::RedeemCodeExpired => 45103,
+            Self::RedeemCodeVoided => 45104,
+            Self::RedeemLocked => 45105,
+            Self::RedeemBatchInvalid => 45106,
+            Self::RedeemCodeNotVoidable => 45107,
             Self::UserNotFound => 46001,
             Self::UserSelfModification => 46002,
             Self::WithdrawalNotFound => 47001,
@@ -392,6 +406,7 @@ impl ApiError {
             | Self::RechargeMethodUnavailable
             | Self::RechargeAmountInvalid
             | Self::WalletAdjustmentInvalid
+            | Self::RedeemBatchInvalid
             | Self::RechargeRefundInvalid
             | Self::WithdrawalInvalid
             | Self::WithdrawalMethodUnavailable
@@ -441,6 +456,10 @@ impl ApiError {
             | Self::RechargeOrderNotPending
             | Self::RechargeOrderAlreadyPaid
             | Self::WalletAdjustmentDuplicate
+            | Self::RedeemCodeUsed
+            | Self::RedeemCodeExpired
+            | Self::RedeemCodeVoided
+            | Self::RedeemCodeNotVoidable
             | Self::WalletInsufficientBalance
             | Self::RechargeOrderNotRefundable
             | Self::WithdrawalStatusConflict
@@ -463,6 +482,7 @@ impl ApiError {
             | Self::WithdrawalMethodNotFound
             | Self::PaymentGatewayNotFound
             | Self::RechargeOrderNotFound
+            | Self::RedeemCodeNotFound
             | Self::OAuthProviderNotFound
             | Self::OAuthLinkNotFound
             | Self::WalletNotFound
@@ -470,9 +490,10 @@ impl ApiError {
             | Self::AdminNotFound
             | Self::WithdrawalNotFound
             | Self::UserNotFound => StatusCode::NOT_FOUND,
-            Self::TooManyRequests | Self::PasswordAttemptsExceeded | Self::LoginLocked => {
-                StatusCode::TOO_MANY_REQUESTS
-            }
+            Self::TooManyRequests
+            | Self::PasswordAttemptsExceeded
+            | Self::LoginLocked
+            | Self::RedeemLocked => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal
             | Self::PaymentNotConfigured
             | Self::ChannelUpstreamAuthFailed
@@ -501,6 +522,15 @@ impl ApiError {
             Self::EmailNotConfigured => "邮件服务未启用，暂不支持该操作",
             Self::EmailCodeInvalid => "验证码错误或已过期，请重新获取",
             Self::CurrentPasswordInvalid => "当前密码不正确",
+            Self::RedeemCodeNotFound => "兑换码不正确，请检查后重新输入",
+            Self::RedeemCodeUsed => "该兑换码已被使用",
+            Self::RedeemCodeExpired => "该兑换码已过期",
+            Self::RedeemCodeVoided => "该兑换码已作废，请联系发码方",
+            Self::RedeemLocked => "输错次数过多，请 15 分钟后再试",
+            Self::RedeemBatchInvalid => {
+                "兑换码参数不合法：面额 0.01-10000 美元且精确到分，数量 1-500，备注不超过 100 字，过期时间须晚于现在且不超过 10 年"
+            }
+            Self::RedeemCodeNotVoidable => "该兑换码已使用或已作废，不能再作废",
             Self::LoginLocked => "密码错误次数过多，请 15 分钟后再试，或使用忘记密码",
             Self::PasswordUnchanged => "新密码不能与当前密码相同",
             Self::PasswordAttemptsExceeded => "密码错误次数过多，请 15 分钟后再试",

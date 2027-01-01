@@ -190,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/usage/protocols", get(usage::protocols))
         .route("/api/wallet", get(wallet::get_wallet))
         .route("/api/wallet/ledger", get(wallet::ledger))
+        .route("/api/wallet/redeem", post(finance::redeem::redeem))
         .route(
             "/api/wallet/recharge-orders",
             get(wallet::list_orders).post(wallet::create_order),
@@ -416,6 +417,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(finance::subsidy::admin_get).put(finance::subsidy::admin_update),
         )
         .route("/api/admin/finance/stats", get(finance::admin::stats))
+        .route(
+            "/api/admin/redeem-codes",
+            get(finance::redeem::list).post(finance::redeem::create),
+        )
+        .route(
+            "/api/admin/redeem-codes/{id}/reveal",
+            post(finance::redeem::reveal),
+        )
+        .route(
+            "/api/admin/redeem-codes/{id}/void",
+            post(finance::redeem::void),
+        )
+        .route(
+            "/api/admin/redeem-codes/batches/{batch_id}/reveal",
+            post(finance::redeem::reveal_batch),
+        )
         .route(
             "/api/admin/withdrawals",
             get(finance::admin::list_withdrawals),

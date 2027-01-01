@@ -12,6 +12,7 @@ export type ConsumerLedgerKind =
   | "adjustment"
   | "referral_transfer"
   | "referral_reversal"
+  | "redeem"
 
 export type RechargeOrderRecord = RechargeOrder
 
@@ -44,6 +45,7 @@ export const CONSUMER_LEDGER_META: Record<
   adjustment: { label: t("平台调账"), variant: "default" },
   referral_transfer: { label: t("返利转入"), variant: "success" },
   referral_reversal: { label: t("返利扣回"), variant: "secondary" },
+  redeem: { label: t("兑换码充值"), variant: "success" },
 }))
 
 export function ledgerKindMeta(kind: string): {

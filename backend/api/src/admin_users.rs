@@ -672,7 +672,7 @@ fn ledger_group_kinds(raw: Option<String>) -> Result<Option<Vec<String>>, ApiErr
     let kinds: &[&str] = match non_blank(raw).as_deref() {
         None | Some("all") => return Ok(None),
         Some("adjustment") => &["adjustment"],
-        Some("recharge") => &["recharge"],
+        Some("recharge") => &["recharge", "redeem"],
         Some("usage") => &["usage"],
         Some("earning") => &["earning"],
         Some("refund") => &["refund"],

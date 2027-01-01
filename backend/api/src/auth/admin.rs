@@ -113,7 +113,7 @@ fn allowed_modules(method: &Method, path: &str) -> &'static [&'static str] {
         }
         "quality-probe-rules" => &[QUALITY],
         "users" | "ledger" | "wallet-adjustments" => &[USERS],
-        "finance" | "withdrawals" | "recharge-orders" => &[FINANCE],
+        "finance" | "withdrawals" | "recharge-orders" | "redeem-codes" => &[FINANCE],
         "notices" => &[NOTICES],
         "payment-methods" | "payment-gateways" | "withdrawal-methods" | "guest-market"
         | "probe-subsidy" | "referral" | "endpoints" => &[SETTINGS],

@@ -37,7 +37,7 @@ const EXPIRY_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_PAGE_SIZE: i64 = 50;
 const MAX_PAGE_SIZE: i64 = 100;
 const MAX_QUERY_LEN: usize = 100;
-const LEDGER_KINDS: [&str; 11] = [
+const LEDGER_KINDS: [&str; 12] = [
     "recharge",
     "usage",
     "earning",
@@ -49,6 +49,7 @@ const LEDGER_KINDS: [&str; 11] = [
     "probe_subsidy",
     "referral_transfer",
     "referral_reversal",
+    "redeem",
 ];
 const ORDER_STATUSES: [&str; 5] = ["pending", "paid", "failed", "closed", "refunded"];
 const ORDER_SUBJECT: &str = "账户余额充值";
@@ -222,6 +223,8 @@ pub async fn get_wallet(
                 AS spend_30d_micros,
             COALESCE((SELECT sum(o.amount_micros) FROM recharge_orders o
                       WHERE o.user_id = w.user_id AND o.status = 'paid'), 0)::bigint
+                + COALESCE((SELECT sum(e.amount_micros) FROM ledger_entries e
+                            WHERE e.wallet_id = w.id AND e.kind = 'redeem'), 0)::bigint
                 AS paid_total_micros,
             (SELECT count(*) FROM recharge_orders o
              WHERE o.user_id = w.user_id AND o.status = 'pending') AS pending_orders
