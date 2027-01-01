@@ -6,6 +6,7 @@ mod base_models;
 mod catalog;
 mod channel_tiers;
 mod create_admin;
+mod endpoints;
 mod epay;
 mod finance;
 mod gmpay;
@@ -120,6 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/public/market", get(market::guest::merchants))
         .route("/api/public/legal/{kind}", get(legal::get))
+        .route("/api/public/endpoints", get(endpoints::list))
         .route("/api/health", get(health))
         .route("/api/secure/handshake", post(secure::handshake))
         .route("/api/ready", get(ready))
@@ -322,6 +324,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             patch(time_prices::set_active),
         )
         .route("/api/admin/platform-settings", put(settings::update))
+        .route("/api/admin/endpoints", put(endpoints::replace))
         .route(
             "/api/admin/payment-methods",
             get(payment_methods::list).post(payment_methods::create),

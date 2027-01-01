@@ -1,5 +1,4 @@
 import { localized, t } from "@/lib/i18n"
-import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 
 export type ApiKeyStatus = "active" | "disabled" | "revoked"
 export type KeyRoutingMode = "smart" | "merchants"
@@ -73,10 +72,6 @@ export type SelectableModelOption = {
   display_name: string
   vendor: string
 }
-
-export type SnippetProtocol = "curl" | "openai" | "anthropic"
-
-export const GATEWAY_BASE_URL = `${GATEWAY_ORIGIN}/v1`
 
 export const SMART_PRESETS: Record<
   Exclude<SmartRoutingPreset, "custom">,
@@ -156,39 +151,6 @@ export function createDefaultRouting(
 const DAY_MS = 24 * 60 * 60 * 1000
 const HOUR_MS = 60 * 60 * 1000
 const MIN_MS = 60 * 1000
-
-export function buildIntegrationSnippet(
-  protocol: SnippetProtocol,
-  apiKey: string,
-  model = "YOUR_MODEL_ID",
-): string {
-  if (protocol === "curl") {
-    return `curl ${GATEWAY_BASE_URL}/chat/completions \\
-  -H "Authorization: Bearer ${apiKey}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "${model}",
-    "messages": [{"role": "user", "content": "Hello GoLLM"}]
-  }'`
-  }
-
-  if (protocol === "openai") {
-    return `from openai import OpenAI
-
-client = OpenAI(
-    base_url="${GATEWAY_BASE_URL}",
-    api_key="${apiKey}",
-)
-
-resp = client.chat.completions.create(
-    model="${model}",
-    messages=[{"role": "user", "content": "Hello GoLLM"}],
-)
-print(resp.choices[0].message.content)`
-  }
-
-  return t("export ANTHROPIC_BASE_URL=\"{{GATEWAY_ORIGIN}}\"\nexport ANTHROPIC_API_KEY=\"{{apiKey}}\"\n\n# 启动 Claude Code 或直接调用 Anthropic SDK\nclaude", { GATEWAY_ORIGIN, apiKey })
-}
 
 export function formatRelativeTime(ms: number | null, nowMs = Date.now()): string {
   if (ms === null) return t("暂未使用")

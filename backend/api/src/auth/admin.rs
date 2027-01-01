@@ -116,7 +116,7 @@ fn allowed_modules(method: &Method, path: &str) -> &'static [&'static str] {
         "finance" | "withdrawals" | "recharge-orders" => &[FINANCE],
         "notices" => &[NOTICES],
         "payment-methods" | "payment-gateways" | "withdrawal-methods" | "guest-market"
-        | "probe-subsidy" | "referral" => &[SETTINGS],
+        | "probe-subsidy" | "referral" | "endpoints" => &[SETTINGS],
         "usage" => &[LOGS],
         _ => &[],
     }

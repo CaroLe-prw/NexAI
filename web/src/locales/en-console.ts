@@ -109,8 +109,6 @@ export const consoleMessages = {
   "价格优先": "Lowest price",
   "缓存命中率优先": "Best cache hit rate",
   "低延迟优先": "Lowest latency",
-  "export ANTHROPIC_BASE_URL=\"{{GATEWAY_ORIGIN}}\"\nexport ANTHROPIC_API_KEY=\"{{apiKey}}\"\n\n# 启动 Claude Code 或直接调用 Anthropic SDK\nclaude":
-    "export ANTHROPIC_BASE_URL=\"{{GATEWAY_ORIGIN}}\"\nexport ANTHROPIC_API_KEY=\"{{apiKey}}\"\n\n# Start Claude Code, or call the Anthropic SDK directly\nclaude",
   "暂未使用": "Never used",
 
   "启用中": "Active",
@@ -139,13 +137,6 @@ export const consoleMessages = {
   "API 密钥管理": "API keys",
   "创建并管理网关调用密钥，支持按 Key 设置月度消费限额、模型白名单与有效期；完整密钥加密保存，可随时复制。":
     "Manage gateway keys, with limits, allowed models and expiry for each. Keys are stored encrypted and can be copied any time.",
-  "收起接入指南": "Hide setup guide",
-  "快速接入指南": "Setup guide",
-  "统一网关 Base URL": "Gateway base URL",
-  "复制网关地址": "Copy gateway URL",
-  "网关地址已复制": "Gateway URL copied",
-  "接入代码示例已复制": "Code example copied",
-  "复制代码": "Copy code",
   "API 密钥总数": "API keys",
   "启用 {{active}} · 禁用 {{disabled}} · 吊销 {{revoked}}":
     "{{active}} active · {{disabled}} disabled · {{revoked}} revoked",

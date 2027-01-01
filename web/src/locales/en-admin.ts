@@ -1058,8 +1058,8 @@ export const adminMessages = {
   "已新增提现方式「{{name}}」": "Payout method “{{name}}” added",
   "已上线提现方式「{{name}}」": "Payout method “{{name}}” is live",
   "已停用提现方式「{{name}}」，不影响历史提现单": "Payout method “{{name}}” disabled. Past payouts aren't affected",
-  "管理充值与提现、支付网关、第三方登录、邮件服务、检测补贴和邀请返利":
-    "Manage top-ups and payouts, payment gateways, third-party login, email, check credits and referrals",
+  "管理充值与提现、支付网关、API 端点、第三方登录、邮件服务、检测补贴和邀请返利":
+    "Manage top-ups and payouts, payment gateways, API endpoints, third-party login, email, check credits and referrals",
   "新增充值方式": "Add top-up method",
   "新增提现方式": "Add payout method",
   "新增支付网关": "Add payment gateway",
@@ -1481,4 +1481,22 @@ export const adminMessages = {
   "redis 连接失败: {{value}}": "Couldn't connect to Redis: {{value}}",
   "获取同步锁失败: {{value}}": "Couldn't get the sync lock: {{value}}",
   "数据库操作失败: {{value}}": "Database error: {{value}}",
+
+  "API 端点": "API endpoints",
+  "默认地址": "Default",
+  "已复制：{{text}}": "Copied: {{text}}",
+  "复制，用于 OpenAI 兼容客户端": "Copy for OpenAI-compatible clients",
+  "复制不带 /v1 的地址，用于 Claude Code": "Copy without /v1, for Claude Code",
+  "第 {{position}} 条的名称需为 1-{{max}} 个字": "Endpoint {{position}}: the name must be 1-{{max}} characters",
+  "第 {{position}} 条的地址需以 https:// 开头，只填域名，不带 /v1": "Endpoint {{position}}: enter an https:// address with only the domain, without /v1",
+  "第 {{position}} 条的名称或地址重复": "Endpoint {{position}} has the same name or address as another",
+  "API 端点已更新": "API endpoints updated",
+  "展示在 API 密钥页，供用户复制。第一条为默认地址，也用于使用文档和模型广场的调用示例。添加前请先配好域名解析与反向代理。": "Shown on the API keys page for users to copy. The first one is the default, and is also used for examples in the docs and Models. Set up DNS and your reverse proxy before adding an address.",
+  "还没有添加端点，当前使用部署配置的地址：{{origin}}": "No endpoints yet. Using the address from your deployment settings: {{origin}}",
+  "名称，如 主线路": "Name, such as Main",
+  "第 {{position}} 条端点名称": "Name of endpoint {{position}}",
+  "第 {{position}} 条端点地址": "Address of endpoint {{position}}",
+  "默认": "Default",
+  "删除第 {{position}} 条端点": "Delete endpoint {{position}}",
+  "添加端点": "Add endpoint",
 } as const

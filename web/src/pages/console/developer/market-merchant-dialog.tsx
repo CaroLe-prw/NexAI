@@ -23,8 +23,8 @@ import {
   formatUnitPrice,
 } from "@/lib/format"
 import { errorMessage } from "@/lib/api"
+import { useGatewayOrigin } from "@/lib/api-endpoints"
 import { imagePricesText } from "@/lib/image-prices"
-import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 import {
   merchantCode,
   merchantMultiplierRange,
@@ -46,7 +46,6 @@ import { FingerprintSection } from "./fingerprint-status"
 import { ImagePriceChangeBadge, MultiplierChangeBadge } from "../multiplier-change-badge"
 import { LongContextBadge } from "./long-context-badge"
 import { TimePriceBadge } from "./time-price-badge"
-import { GATEWAY_BASE_URL } from "./api-keys-shared"
 import { useMarketGuest } from "./market-guest"
 
 const HEALTH_META: Record<
@@ -103,6 +102,7 @@ function MarketMerchantDialogBody({
   onClose: () => void
 }) {
   const { toast } = useToast()
+  const origin = useGatewayOrigin()
   const requireLogin = useMarketGuest()
   const sortedListings = useMemo(
     () =>
@@ -132,9 +132,9 @@ function MarketMerchantDialogBody({
   const prefixedTarget = slug ? `${slug}/${selectedModelId}` : selectedModelId
 
   const snippet = selectedListing?.is_image
-    ? imageSnippet(prefixedTarget, selectedListing.protocol === "gemini", snippetMode)
+    ? imageSnippet(origin, prefixedTarget, selectedListing.protocol === "gemini", snippetMode)
     : snippetMode === "curl"
-      ? `curl ${GATEWAY_BASE_URL}/chat/completions \\
+      ? `curl ${origin}/v1/chat/completions \\
   -H "Authorization: Bearer sk-YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -144,7 +144,7 @@ function MarketMerchantDialogBody({
       : `from openai import OpenAI
 
 client = OpenAI(
-    base_url="${GATEWAY_BASE_URL}",
+    base_url="${origin}/v1",
     api_key="sk-YOUR_API_KEY",
 )
 
@@ -451,9 +451,14 @@ resp = client.chat.completions.create(
   )
 }
 
-function imageSnippet(model: string, gemini: boolean, mode: "curl" | "python"): string {
+function imageSnippet(
+  origin: string,
+  model: string,
+  gemini: boolean,
+  mode: "curl" | "python",
+): string {
   if (gemini) {
-    const url = `${GATEWAY_ORIGIN}/v1beta/models/${model}:generateContent`
+    const url = `${origin}/v1beta/models/${model}:generateContent`
     return mode === "curl"
       ? `curl "${url}" \\
   -H "x-goog-api-key: sk-YOUR_API_KEY" \\
@@ -474,7 +479,7 @@ resp = requests.post(
 )`
   }
   return mode === "curl"
-    ? `curl ${GATEWAY_BASE_URL}/images/generations \\
+    ? `curl ${origin}/v1/images/generations \\
   -H "Authorization: Bearer sk-YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -485,7 +490,7 @@ resp = requests.post(
     : `from openai import OpenAI
 
 client = OpenAI(
-    base_url="${GATEWAY_BASE_URL}",
+    base_url="${origin}/v1",
     api_key="sk-YOUR_API_KEY",
 )
 

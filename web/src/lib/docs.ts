@@ -8,9 +8,9 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { loadGatewayOrigin } from "./api-endpoints"
 import { DOCS_PATH } from "./docs-path"
 import { language, localized, t } from "./i18n"
-import { GATEWAY_ORIGIN } from "./runtime-config"
 
 export type DocArticle = {
   slug: string
@@ -152,8 +152,8 @@ const DOC_FILES = import.meta.glob<string>("../content/docs/*/*.md", {
 export async function loadDoc(slug: string): Promise<string> {
   const load = DOC_FILES[`../content/docs/${language}/${slug}.md`]
   if (!load) throw new Error(`Missing document: ${slug}`)
-  const text = await load()
+  const [text, origin] = await Promise.all([load(), loadGatewayOrigin()])
   return text
-    .replaceAll("{{BASE_URL}}", `${GATEWAY_ORIGIN}/v1`)
-    .replaceAll("{{ORIGIN}}", GATEWAY_ORIGIN)
+    .replaceAll("{{BASE_URL}}", `${origin}/v1`)
+    .replaceAll("{{ORIGIN}}", origin)
 }

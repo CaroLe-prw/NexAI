@@ -16,7 +16,6 @@ import {
   ShieldBanIcon,
   ShieldCheckIcon,
   SparklesIcon,
-  TerminalIcon,
   Trash2Icon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -49,20 +48,18 @@ import { usePagedRows } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
 import { useToast } from "@/providers/toast-context"
 
+import { ApiEndpointsBar } from "./api-endpoints-bar"
 import { ApiKeyFormDialog } from "./api-key-form-dialog"
 import { ApiKeySecretDialog } from "./api-key-secret-dialog"
 import {
-  buildIntegrationSnippet,
   formatExpiryDate,
   formatRelativeTime,
-  GATEWAY_BASE_URL,
   SMART_PRESETS,
   type ApiKeyDraft,
   type ApiKeyRecord,
   type ApiKeyStatus,
   type KeyRoutingMode,
   type SelectableModelOption,
-  type SnippetProtocol,
 } from "./api-keys-shared"
 
 type StatusFilter = "all" | ApiKeyStatus
@@ -115,10 +112,6 @@ export function ApiKeysPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [policyFilter, setPolicyFilter] = useState<PolicyFilter>("all")
 
-  const [guideOpen, setGuideOpen] = useState(false)
-  const [guideProtocol, setGuideProtocol] = useState<SnippetProtocol>("curl")
-  const [copiedBaseUrl, setCopiedBaseUrl] = useState(false)
-  const [copiedGuideSnippet, setCopiedGuideSnippet] = useState(false)
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null)
   const [copyingKeyId, setCopyingKeyId] = useState<string | null>(null)
 
@@ -316,16 +309,6 @@ export function ApiKeysPage() {
     }
   }
 
-  async function handleCopyText(text: string, onDone: () => void, successMsg: string) {
-    try {
-      await navigator.clipboard.writeText(text)
-      onDone()
-      toast.success(successMsg)
-    } catch {
-      toast.error(t("复制失败，请手动复制"))
-    }
-  }
-
   async function handleCopyKey(key: ApiKeyRecord) {
     setCopyingKeyId(key.id)
     const pending = revealApiKey(key.id)
@@ -356,11 +339,6 @@ export function ApiKeysPage() {
     setReloadToken((t) => t + 1)
   }
 
-  const guideModel = channels
-    .flatMap((channel) => channel.listings)
-    .find((l) => l.protocol === "openai" && !l.is_image && l.available)?.base_model_id
-  const guideSnippet = buildIntegrationSnippet(guideProtocol, "sk-YOUR_API_KEY", guideModel)
-
   return (
     <TooltipProvider>
       <div className="space-y-6">
@@ -385,10 +363,6 @@ export function ApiKeysPage() {
             >
               {t("使用文档")}
             </Link>
-            <Button variant="outline" onClick={() => setGuideOpen((v) => !v)}>
-              <TerminalIcon />
-              {guideOpen ? t("收起接入指南") : t("快速接入指南")}
-            </Button>
             <Button onClick={openCreateDialog}>
               <PlusIcon />
               {t("创建 API Key")}
@@ -396,89 +370,7 @@ export function ApiKeysPage() {
           </div>
         </div>
 
-        {/* 快速接入指南（可展开） */}
-        {guideOpen && (
-          <div className="space-y-3 rounded-2xl border bg-card p-4 shadow-2xs sm:p-5">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-foreground">{t("统一网关 Base URL")}</span>
-                <div className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 py-1 font-mono text-xs text-foreground">
-                  <span>{GATEWAY_BASE_URL}</span>
-                  <button
-                    type="button"
-                    aria-label={t("复制网关地址")}
-                    onClick={() =>
-                      void handleCopyText(
-                        GATEWAY_BASE_URL,
-                        () => {
-                          setCopiedBaseUrl(true)
-                          window.setTimeout(() => setCopiedBaseUrl(false), 1800)
-                        },
-                        t("网关地址已复制"),
-                      )
-                    }
-                    className="rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    {copiedBaseUrl ? (
-                      <CheckIcon className="size-3.5 text-success" />
-                    ) : (
-                      <CopyIcon className="size-3.5" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    ["curl", "cURL"],
-                    ["openai", "OpenAI Python"],
-                    ["anthropic", "Claude Code"],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setGuideProtocol(key)}
-                    className={cn(
-                      "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                      guideProtocol === key
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative">
-              <pre className="overflow-x-auto rounded-xl border bg-muted/35 p-3.5 font-mono text-xs leading-relaxed text-foreground">
-                <code>{guideSnippet}</code>
-              </pre>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                className="absolute top-2.5 right-2.5 bg-card"
-                onClick={() =>
-                  void handleCopyText(
-                    guideSnippet,
-                    () => {
-                      setCopiedGuideSnippet(true)
-                      window.setTimeout(() => setCopiedGuideSnippet(false), 1800)
-                    },
-                    t("接入代码示例已复制"),
-                  )
-                }
-              >
-                {copiedGuideSnippet ? <CheckIcon /> : <CopyIcon />}
-                {copiedGuideSnippet ? t("已复制") : t("复制代码")}
-              </Button>
-            </div>
-          </div>
-        )}
+        <ApiEndpointsBar />
 
         {/* 顶部概览卡片 */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

@@ -4,6 +4,7 @@ import {
   CopyIcon,
   CreditCardIcon,
   GiftIcon,
+  GlobeIcon,
   KeyRoundIcon,
   ListChecksIcon,
   MailIcon,
@@ -65,6 +66,7 @@ import { PaymentMethodFormDialog, WithdrawalMethodFormDialog } from "./payment-c
 import { EmailSettingsPanel } from "./email-settings-panel"
 import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
+import { ApiEndpointsPanel } from "./api-endpoints-panel"
 import { GuestMarketPanel } from "./guest-market-panel"
 import { LegalPanel } from "./legal-panel"
 import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
@@ -86,6 +88,7 @@ type ConfigTab =
   | "subsidy"
   | "referral"
   | "market"
+  | "endpoints"
   | "legal"
 
 export function AdminPaymentConfigPage() {
@@ -246,7 +249,8 @@ export function AdminPaymentConfigPage() {
     (isSuper && (rawTab === "oauth" || rawTab === "email" || rawTab === "legal")) ||
     rawTab === "subsidy" ||
     rawTab === "referral" ||
-    rawTab === "market"
+    rawTab === "market" ||
+    rawTab === "endpoints"
       ? rawTab
       : "payment"
 
@@ -416,7 +420,7 @@ export function AdminPaymentConfigPage() {
             <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("系统设置")}</h1>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t("管理充值与提现、支付网关、第三方登录、邮件服务、检测补贴和邀请返利")}
+            {t("管理充值与提现、支付网关、API 端点、第三方登录、邮件服务、检测补贴和邀请返利")}
           </p>
         </div>
 
@@ -607,6 +611,20 @@ export function AdminPaymentConfigPage() {
             <span>{t("模型广场", { context: "page" })}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => switchTab("endpoints")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "endpoints"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <GlobeIcon className="size-3.5" />
+            <span>{t("API 端点")}</span>
+          </button>
+
           {isSuper && (
             <button
               type="button"
@@ -701,6 +719,8 @@ export function AdminPaymentConfigPage() {
         <ReferralPanel />
       ) : tab === "market" ? (
         <GuestMarketPanel />
+      ) : tab === "endpoints" ? (
+        <ApiEndpointsPanel />
       ) : tab === "legal" ? (
         <LegalPanel />
       ) : tab === "gateway" ? (
