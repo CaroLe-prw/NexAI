@@ -29,6 +29,7 @@ import { listMerchantChannelTiers, type ChannelTierOption } from "@/lib/channel-
 import {
   bpsToMultiplierInput,
   cancelMultiplierChange,
+  completeBaseUrl,
   createChannel,
   DEFAULT_MULTIPLIER_BPS,
   discoverChannelModels,
@@ -376,6 +377,10 @@ function ChannelFormBody({
     setProtocol(next)
     if (!baseUrl.trim() || baseUrl.trim() === prevDefault) {
       setBaseUrl(PROTOCOL_META[next].defaultBaseUrl)
+    } else {
+      const plainUrl =
+        protocol === "gemini" ? baseUrl.trim().replace(/\/v1beta\/*$/, "/v1") : baseUrl
+      setBaseUrl(completeBaseUrl(next, plainUrl))
     }
   }
 
@@ -405,12 +410,14 @@ function ChannelFormBody({
       return
     }
 
+    const requestUrl = completeBaseUrl(effectiveProtocol, baseUrl)
+    setBaseUrl(requestUrl)
     setFetchingModels(true)
     try {
       const [result, freshBaseModels] = await Promise.all([
         discoverChannelModels({
           protocol: effectiveProtocol,
-          base_url: baseUrl.trim(),
+          base_url: requestUrl,
           api_key: apiKey.trim() || undefined,
           channel_id: editingChannel?.id,
         }),
@@ -594,7 +601,7 @@ function ChannelFormBody({
       return
     }
 
-    const trimmedUrl = baseUrl.trim().replace(/\/+$/, "")
+    const trimmedUrl = completeBaseUrl(effectiveProtocol ?? protocol, baseUrl)
     if (!/^https:\/\/.+/.test(trimmedUrl)) {
       toast.error(t("请填写合法的 https:// 接口地址"), t("表单校验"))
       return
@@ -874,8 +881,16 @@ function ChannelFormBody({
                     placeholder={PROTOCOL_META[effectiveProtocol ?? protocol].defaultBaseUrl}
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
+                    onBlur={() =>
+                      setBaseUrl((prev) => completeBaseUrl(effectiveProtocol ?? protocol, prev))
+                    }
                     className="h-9 font-mono text-xs"
                   />
+                  <p className="text-[12px] text-muted-foreground">
+                    {(effectiveProtocol ?? protocol) === "gemini"
+                      ? t("没写版本号时自动补上 /v1beta")
+                      : t("没写版本号时自动补上 /v1")}
+                  </p>
                 </div>
 
                 <div className="space-y-1.5 sm:col-span-6">

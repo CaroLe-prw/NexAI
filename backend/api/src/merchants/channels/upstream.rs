@@ -72,6 +72,39 @@ pub fn normalize_base_url(raw: &str) -> Result<String, ApiError> {
     Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
+pub fn channel_base_url(protocol: Protocol, raw: &str) -> Result<String, ApiError> {
+    let completed = complete_version(protocol, normalize_base_url(raw)?);
+    if completed.len() > MAX_BASE_URL_LEN {
+        return Err(ApiError::ChannelUrlInvalid);
+    }
+    Ok(completed)
+}
+
+fn complete_version(protocol: Protocol, base_url: String) -> String {
+    let path = Url::parse(&base_url)
+        .map(|url| url.path().trim_matches('/').to_owned())
+        .unwrap_or_default();
+    if protocol == Protocol::Gemini
+        && let Some(prefix) = base_url.strip_suffix("/v1")
+    {
+        return format!("{prefix}/v1beta");
+    }
+    if path.split('/').any(is_version) {
+        return base_url;
+    }
+    match protocol {
+        Protocol::OpenAi if !path.is_empty() => base_url,
+        Protocol::OpenAi | Protocol::Anthropic => format!("{base_url}/v1"),
+        Protocol::Gemini => format!("{base_url}/v1beta"),
+    }
+}
+
+fn is_version(segment: &str) -> bool {
+    segment
+        .strip_prefix('v')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+}
+
 pub async fn list_models(
     protocol: Protocol,
     base_url: &str,
@@ -309,6 +342,45 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn missing_versions_are_completed() {
+        use Protocol::{Anthropic, Gemini, OpenAi};
+        for (protocol, raw, expected) in [
+            (OpenAi, "https://a.com", "https://a.com/v1"),
+            (OpenAi, "https://a.com/v1/", "https://a.com/v1"),
+            (OpenAi, "https://a.com/api/v3", "https://a.com/api/v3"),
+            (
+                OpenAi,
+                "https://a.com/v1beta/openai",
+                "https://a.com/v1beta/openai",
+            ),
+            (OpenAi, "https://a.com/inference", "https://a.com/inference"),
+            (Anthropic, "https://a.com/", "https://a.com/v1"),
+            (Anthropic, "https://a.com/v1", "https://a.com/v1"),
+            (
+                Anthropic,
+                "https://a.com/anthropic",
+                "https://a.com/anthropic/v1",
+            ),
+            (Gemini, "https://a.com", "https://a.com/v1beta"),
+            (Gemini, "https://a.com/v1", "https://a.com/v1beta"),
+            (Gemini, "https://a.com/v1beta", "https://a.com/v1beta"),
+            (Gemini, "https://a.com/v1alpha", "https://a.com/v1alpha"),
+            (
+                Gemini,
+                "https://a.com/gemini",
+                "https://a.com/gemini/v1beta",
+            ),
+        ] {
+            assert_eq!(
+                channel_base_url(protocol, raw).unwrap(),
+                expected,
+                "{protocol:?} {raw}"
+            );
+        }
+        assert!(channel_base_url(OpenAi, "https://127.0.0.1").is_err());
+    }
 
     #[test]
     fn normalize_base_url_accepts_public_https() {

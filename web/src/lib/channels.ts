@@ -158,6 +158,22 @@ export const PROTOCOL_META: Record<
   },
 }
 
+export function completeBaseUrl(protocol: ChannelProtocol, input: string): string {
+  const baseUrl = input.trim().replace(/\/+$/, "")
+  let path: string
+  try {
+    const url = new URL(baseUrl)
+    if (url.search || url.hash) return baseUrl
+    path = url.pathname.replace(/^\/+/, "")
+  } catch {
+    return baseUrl
+  }
+  if (protocol === "gemini" && /^(.*\/)?v1$/.test(path)) return `${baseUrl}beta`
+  if (path.split("/").some((segment) => /^v\d/.test(segment))) return baseUrl
+  if (protocol === "gemini") return `${baseUrl}/v1beta`
+  return protocol === "openai" && path ? baseUrl : `${baseUrl}/v1`
+}
+
 export function listMerchantBaseModels(signal?: AbortSignal) {
   return request<BaseModelOption[]>("/api/merchant/base-models", { signal })
 }

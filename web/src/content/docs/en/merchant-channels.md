@@ -5,7 +5,7 @@
 3. Choose "Fetch models". Models are matched automatically.
 4. Turn on the models you want to list, set prices and save.
 
-The base URL must be a public `https://` address. Your upstream key is stored encrypted and is never shown in full again.
+The base URL must be a public `https://` address. If you leave out the version, it's added for you: `/v1` for the OpenAI and Anthropic protocols, `/v1beta` for Gemini. OpenAI-protocol addresses that include another path are left as they are. Your upstream key is stored encrypted and is never shown in full again.
 
 ## Set prices
 

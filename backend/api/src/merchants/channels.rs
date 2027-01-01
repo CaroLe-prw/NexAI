@@ -899,7 +899,7 @@ pub async fn discover(
         .await?
         .writable()?;
     let protocol = Protocol::parse(&input.protocol).ok_or(ApiError::ChannelInvalid)?;
-    let base_url = upstream::normalize_base_url(&input.base_url)?;
+    let base_url = upstream::channel_base_url(protocol, &input.base_url)?;
     let typed_key = input
         .api_key
         .as_deref()
@@ -1384,7 +1384,7 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         return Err(ApiError::ChannelTierUnavailable);
     }
     let protocol = Protocol::parse(&input.protocol).ok_or(ApiError::ChannelInvalid)?;
-    let base_url = upstream::normalize_base_url(&input.base_url)?;
+    let base_url = upstream::channel_base_url(protocol, &input.base_url)?;
     let api_key = input
         .api_key
         .as_deref()

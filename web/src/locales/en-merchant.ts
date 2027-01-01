@@ -625,4 +625,6 @@ export const merchantMessages = {
   "另有 {{count}} 个模型，点击下方「模型」查看_other": "{{count}} more models. Open Models below to see them",
   "暂无请求": "No requests",
   "平均耗时": "Avg. time",
+  "没写版本号时自动补上 /v1beta": "/v1beta is added if you leave out the version",
+  "没写版本号时自动补上 /v1": "/v1 is added if you leave out the version",
 } as const
