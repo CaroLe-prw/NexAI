@@ -16,12 +16,12 @@ mod traffic;
 mod upstream;
 mod usage;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::StatusCode,
+    http::{HeaderName, Method, StatusCode},
     routing::{get, post},
 };
 use common::{
@@ -32,10 +32,15 @@ use common::{
 };
 use serde_json::{Value, json};
 use tokio_util::task::TaskTracker;
-use tower_http::trace::TraceLayer;
+use tower_http::{
+    cors::{AllowHeaders, Any, CorsLayer},
+    trace::TraceLayer,
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::{config::GatewayConfig, state::AppState, upstream::ClientPool};
+
+const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -76,6 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1beta/models", get(proxy::gemini_models))
         .route("/v1beta/models/{*action}", post(proxy::gemini_generate))
         .fallback(proxy::not_found)
+        .layer(cors())
         .layer(
             TraceLayer::new_for_http().make_span_with(|request: &Request| {
                 tracing::debug_span!(
@@ -110,6 +116,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     db.close().await;
     tracing::info!("gateway stopped");
     Ok(())
+}
+
+fn cors() -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(Any)
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers(AllowHeaders::mirror_request())
+        .expose_headers([HeaderName::from_static("x-request-id")])
+        .max_age(PREFLIGHT_MAX_AGE)
 }
 
 async fn health() -> Json<Value> {

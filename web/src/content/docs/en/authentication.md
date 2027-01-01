@@ -60,4 +60,4 @@ The list includes only models allowed by the key.
 ## Other limits
 
 - A request body can be up to 64 MB.
-- The gateway doesn't support cross-origin browser requests. Call it from your server, which also keeps your key away from visitors.
+- You can call the gateway directly from a browser on any site. Visitors can read any key you put in a web page, so send requests from your server if it's your key. Direct browser calls suit tools where people enter their own key.

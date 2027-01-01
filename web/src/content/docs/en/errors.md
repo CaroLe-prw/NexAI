@@ -42,7 +42,7 @@ The base URL probably has an extra or missing `/v1`. See [Base URL and authentic
 
 ### I get a cross-origin error in the browser
 
-The gateway doesn't accept direct browser requests. Send them through your own server.
+The gateway accepts direct browser requests. If you still see this error, check that the base URL starts with `https://` and the domain is right, then check whether a browser extension or your network is blocking the request. If the key has an IP allowlist, it must include the visitor's IP, not your web server's.
 
 ### My key lists a model but calling it fails
 

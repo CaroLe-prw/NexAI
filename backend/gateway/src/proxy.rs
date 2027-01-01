@@ -561,7 +561,9 @@ async fn plan(
             (None, false) => format!("Model {model} has no available provider"),
         }));
     }
-    let candidates = match call.image.and_then(|image| image.size) {
+    let requested_size = call.image.and_then(|image| image.size);
+    let any_size = requested_size.map(|size| (size, candidates.clone()));
+    let candidates = match requested_size {
         Some(size) => {
             let supported: Vec<Candidate> = candidates
                 .into_iter()
@@ -590,17 +592,22 @@ async fn plan(
         traffic::cooling_listings(&state.redis, &candidates),
     );
     let (seed, _) = Uuid::new_v4().as_u64_pair();
-    let routes = select(
-        &call.key.policy,
-        candidates,
-        &Selection {
-            sticky,
-            merchant_locked: call.merchant.is_some(),
-            cooling: &cooling,
-            seed,
-        },
-    );
+    let selection = Selection {
+        sticky,
+        merchant_locked: call.merchant.is_some(),
+        cooling: &cooling,
+        seed,
+    };
+    let routes = select(&call.key.policy, candidates, &selection);
     if routes.is_empty() {
+        if let Some((size, any_size)) = any_size
+            && !select(&call.key.policy, any_size, &selection).is_empty()
+        {
+            return Err(GatewayError::invalid(format!(
+                "The providers available to this API key do not support {} images for model {model}. Use another size, or select a provider that supports it",
+                size.as_str().to_uppercase()
+            )));
+        }
         return Err(unavailable(format!(
             "No provider of model {model} matches the routing rules of this API key. Check its multiplier limit, image price limit, selected providers and quality requirements"
         )));

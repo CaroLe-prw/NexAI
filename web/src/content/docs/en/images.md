@@ -73,4 +73,4 @@ curl "{{ORIGIN}}/v1beta/models/YOUR_IMAGE_MODEL_ID:generateContent" \
 ## Limits
 
 - Image models work only with the endpoints on this page, not with chat endpoints.
-- You can't use a size that a provider hasn't priced. If no provider supports it, you'll get a 400 error.
+- You can't use a size that a provider hasn't priced. If none of the providers available to your key supports it, you'll get a 400 error.
