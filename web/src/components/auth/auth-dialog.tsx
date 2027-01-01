@@ -408,7 +408,7 @@ export function AuthDialog() {
                   disabled={submitting}
                   onClick={() => startOAuth(p.provider)}
                 >
-                  <ProviderIcon provider={p.provider} />
+                  <ProviderIcon login provider={p.provider} />
                   {p.name}
                 </Button>
               ))}

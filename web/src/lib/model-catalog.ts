@@ -75,7 +75,7 @@ export function syncCatalog() {
 const PROVIDER_VENDOR: Array<[RegExp, string]> = [
   [/anthropic|claude/i, "Anthropic"],
   [/openai|azure|gpt|^o\d/i, "OpenAI"],
-  [/gemini|vertex|google|palm/i, "Google"],
+  [/gemini|vertex|google|palm/i, "Gemini"],
   [/deepseek/i, "DeepSeek"],
   [/qwen|dashscope|alibaba/i, "Qwen"],
   [/meta|llama/i, "Meta"],

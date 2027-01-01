@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n"
 const VENDOR_PRESETS = [
   "Anthropic",
   "OpenAI",
-  "Google",
+  "Gemini",
   "DeepSeek",
   "Qwen",
   "Meta",

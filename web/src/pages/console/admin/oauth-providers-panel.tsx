@@ -141,7 +141,7 @@ function ProviderCard({
     <div className="space-y-5 rounded-2xl border bg-card p-5 shadow-2xs">
       <div>
         <div className="flex items-center gap-2">
-          <ProviderIcon provider={item.provider} />
+          <ProviderIcon login provider={item.provider} />
           <h2 className="text-base font-semibold">{t("{{name}} 登录", { name: item.name })}</h2>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">

@@ -39,8 +39,7 @@ const PROVIDER_ICONS: ReadonlyArray<readonly [icon: string, pattern: RegExp]> = 
   ["opencode", /opencode/i],
   ["openai", /openai|chatgpt|\bgpt\b/i],
   ["claude-color", /anthropic|claude/i],
-  ["gemini-color", /gemini|\bpalm\b/i],
-  ["google-color", /google/i],
+  ["gemini-color", /gemini|google|\bpalm\b/i],
   ["deepseek-color", /deepseek/i],
   ["alibabacloud-color", /dashscope|qwen_ai_platform|qwencloud/i],
   ["qwen-color", /qwen|通义|千问/i],
@@ -151,9 +150,20 @@ function maskStyle(url: string): CSSProperties {
   return { mask: `url("${url}") center / contain no-repeat` }
 }
 
-export function ProviderIcon({ provider, className }: { provider: string; className?: string }) {
+export function ProviderIcon({
+  provider,
+  login = false,
+  className,
+}: {
+  provider: string
+  login?: boolean
+  className?: string
+}) {
   const normalized = provider.trim()
-  const icon = PROVIDER_ICONS.find(([, pattern]) => pattern.test(normalized))?.[0]
+  const icon =
+    login && normalized === "google"
+      ? "google-color"
+      : PROVIDER_ICONS.find(([, pattern]) => pattern.test(normalized))?.[0]
   const url = icon && ICON_URLS[`../../assets/providers/${icon}.svg`]
   if (url) {
     return (

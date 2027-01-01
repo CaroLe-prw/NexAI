@@ -140,7 +140,7 @@ export function AccountPage() {
                 method.accounts.length === 0 ? (
                   <ActionTile
                     key={method.provider}
-                    icon={<ProviderIcon provider={method.provider} className="size-5" />}
+                    icon={<ProviderIcon login provider={method.provider} className="size-5" />}
                     title={method.name}
                     badge={<Badge variant="outline">{t("未绑定")}</Badge>}
                     detail={t("绑定后可用 {{name}} 登录", { name: method.name })}
@@ -159,7 +159,7 @@ export function AccountPage() {
                   method.accounts.map((linked) => (
                     <ActionTile
                       key={linked.id}
-                      icon={<ProviderIcon provider={method.provider} className="size-5" />}
+                      icon={<ProviderIcon login provider={method.provider} className="size-5" />}
                       title={method.name}
                       badge={<Badge variant="success">{t("已绑定")}</Badge>}
                       detail={t("{{value}} · 绑定于 {{time}}", { value: linked.account_name ?? t("账号名称将在下次使用它登录后显示"), time: formatTime(linked.created_at_ms) })}
