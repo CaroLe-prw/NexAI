@@ -259,7 +259,6 @@ export const consoleMessages = {
   "个人余额": "Wallet balance",
   "可选来源（商户列表）": "Available providers",
   "全部商户 {{count}} 个 · 已选 {{count2}} 个": "{{count}} providers · {{count2}} selected",
-  "搜索商户编号、渠道类型或支持模型...": "Search provider ID, channel type or model...",
   "商户 / 支持模型": "Provider / models",
   "缓存率": "Cache",
   "没有匹配的认证商户，请调整搜索条件或厂商过滤。":
@@ -730,4 +729,7 @@ export const consoleMessages = {
     "No provider of model {{value}} matches this API key's routing rules",
   "模型 {{value}} 当前没有支持 {{value2}} 协议的线路":
     "No provider of model {{value}} supports the {{value2}} protocol",
+  "搜索厂商、商户编号、渠道类型或模型...": "Search vendors, providers, channel types or models...",
+  "向左滑动": "Scroll left",
+  "向右滑动": "Scroll right",
 } as const

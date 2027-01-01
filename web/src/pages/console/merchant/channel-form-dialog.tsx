@@ -87,6 +87,11 @@ function vendorToProtocol(vendor: string): ChannelProtocol {
   return "openai"
 }
 
+function vendorFamily(vendor: string): string {
+  const protocol = vendorToProtocol(vendor)
+  return protocol === "openai" ? vendor.trim().toLowerCase() : protocol
+}
+
 function nextDraftId() {
   draftSeq += 1
   return `draft-${draftSeq}`
@@ -292,9 +297,10 @@ function ChannelFormBody({
   const isImageTier = selectedTier
     ? (selectedTier.is_image ?? false)
     : (editingChannel?.models.some((m) => m.is_image) ?? false)
-  const selectableModels = tierId
-    ? baseModelList.filter((m) => (m.is_image ?? false) === isImageTier)
-    : baseModelList
+  const tierVendor =
+    selectedTier?.vendor ??
+    (tierId === editingChannel?.tier_id ? editingChannel?.tier_vendor : undefined)
+  const selectableModels = modelsForTier(baseModelList)
   const showMultiplier =
     !isImageTier || rows.some((r) => r.selected && r.base_model_id && !isImageModel(r.base_model_id))
   const tokenListings = editingChannel?.models.filter((m) => !m.is_image) ?? []
@@ -305,9 +311,6 @@ function ChannelFormBody({
     .map((m) => m.id)
   const isOpenAIVendor = (vendor: string | null | undefined) =>
     vendor?.trim().toLowerCase() === "openai"
-  const tierVendor =
-    selectedTier?.vendor ??
-    (tierId === editingChannel?.tier_id ? editingChannel?.tier_vendor : undefined)
   const showLongContextSurcharge =
     showMultiplier &&
     effectiveProtocol === "openai" &&
@@ -358,6 +361,15 @@ function ChannelFormBody({
     })
   }, [rows, rowQuery, rowFilter])
 
+  function modelsForTier(models: BaseModelOption[]): BaseModelOption[] {
+    if (!tierId) return models
+    const sameKind = models.filter((m) => (m.is_image ?? false) === isImageTier)
+    if (!tierVendor) return sameKind
+    const family = vendorFamily(tierVendor)
+    const sameVendor = sameKind.filter((m) => vendorFamily(m.vendor) === family)
+    return sameVendor.length > 0 ? sameVendor : sameKind
+  }
+
   function handleProtocolChange(next: ChannelProtocol | null) {
     if (!next) return
     const prevDefault = PROTOCOL_META[protocol].defaultBaseUrl
@@ -406,9 +418,7 @@ function ChannelFormBody({
       ])
       setBaseModelList(freshBaseModels)
       const freshIds = new Set(
-        freshBaseModels
-          .filter((m) => !tierId || (m.is_image ?? false) === isImageTier)
-          .map((m) => m.id),
+        modelsForTier(freshBaseModels).map((m) => m.id),
       )
       const suggested = pickSuggestedUpstreams(result.models)
       const suggestionByUpstream = new Map(
@@ -1201,6 +1211,11 @@ function ChannelFormBody({
                           const refVendor =
                             refModel && "vendor" in refModel ? refModel.vendor : refModel?.base_model_vendor
                           const isImage = isImageModel(row.base_model_id)
+                          const currentModel = baseModelMap.get(row.base_model_id)
+                          const rowModels =
+                            currentModel && !selectableModels.includes(currentModel)
+                              ? [currentModel, ...selectableModels]
+                              : selectableModels
                           const listing = listingMap.get(row.base_model_id)
                           const imagePrices = isImage ? parseImagePrices(row.image_inputs) : null
                           const parsedBps = parseValidMultiplierBps(row.multiplier_input)
@@ -1258,7 +1273,7 @@ function ChannelFormBody({
                                           <span>{t("{{base_model_id}}（已停用）", { base_model_id: row.base_model_id })}</span>
                                         </SelectItem>
                                       )}
-                                      {selectableModels.map((m) => (
+                                      {rowModels.map((m) => (
                                         <SelectItem key={m.id} value={m.id} className="font-mono">
                                           <ProviderIcon provider={m.vendor} className="size-3.5" />
                                           <span>{m.id}</span>

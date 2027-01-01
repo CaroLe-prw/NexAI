@@ -433,7 +433,7 @@ function vendorKey(vendor: string): string {
   return `vendor:${vendor.trim().toLowerCase()}`
 }
 
-function listingGroup(listing: MarketListing): string {
+export function listingGroup(listing: MarketListing): string {
   const vendor = listing.vendor.trim()
   return listing.is_image ? `${vendor}-Image` : vendor
 }

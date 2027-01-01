@@ -59,6 +59,7 @@ import {
   type SmartRoutingPreset,
 } from "./api-keys-shared"
 import {
+  listingGroup,
   lowestImagePriceMicros,
   merchantCode,
   merchantMultiplierRange,
@@ -71,6 +72,7 @@ import {
   type MarketVendorOrder,
   MARKET_HEALTH_META,
 } from "@/lib/market"
+import { CategoryScroller } from "./category-scroller"
 
 type LimitMode = "unlimited" | "limited"
 type ModelScopeMode = "all" | "whitelist"
@@ -369,20 +371,31 @@ function ApiKeyFormBody({
     [boundMerchantsList],
   )
 
-  const categories = useMemo(() => vendorCategories(channels, vendorOrders), [channels, vendorOrders])
-
-  const filteredMerchants = useMemo(() => {
+  const matchedChannels = useMemo(() => {
     const q = merchantSearch.trim().toLowerCase()
-    const inCategory = vendorTab === "all" ? channels : merchantsOfVendor(channels, vendorTab)
-    const list = inCategory.filter((m) => {
-      if (!q) return true
-      return (
+    if (!q) return channels
+    return channels.filter(
+      (m) =>
         m.channel_label.toLowerCase().includes(q) ||
         (m.slug ?? "").toLowerCase().includes(q) ||
         (m.description ?? "").toLowerCase().includes(q) ||
-        m.listings.some((l) => l.base_model_id.toLowerCase().includes(q))
-      )
-    })
+        m.listings.some(
+          (l) =>
+            l.base_model_id.toLowerCase().includes(q) ||
+            listingGroup(l).toLowerCase().includes(q),
+        ),
+    )
+  }, [channels, merchantSearch])
+
+  const categories = useMemo(
+    () => vendorCategories(matchedChannels, vendorOrders),
+    [matchedChannels, vendorOrders],
+  )
+  const activeTab = categories.some((c) => c.key === vendorTab) ? vendorTab : "all"
+
+  const filteredMerchants = useMemo(() => {
+    const list =
+      activeTab === "all" ? matchedChannels : merchantsOfVendor(matchedChannels, activeTab)
 
     return [...list].sort((a, b) => {
       if (merchantSort === "multiplier") {
@@ -399,15 +412,15 @@ function ApiKeyFormBody({
       }
       return compareRecommended(a, b, (m) => merchantSortPrice(m))
     })
-  }, [channels, vendorTab, merchantSearch, merchantSort])
+  }, [matchedChannels, activeTab, merchantSort])
 
   const merchantGroups = useMemo(
     () =>
       merchantSections(
         filteredMerchants,
-        categories.filter((c) => vendorTab === "all" || c.key === vendorTab),
+        categories.filter((c) => activeTab === "all" || c.key === activeTab),
       ),
-    [filteredMerchants, categories, vendorTab],
+    [filteredMerchants, categories, activeTab],
   )
 
   const boundMerchants = useMemo(
@@ -770,38 +783,8 @@ function ApiKeyFormBody({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-foreground">{t("可选来源（商户列表）")}</span>
                   <span className="font-mono text-[12px] text-muted-foreground">
-                    {t("全部商户 {{count}} 个 · 已选 {{count2}} 个", { count: filteredMerchants.length, count2: boundMerchantsList.length })}
+                    {t("全部商户 {{count}} 个 · 已选 {{count2}} 个", { count: channels.length, count2: boundMerchantsList.length })}
                   </span>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label={t("按模型分类筛选")}
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {[
-                    { key: "all", label: t("全部"), vendor: "", total: channels.length },
-                    ...categories,
-                  ].map((category) => (
-                    <button
-                      key={category.key}
-                      type="button"
-                      aria-pressed={vendorTab === category.key}
-                      onClick={() => setVendorTab(category.key)}
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                        vendorTab === category.key
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "bg-background text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {category.key !== "all" && (
-                        <ProviderIcon provider={category.vendor} className="size-3.5 shrink-0" />
-                      )}
-                      <span>{category.label}</span>
-                      <span className="font-mono text-[11px] opacity-75">{category.total}</span>
-                    </button>
-                  ))}
                 </div>
 
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -810,7 +793,7 @@ function ApiKeyFormBody({
                     <Input
                       value={merchantSearch}
                       onChange={(e) => setMerchantSearch(e.target.value)}
-                      placeholder={t("搜索商户编号、渠道类型或支持模型...")}
+                      placeholder={t("搜索厂商、商户编号、渠道类型或模型...")}
                       className="h-8 pl-8 text-xs"
                     />
                   </div>
@@ -838,11 +821,20 @@ function ApiKeyFormBody({
                   </div>
                 </div>
 
+                <CategoryScroller
+                  items={[
+                    { key: "all", label: t("全部"), vendor: "", total: matchedChannels.length },
+                    ...categories,
+                  ]}
+                  value={activeTab}
+                  onValueChange={setVendorTab}
+                />
+
                 {/* 商户选择列表 */}
                 <div className="max-h-60 overflow-y-auto rounded-xl border bg-background">
                   <div className="grid grid-cols-[minmax(0,1fr)_58px_58px_62px_54px_46px] items-center gap-2 border-b bg-muted/30 px-3 py-2 text-[11px] font-medium text-muted-foreground">
                     <span>{t("商户 / 支持模型")}</span>
-                    <span className="text-right">{categories.find((c) => c.key === vendorTab)?.isImage ? t("每张起") : t("倍率")}</span>
+                    <span className="text-right">{categories.find((c) => c.key === activeTab)?.isImage ? t("每张起") : t("倍率")}</span>
                     <span className="text-right">{t("成功率")}</span>
                     <span className="text-right">{t("平均首字")}</span>
                     <span className="text-right">{t("缓存率")}</span>
@@ -857,7 +849,7 @@ function ApiKeyFormBody({
                     <div className="divide-y">
                       {merchantGroups.map((group) => (
                         <div key={group.key} className="divide-y">
-                          {vendorTab === "all" && (
+                          {activeTab === "all" && (
                             <div className="flex items-center gap-1.5 bg-muted/40 px-3 py-1.5 text-[12px] font-semibold text-foreground">
                               <ProviderIcon provider={group.vendor} className="size-3.5 shrink-0" />
                               <span>{group.label}</span>
