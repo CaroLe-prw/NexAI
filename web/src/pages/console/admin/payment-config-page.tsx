@@ -7,6 +7,7 @@ import {
   GlobeIcon,
   KeyRoundIcon,
   ListChecksIcon,
+  PanelLeftIcon,
   MailIcon,
   PencilIcon,
   PlusIcon,
@@ -67,6 +68,7 @@ import { EmailSettingsPanel } from "./email-settings-panel"
 import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
 import { ApiEndpointsPanel } from "./api-endpoints-panel"
+import { CustomMenusPanel } from "./custom-menus-panel"
 import { GuestMarketPanel } from "./guest-market-panel"
 import { LegalPanel } from "./legal-panel"
 import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
@@ -89,6 +91,7 @@ type ConfigTab =
   | "referral"
   | "market"
   | "endpoints"
+  | "menus"
   | "legal"
 
 export function AdminPaymentConfigPage() {
@@ -250,7 +253,8 @@ export function AdminPaymentConfigPage() {
     rawTab === "subsidy" ||
     rawTab === "referral" ||
     rawTab === "market" ||
-    rawTab === "endpoints"
+    rawTab === "endpoints" ||
+    rawTab === "menus"
       ? rawTab
       : "payment"
 
@@ -625,6 +629,20 @@ export function AdminPaymentConfigPage() {
             <span>{t("API 端点")}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => switchTab("menus")}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
+              tab === "menus"
+                ? "bg-primary text-primary-foreground shadow-2xs"
+                : "border bg-card text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <PanelLeftIcon className="size-3.5" />
+            <span>{t("自定义菜单")}</span>
+          </button>
+
           {isSuper && (
             <button
               type="button"
@@ -721,6 +739,8 @@ export function AdminPaymentConfigPage() {
         <GuestMarketPanel />
       ) : tab === "endpoints" ? (
         <ApiEndpointsPanel />
+      ) : tab === "menus" ? (
+        <CustomMenusPanel />
       ) : tab === "legal" ? (
         <LegalPanel />
       ) : tab === "gateway" ? (

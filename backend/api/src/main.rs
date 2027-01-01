@@ -6,6 +6,7 @@ mod base_models;
 mod catalog;
 mod channel_tiers;
 mod create_admin;
+mod custom_menus;
 mod endpoints;
 mod epay;
 mod finance;
@@ -160,6 +161,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             post(auth::change_password::set_first),
         )
         .route("/api/platform-settings", get(settings::get))
+        .route("/api/console/menus", get(custom_menus::visible))
         .route("/api/models", get(api_keys::models))
         .route("/api/keys", get(api_keys::list).post(api_keys::create))
         .route(
@@ -326,6 +328,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route("/api/admin/platform-settings", put(settings::update))
         .route("/api/admin/endpoints", put(endpoints::replace))
+        .route(
+            "/api/admin/custom-menus",
+            get(custom_menus::admin_list).put(custom_menus::admin_replace),
+        )
         .route(
             "/api/admin/payment-methods",
             get(payment_methods::list).post(payment_methods::create),

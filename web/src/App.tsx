@@ -77,6 +77,9 @@ const OAuthCallbackPage = lazy(() =>
 const LegalPage = lazy(() =>
   import("@/pages/legal-page").then((m) => ({ default: m.LegalPage })),
 )
+const CustomPage = lazy(() =>
+  import("@/pages/console/custom-page").then((m) => ({ default: m.CustomPage })),
+)
 const DocsPage = lazy(() =>
   import("@/pages/docs-page").then((m) => ({ default: m.DocsPage })),
 )
@@ -210,6 +213,7 @@ function LocalizedApp() {
             <Route path="account" element={<AccountPage />} />
             <Route path="referral" element={<ReferralPage />} />
             <Route path="market" element={<MarketPage />} />
+            <Route path="pages/:id" element={<CustomPage />} />
             <Route path="keys" element={<ApiKeysPage />} />
             <Route path="wallet" element={<WalletPage />} />
             <Route path="usage" element={<UsagePage />} />

@@ -5,6 +5,7 @@ import {
   BookOpenIcon,
   BoxesIcon,
   CompassIcon,
+  ExternalLinkIcon,
   EyeIcon,
   FileSearchIcon,
   KeyRoundIcon,
@@ -31,6 +32,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/brand/logo"
 import { LanguageSwitch } from "@/components/language-switch"
+import { MenuIcon as CustomMenuIcon } from "@/components/menu-icon"
 import { NoticeBanner } from "@/components/notices/notice-banner"
 import { NoticeBell } from "@/components/notices/notice-bell"
 import { NoticePopup } from "@/components/notices/notice-popup"
@@ -38,6 +40,12 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ACCOUNT_PATH } from "@/lib/account"
 import { canAdmin, canOpenAdminPath, isSuperAdmin } from "@/lib/admin-access"
+import {
+  clearConsoleMenus,
+  customMenuPath,
+  loadConsoleMenus,
+  useConsoleMenus,
+} from "@/lib/custom-menus"
 import { DOCS_PATH } from "@/lib/docs-path"
 import { localized, t } from "@/lib/i18n"
 import { getReferralEntry, REFERRAL_PATH } from "@/lib/referral"
@@ -51,7 +59,9 @@ import { useToast } from "@/providers/toast-context"
 type NavItem = {
   to: string
   label: string
-  icon: LucideIcon
+  icon?: LucideIcon
+  iconSvg?: string | null
+  externalUrl?: string
   end?: boolean
   badge?: number | string
   badgeTone?: "success" | "warning" | "destructive" | "secondary"
@@ -119,6 +129,18 @@ export function ConsoleLayout() {
       .catch(() => undefined)
     return () => controller.abort()
   }, [userId, referralRefreshKey])
+
+  const consoleMenus = useConsoleMenus()
+
+  useEffect(() => {
+    if (!userId) return
+    const controller = new AbortController()
+    loadConsoleMenus(controller.signal).catch(() => undefined)
+    return () => {
+      controller.abort()
+      clearConsoleMenus()
+    }
+  }, [userId])
 
   useEffect(() => {
     if (!userId) return
@@ -199,6 +221,13 @@ export function ConsoleLayout() {
   ]
   const adminItems = allAdminItems.filter((item) => canOpenAdminPath(user, item.to))
 
+  const customItems: NavItem[] = (consoleMenus?.items ?? []).map((menu) => ({
+    to: customMenuPath(menu.id),
+    label: menu.name,
+    iconSvg: menu.icon_svg,
+    externalUrl: menu.open_mode === "window" ? menu.url : undefined,
+  }))
+
   const allGroups = [
     { title: t("开发者"), items: developerItems, adminOnly: false },
     {
@@ -206,6 +235,9 @@ export function ConsoleLayout() {
       items: referralVisible ? [...ACCOUNT_ITEMS, REFERRAL_ITEM] : ACCOUNT_ITEMS,
       adminOnly: false,
     },
+    ...(customItems.length > 0
+      ? [{ title: t("更多服务"), items: customItems, adminOnly: false }]
+      : []),
     ...(isMerchantActive ? [{ title: t("商户中心"), items: merchantItems, adminOnly: false }] : []),
     ...(isRealAdmin ? [{ title: t("平台管理"), items: adminItems, adminOnly: true }] : []),
   ]
@@ -266,6 +298,31 @@ export function ConsoleLayout() {
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon
+                const content = (
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    {Icon ? (
+                      <Icon className="size-4 shrink-0" />
+                    ) : (
+                      <CustomMenuIcon svg={item.iconSvg ?? null} className="size-4 shrink-0" />
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                )
+                if (item.externalUrl) {
+                  return (
+                    <a
+                      key={item.to}
+                      href={item.externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMobileOpen(false)}
+                      className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                    >
+                      {content}
+                      <ExternalLinkIcon className="size-3 shrink-0 opacity-60" />
+                    </a>
+                  )
+                }
                 return (
                   <NavLink
                     key={item.to}
@@ -281,10 +338,7 @@ export function ConsoleLayout() {
                       )
                     }
                   >
-                    <span className="flex items-center gap-2.5 truncate">
-                      <Icon className="size-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
+                    {content}
                     {item.badge !== undefined && item.badge !== 0 && item.badge !== "" && (
                       <Badge
                         variant={item.badgeTone ?? "secondary"}

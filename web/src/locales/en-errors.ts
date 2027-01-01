@@ -59,6 +59,8 @@ export const serverErrors: Record<number, string> = {
   33007: "The provider's current status doesn't allow this. Refresh and try again",
   33008: "This provider is already approved or suspended, so you can't apply again",
   34001: "The platform fee must be between 0% and 100%",
+  34201:
+    "Invalid custom menus. Use up to 20, each with a 1-20 character name and an https:// address of up to 500 characters. Icons must be SVG files up to 20 KB",
   34101:
     "Invalid API endpoints. Use up to 10, each with a unique name of 1-20 characters and a unique https:// address without a path",
   34002:

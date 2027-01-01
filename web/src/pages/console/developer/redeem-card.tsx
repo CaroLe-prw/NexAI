@@ -1,10 +1,11 @@
-import { CreditCardIcon, Loader2Icon, TicketIcon } from "lucide-react"
+import { CreditCardIcon, ExternalLinkIcon, Loader2Icon, TicketIcon } from "lucide-react"
 import { useState, type FormEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/api"
+import { useConsoleMenus } from "@/lib/custom-menus"
 import { formatUsdFromMicros } from "@/lib/format"
 import { t } from "@/lib/i18n"
 import { redeemCode } from "@/lib/redeem-codes"
@@ -60,6 +61,7 @@ export function RedeemCard({
   onRedeemed: () => void
 }) {
   const { toast } = useToast()
+  const shopUrl = useConsoleMenus()?.redeem_shop_url
   const [code, setCode] = useState("")
   const [saving, setSaving] = useState(false)
 
@@ -122,6 +124,23 @@ export function RedeemCard({
           </Button>
         </div>
       </div>
+
+      {shopUrl && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-primary/5 px-4 py-3">
+          <span className="text-xs text-muted-foreground">
+            {t("还没有兑换码？购买后回到这里输入即可到账。")}
+          </span>
+          <a
+            href={shopUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-3 text-xs font-medium transition-colors hover:bg-muted"
+          >
+            <ExternalLinkIcon className="size-3.5" />
+            {t("购买兑换码")}
+          </a>
+        </div>
+      )}
 
       <ul className="list-disc space-y-1.5 rounded-xl border bg-muted/20 py-3 pr-4 pl-8 text-[12px] leading-relaxed text-muted-foreground">
         <li>{t("兑换后立即计入消费钱包，面额为美元。")}</li>

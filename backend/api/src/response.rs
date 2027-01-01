@@ -111,6 +111,7 @@ pub enum ApiError {
     MerchantAlreadyActive,
     PlatformSettingsInvalid,
     ApiEndpointsInvalid,
+    CustomMenuInvalid,
     MerchantNotApproved,
     MerchantReadOnly,
     ChannelNotFound,
@@ -265,6 +266,7 @@ impl ApiError {
             Self::MerchantAlreadyActive => 33008,
             Self::PlatformSettingsInvalid => 34001,
             Self::ApiEndpointsInvalid => 34101,
+            Self::CustomMenuInvalid => 34201,
             Self::MerchantNotApproved => 35001,
             Self::MerchantReadOnly => 35002,
             Self::ChannelNotFound => 35101,
@@ -387,6 +389,7 @@ impl ApiError {
             | Self::MerchantReasonInvalid
             | Self::PlatformSettingsInvalid
             | Self::ApiEndpointsInvalid
+            | Self::CustomMenuInvalid
             | Self::ChannelInvalid
             | Self::ChannelTierInvalid
             | Self::ChannelTierUnavailable
@@ -676,6 +679,9 @@ impl ApiError {
             Self::MerchantReasonInvalid => "原因不能为空且不超过 200 字",
             Self::MerchantStatusConflict => "商户当前状态不允许该操作，请刷新后重试",
             Self::MerchantAlreadyActive => "商户已开通或已封禁，无法重新提交入驻申请",
+            Self::CustomMenuInvalid => {
+                "自定义菜单不合法：最多 20 项，名称 1-20 字，地址须以 https:// 开头且不超过 500 字符，图标须为不超过 20 KB 的 SVG"
+            }
             Self::ApiEndpointsInvalid => {
                 "API 端点不合法：最多 10 条，名称 1-20 字且不能重复，地址须以 https:// 开头，只填域名、不带路径，且不能重复"
             }
