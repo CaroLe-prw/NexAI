@@ -1,6 +1,7 @@
-import { CheckIcon, CopyIcon, TerminalIcon } from "lucide-react"
+import { CheckIcon, CopyIcon } from "lucide-react"
 import { useState } from "react"
 
+import { ProviderIcon } from "@/components/brand/provider-icon"
 import { useApiEndpoints } from "@/lib/api-endpoints"
 import { t } from "@/lib/i18n"
 import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
@@ -37,7 +38,7 @@ export function ApiEndpointsBar() {
         return (
           <div
             key={url}
-            className="flex max-w-full items-center rounded-xl border bg-muted/30 text-xs"
+            className="flex max-w-full flex-wrap items-center rounded-xl border bg-muted/30 text-xs"
           >
             <span className="shrink-0 border-r px-2.5 py-1.5 font-medium text-foreground">
               {name}
@@ -55,19 +56,35 @@ export function ApiEndpointsBar() {
                 <CopyIcon className="size-3.5 shrink-0" />
               )}
             </button>
-            <button
-              type="button"
-              title={t("复制不带 /v1 的地址，用于 Claude Code")}
-              onClick={() => void copy(url)}
-              className="flex shrink-0 cursor-pointer items-center gap-1.5 border-l px-2.5 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {copied === url ? (
-                <CheckIcon className="size-3.5 text-success" />
-              ) : (
-                <TerminalIcon className="size-3.5" />
-              )}
-              Claude Code
-            </button>
+            {[
+              {
+                label: "Claude Code",
+                provider: "Claude",
+                text: url,
+                title: t("复制不带 /v1 的地址，用于 Claude Code"),
+              },
+              {
+                label: "Gemini",
+                provider: "Gemini",
+                text: `${url}/v1beta`,
+                title: t("复制以 /v1beta 结尾的地址，用于 Gemini 接口"),
+              },
+            ].map(({ label, provider, text, title }) => (
+              <button
+                key={label}
+                type="button"
+                title={title}
+                onClick={() => void copy(text)}
+                className="flex shrink-0 cursor-pointer items-center gap-1.5 border-l px-2.5 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {copied === text ? (
+                  <CheckIcon className="size-3.5 text-success" />
+                ) : (
+                  <ProviderIcon provider={provider} className="size-3.5" />
+                )}
+                {label}
+              </button>
+            ))}
           </div>
         )
       })}

@@ -1486,6 +1486,7 @@ export const adminMessages = {
   "默认地址": "Default",
   "已复制：{{text}}": "Copied: {{text}}",
   "复制，用于 OpenAI 兼容客户端": "Copy for OpenAI-compatible clients",
+  "复制以 /v1beta 结尾的地址，用于 Gemini 接口": "Copy the address ending in /v1beta, for the Gemini API",
   "复制不带 /v1 的地址，用于 Claude Code": "Copy without /v1, for Claude Code",
   "第 {{position}} 条的名称需为 1-{{max}} 个字": "Endpoint {{position}}: the name must be 1-{{max}} characters",
   "第 {{position}} 条的地址需以 https:// 开头，只填域名，不带 /v1": "Endpoint {{position}}: enter an https:// address with only the domain, without /v1",
