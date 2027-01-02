@@ -22,7 +22,7 @@ const REFUSAL_MARKERS: [&str; 4] = [
     "model verification",
     "capability-test",
 ];
-const MAX_ATTEMPTS: u32 = 2;
+const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_OUTPUT_TOKENS: u32 = 8192;
 const CAPTURE_LIMIT: usize = 32 * 1024;
@@ -168,8 +168,7 @@ async fn sample_all(
     question_timeout: Duration,
     spends: &mut Vec<TokenSpend>,
 ) -> Result<Vec<Output>, String> {
-    let mut outputs = Vec::with_capacity(challenges.len());
-    for (index, challenge) in challenges.iter().enumerate() {
+    let ask = async |number: usize, challenge: &Challenge, spends: &mut Vec<TokenSpend>| {
         let sampling = sample(
             prober,
             upstream_model,
@@ -178,18 +177,35 @@ async fn sample_all(
             question_timeout,
             spends,
         );
-        let output = tokio::time::timeout(question_timeout, sampling)
+        tokio::time::timeout(question_timeout, sampling)
             .await
             .map_err(|_| {
                 format!(
-                    "模型指纹检测第 {} 题超过 {} 秒未完成，请稍后重新检测",
-                    index + 1,
+                    "模型指纹检测第 {number} 题超过 {} 秒未完成，请稍后重新检测",
                     question_timeout.as_secs()
                 )
-            })??;
-        outputs.push(output);
+            })?
+    };
+    let [first, second, third] = challenges else {
+        return Err("模型指纹出题失败，请稍后重新检测".into());
+    };
+    let (mut second_spends, mut third_spends) = (Vec::new(), Vec::new());
+    let (first, second, third) = tokio::join!(
+        ask(1, first, spends),
+        ask(2, second, &mut second_spends),
+        ask(3, third, &mut third_spends),
+    );
+    spends.extend(second_spends);
+    spends.extend(third_spends);
+    let answers = [first, second, third];
+    let refusal = answers
+        .iter()
+        .filter_map(|answer| answer.as_ref().err())
+        .find(|error| error.starts_with(REFUSED_PREFIX));
+    if let Some(error) = refusal {
+        return Err(error.clone());
     }
-    Ok(outputs)
+    answers.into_iter().collect()
 }
 
 async fn sample(
@@ -225,8 +241,8 @@ async fn sample(
         if attempt >= MAX_ATTEMPTS || !is_transient(&result) {
             return Err(format!("模型指纹检测请求失败：{detail}"));
         }
+        tokio::time::sleep(RETRY_DELAY * attempt).await;
         attempt += 1;
-        tokio::time::sleep(RETRY_DELAY).await;
     }
 }
 
@@ -556,7 +572,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn questions_are_asked_one_by_one() {
+    async fn questions_are_asked_together() {
         let (url, load) = serve(
             "200 OK",
             "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n",
@@ -565,11 +581,11 @@ mod tests {
         let outputs = ask(&url, Duration::from_secs(10)).await.unwrap();
         assert_eq!(outputs.len(), CHALLENGE_COUNT);
         assert_eq!(load.total.load(Ordering::SeqCst), CHALLENGE_COUNT);
-        assert_eq!(load.peak.load(Ordering::SeqCst), 1);
+        assert_eq!(load.peak.load(Ordering::SeqCst), CHALLENGE_COUNT);
     }
 
     #[tokio::test]
-    async fn refusal_stops_after_the_first_question() {
+    async fn refusal_is_not_retried() {
         for (status, body) in [
             (
                 "400 Bad Request",
@@ -583,12 +599,12 @@ mod tests {
             let (url, load) = serve(status, body).await;
             let error = ask(&url, Duration::from_secs(10)).await.unwrap_err();
             assert!(error.starts_with(REFUSED_PREFIX), "{error}");
-            assert_eq!(load.total.load(Ordering::SeqCst), 1);
+            assert_eq!(load.total.load(Ordering::SeqCst), CHALLENGE_COUNT);
         }
         let (url, load) = serve("400 Bad Request", r#"{"error":"bad model"}"#).await;
         let error = ask(&url, Duration::from_secs(10)).await.unwrap_err();
         assert!(!error.starts_with(REFUSED_PREFIX), "{error}");
-        assert_eq!(load.total.load(Ordering::SeqCst), 1);
+        assert_eq!(load.total.load(Ordering::SeqCst), CHALLENGE_COUNT);
     }
 
     #[tokio::test]
@@ -597,6 +613,6 @@ mod tests {
         let error = ask(&url, Duration::from_millis(20)).await.unwrap_err();
         assert!(error.contains("未完成"), "{error}");
         tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(load.total.load(Ordering::SeqCst) <= 1);
+        assert!(load.total.load(Ordering::SeqCst) <= CHALLENGE_COUNT);
     }
 }
