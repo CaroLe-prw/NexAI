@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CoinsIcon,
   CopyIcon,
+  DownloadIcon,
   GlobeIcon,
   KeyRoundIcon,
   Loader2Icon,
@@ -51,6 +52,7 @@ import { useToast } from "@/providers/toast-context"
 import { ApiEndpointsBar } from "./api-endpoints-bar"
 import { ApiKeyFormDialog } from "./api-key-form-dialog"
 import { ApiKeySecretDialog } from "./api-key-secret-dialog"
+import { CcSwitchDialog } from "./cc-switch-dialog"
 import {
   formatExpiryDate,
   formatRelativeTime,
@@ -123,6 +125,7 @@ export function ApiKeysPage() {
     () => paramMerchant,
   )
   const [editingKey, setEditingKey] = useState<ApiKeyRecord | null>(null)
+  const [importingKey, setImportingKey] = useState<ApiKeyRecord | null>(null)
   const [expandLimits, setExpandLimits] = useState(false)
   const [revokingKey, setRevokingKey] = useState<ApiKeyRecord | null>(null)
   const [revealedSecret, setRevealedSecret] = useState<{
@@ -703,6 +706,21 @@ export function ApiKeysPage() {
                           <Button
                             size="xs"
                             variant="outline"
+                            disabled={!item.can_reveal}
+                            title={
+                              item.can_reveal
+                                ? undefined
+                                : t("该密钥创建时未保存完整内容，无法导入，请新建密钥替换")
+                            }
+                            onClick={() => setImportingKey(item)}
+                          >
+                            <DownloadIcon />
+                            {t("导入 CC Switch")}
+                          </Button>
+
+                          <Button
+                            size="xs"
+                            variant="outline"
                             onClick={() => openEditDialog(item)}
                           >
                             <PencilIcon />
@@ -989,6 +1007,12 @@ export function ApiKeysPage() {
           channels={channels}
           vendorOrders={vendorOrders}
           onSubmit={handleSaveForm}
+        />
+
+        <CcSwitchDialog
+          target={importingKey}
+          channels={channels}
+          onClose={() => setImportingKey(null)}
         />
 
         {/* 创建成功后的明文展示弹窗 */}

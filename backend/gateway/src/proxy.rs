@@ -738,7 +738,7 @@ pub fn elapsed_ms(started: Instant) -> i32 {
     i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX)
 }
 
-fn new_request_id() -> String {
+pub fn new_request_id() -> String {
     format!("req_{}", Uuid::new_v4().simple())
 }
 

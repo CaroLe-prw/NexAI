@@ -33,6 +33,23 @@ completion = resp.parse()
 
 When you contact support, send the request ID. Never send your full API key.
 
+## See your balance in CC Switch
+
+Open [API keys](/console/keys) and choose "Import to CC Switch" next to a key. Pick Claude Code, Codex or Gemini CLI, and the address, key and balance check are filled in for you.
+
+If you added the provider by hand, open "More → Configure usage query" on its card in CC Switch, turn it on and choose the **Sub2API** template. Leave the other fields blank.
+
+If the key has a monthly limit, you'll see your balance or what's left of the limit, whichever is lower. To hide your balance from people using a key, turn off balance checks in the key's settings.
+
+To check from your own code:
+
+```bash
+curl {{BASE_URL}}/usage \
+  -H "Authorization: Bearer sk-YOUR_API_KEY"
+```
+
+`remaining` is the amount you can still spend, in US dollars. Checking is free.
+
 ## Export
 
 "Export CSV" downloads the records that match your current filters. If there are many, narrow the time range and export in batches.

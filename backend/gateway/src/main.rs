@@ -1,4 +1,5 @@
 mod auth;
+mod balance;
 mod catalog;
 mod codex;
 mod config;
@@ -73,6 +74,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/v1/models", get(proxy::models))
+        .route("/v1/usage", get(balance::usage))
+        .route("/user/balance", get(balance::usage))
+        .route("/v1/user/balance", get(balance::usage))
         .route("/v1/chat/completions", post(proxy::openai_chat))
         .route("/v1/responses", post(proxy::openai_responses))
         .route("/v1/images/generations", post(proxy::openai_image_generate))

@@ -20,6 +20,7 @@
 | POST | `/v1beta/models/{model}:generateContent` | Gemini |
 | POST | `/v1beta/models/{model}:streamGenerateContent` | Gemini |
 | GET | `/v1/models`、`/v1beta/models` | 模型列表 |
+| GET | `/v1/usage` | 余额查询 |
 
 目前不提供向量（embeddings）、语音和 `count_tokens` 接口。
 

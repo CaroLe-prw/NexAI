@@ -13,6 +13,7 @@
 | 403 | `account_disabled` | 账号已被停用，请联系客服 |
 | 403 | `ip_not_allowed` | 来源 IP 不符合密钥的 IP 规则 |
 | 403 | `model_not_allowed` | 模型不在密钥的白名单里 |
+| 403 | `balance_query_not_allowed` | 密钥关闭了余额查询，可在密钥设置里打开 |
 | 404 | `model_not_found` | 模型不存在或已停用，检查模型 ID |
 | 404 | `not_found` | 接口地址不正确 |
 | 413 | `request_too_large` | 请求体超过 64 MB |

@@ -13,6 +13,7 @@ Check the HTTP status first, then the message. OpenAI-protocol responses also in
 | 403 | `account_disabled` | Your account is disabled. Contact support |
 | 403 | `ip_not_allowed` | The source IP doesn't match the key's IP rules |
 | 403 | `model_not_allowed` | The key isn't allowed to use this model |
+| 403 | `balance_query_not_allowed` | Balance checks are off for this key. Turn them on in its settings |
 | 404 | `model_not_found` | The model doesn't exist or is disabled. Check the model ID |
 | 404 | `not_found` | The endpoint URL is wrong |
 | 413 | `request_too_large` | The request body is over 64 MB |

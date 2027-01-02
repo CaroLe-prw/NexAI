@@ -20,6 +20,7 @@ Many connection problems come from an extra or missing `/v1`. OpenAI-style clien
 | POST | `/v1beta/models/{model}:generateContent` | Gemini |
 | POST | `/v1beta/models/{model}:streamGenerateContent` | Gemini |
 | GET | `/v1/models`, `/v1beta/models` | Model list |
+| GET | `/v1/usage` | Balance |
 
 Embeddings, audio and `count_tokens` aren't available.
 

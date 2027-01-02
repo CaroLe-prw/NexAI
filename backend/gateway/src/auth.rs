@@ -26,11 +26,33 @@ pub struct AuthedKey {
     monthly_limit_micros: Option<i64>,
     monthly_spent_micros: i64,
     balance_micros: i64,
+    allow_balance_query: bool,
     #[sqlx(flatten)]
     pub policy: RoutingPolicy,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Funds {
+    pub balance_micros: i64,
+    pub monthly_limit_micros: Option<i64>,
+    pub monthly_spent_micros: i64,
+}
+
 impl AuthedKey {
+    pub fn funds(&self) -> Result<Funds, GatewayError> {
+        if !self.allow_balance_query {
+            return Err(forbidden(
+                "balance_query_not_allowed",
+                "Balance queries are turned off for this API key",
+            ));
+        }
+        Ok(Funds {
+            balance_micros: self.balance_micros,
+            monthly_limit_micros: self.monthly_limit_micros,
+            monthly_spent_micros: self.monthly_spent_micros,
+        })
+    }
+
     pub fn allows_model(&self, model: &str) -> bool {
         self.allowed_models
             .as_ref()
@@ -75,7 +97,7 @@ pub async fn authenticate(
     let key: Option<AuthedKey> = sqlx::query_as(
         "SELECT k.id, k.user_id, k.status, COALESCE(k.expires_at <= now(), false) AS expired,
             u.status AS user_status, k.ip_whitelist, k.ip_blacklist, k.allowed_models,
-            k.monthly_limit_micros,
+            k.monthly_limit_micros, k.allow_balance_query,
             CASE WHEN k.monthly_limit_micros IS NULL THEN 0
                  ELSE COALESCE((
                     SELECT sum(ul.cost_micros) FROM usage_logs ul
