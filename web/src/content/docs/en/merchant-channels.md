@@ -27,7 +27,7 @@ Image models can only be listed on a channel type in the Image group, and other 
 
 Text models are tested automatically and start receiving requests once they pass. If a test fails, check the upstream key, model name and balance, then test again. Image models go live as soon as you save, and their status comes from real requests.
 
-The check also compares the model's fingerprint to confirm the upstream serves the selected model. If the upstream returns a different version, turn off "Fingerprint check" for that model when editing the channel. Models will show that it's off.
+The check also compares the model's fingerprint to confirm the upstream serves the selected model. If the upstream returns a different version, turn off "Model fingerprint check" when editing the channel. Models will show that it's off.
 
 ## Keep channels healthy
 

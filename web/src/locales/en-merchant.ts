@@ -561,11 +561,12 @@ export const merchantMessages = {
   "实得 {{price}}": "you {{price}}",
   "图片尺寸": "Image size",
   "图片计费明细": "Image billing",
-  "指纹检测": "Fingerprint check",
-  "检测 {{model}} 的指纹": "Check the fingerprint of {{model}}",
+  "模型指纹检测": "Model fingerprint check",
+  "已开启：核对上游是不是所选型号，对不上就不能上架。":
+    "On: confirms the upstream serves the selected model. Models that don't match can't be listed.",
+  "已关闭：只检测能否正常回复，模型广场会标明商户已关闭；重新开启会再检测一次。":
+    "Off: only checks that the model responds, and Models shows that you turned it off. Turning it back on runs the check again.",
   "指纹检测已关闭": "Fingerprint check off",
-  "指纹检测用来核对上游是不是所选型号，默认开启。上游型号对不上时可以关闭，模型广场会标明商户已关闭；重新开启会再检测一次。":
-    "The fingerprint check confirms the upstream serves the selected model. It's on by default. You can turn it off if the upstream returns a different version, and Models will show that you did. Turning it back on runs the check again.",
   "按次计费明细": "Per-use billing",
   "抓取 {{count}} 次_one": "{{count}} fetch",
   "抓取 {{count}} 次_other": "{{count}} fetches",
