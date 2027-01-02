@@ -1358,6 +1358,8 @@ function ModelAvailability({
   )
 }
 
+const SUBGRID = "col-span-full grid grid-cols-subgrid"
+
 function MerchantTableView({
   merchants,
   modelFilter,
@@ -1373,40 +1375,62 @@ function MerchantTableView({
   showDetails: boolean
   onOpenDetail: (merchant: MarketMerchant) => void
 }) {
+  const allImages = merchants.every((m) => m.listings.every((l) => l.is_image))
+  const showInjection = showDetails && !allImages
   const showCandy = showDetails && merchants.some((merchant) => merchant.quality_kinds.includes("candy"))
   const showDrawings = showDetails && merchants.some((merchant) => merchant.quality_kinds.includes("pelican"))
+  const columnCount =
+    8 +
+    (showInjection ? 1 : 0) +
+    (showDetails ? 3 : 0) +
+    (showCandy ? 1 : 0) +
+    (showDrawings ? 1 : 0)
   const requireLogin = useMarketGuest()
   return (
     <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
       <div className="overflow-x-auto">
-        <table className={cn("w-full border-collapse text-left text-xs", showDetails ? "min-w-[1380px]" : "min-w-[900px]")}>
-          <thead>
-            <tr className="border-b bg-muted/30 text-[12px] font-medium text-muted-foreground">
-              <th className="px-3 py-3">{t("商户与渠道类型")}</th>
-              <th className="px-3 py-3">{merchants.every((m) => m.listings.every((l) => l.is_image)) ? t("价格") : t("倍率")}</th>
-              <th className="px-3 py-3">{t("状态")}</th>
-              <th className="px-3 py-3 text-right">{t("成功率")}</th>
-              {showDetails && <th className="px-3 py-3 text-right">{t("缓存命中")}</th>}
-              {showDetails && <th className="px-3 py-3 text-right">{t("总耗时")}</th>}
-              <th className="px-3 py-3 text-right">{t("平均首字")}</th>
-              <th className="px-3 py-3 text-right">TPS</th>
-              {showDetails && <th className="px-3 py-3">{t("在售模型")}</th>}
-              <th className="px-3 py-3">{t("分时趋势")}</th>
-              {showDetails && <th className="px-3 py-3 text-right">{t("注入")}</th>}
-              {showCandy && <th className="px-3 py-3 text-right">{t("糖果题")}</th>}
-              {showDrawings && <th className="px-3 py-3">{t("绘图")}</th>}
-              <th className="px-4 py-3 text-right">{t("操作")}</th>
+        <table
+          style={{ gridTemplateColumns: `repeat(${columnCount}, max-content)` }}
+          className="grid w-full min-w-max justify-between gap-x-6 text-left text-xs"
+        >
+          <thead className={SUBGRID}>
+            <tr
+              className={cn(
+                SUBGRID,
+                "border-b bg-muted/30 px-4 py-3 text-[12px] font-medium text-muted-foreground",
+              )}
+            >
+              <th>{t("商户与渠道类型")}</th>
+              <th>{allImages ? t("价格") : t("倍率")}</th>
+              <th>{t("状态")}</th>
+              <th className="text-right">{t("成功率")}</th>
+              {showDetails && <th className="text-right">{t("缓存命中")}</th>}
+              {showDetails && <th className="text-right">{t("总耗时")}</th>}
+              <th className="text-right">{t("平均首字")}</th>
+              <th className="text-right">TPS</th>
+              {showDetails && <th>{t("在售模型")}</th>}
+              <th>{t("分时趋势")}</th>
+              {showInjection && <th className="text-right">{t("注入")}</th>}
+              {showCandy && <th className="text-right">{t("糖果题")}</th>}
+              {showDrawings && <th>{t("绘图")}</th>}
+              <th className="text-right">{t("操作")}</th>
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className={cn(SUBGRID, "divide-y")}>
             {merchants.map((merchant) => {
               const healthMeta = MARKET_HEALTH_META[merchant.health]
               const { avgBps } = merchantMultiplierRange(merchant)
               const displayBps = getDisplayMultiplierBps(merchant, modelFilter)
 
               return (
-                <tr key={merchant.id} className="transition-colors hover:bg-muted/20">
-                  <td className="px-3 py-3.5">
+                <tr
+                  key={merchant.id}
+                  className={cn(
+                    SUBGRID,
+                    "items-center px-4 py-3.5 transition-colors hover:bg-muted/20",
+                  )}
+                >
+                  <td>
                     <div className="flex items-center gap-2.5">
                       <ProviderIcon provider={merchant.primary_vendor} className="size-5 shrink-0" />
                       <div className="min-w-0">
@@ -1423,7 +1447,7 @@ function MerchantTableView({
                     </div>
                   </td>
 
-                  <td className="px-3 py-3.5 font-mono">
+                  <td className="font-mono">
                     <div className="font-bold text-foreground">
                       {priceHeadline(merchant, modelFilter)}
                     </div>
@@ -1448,7 +1472,7 @@ function MerchantTableView({
                     </div>
                   </td>
 
-                  <td className="px-3 py-3.5">
+                  <td>
                     <div className={cn("inline-flex items-center gap-1.5 font-semibold", healthMeta.textClass)}>
                       <span className={cn("size-1.5 rounded-full", healthMeta.dotClass)} />
                       {lacksRequests(merchant) ? t("尚无请求样本") : healthMeta.label}
@@ -1460,37 +1484,37 @@ function MerchantTableView({
                     </div>
                   </td>
 
-                  <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
+                  <td className="text-right font-mono font-semibold text-foreground">
                     {formatPct(merchant.success_rate_pct, 2)}
                   </td>
 
                   {showDetails && (
-<td className="px-3 py-3.5 text-right font-mono font-semibold text-success">
+                  <td className="text-right font-mono font-semibold text-success">
                     {formatPct(merchant.cache_hit_pct)}
                   </td>)}
 
                   {showDetails && (
-<td className="px-3 py-3.5 text-right font-mono text-foreground">
+                  <td className="text-right font-mono text-foreground">
                     {formatDurationMs(merchant.avg_total_latency_ms)}
                   </td>)}
 
-                  <td className="px-3 py-3.5 text-right font-mono text-foreground">
+                  <td className="text-right font-mono text-foreground">
                     {formatDurationMs(merchant.avg_ttft_ms)}
                   </td>
 
-                  <td className="px-3 py-3.5 text-right font-mono text-foreground">
+                  <td className="text-right font-mono text-foreground">
                     {formatTps(merchant.tps)}
                   </td>
 
                   {showDetails && (
-<td className="px-3 py-3.5">
+                  <td>
                     <Button size="xs" variant="outline" onClick={() => onOpenDetail(merchant)}>
                       {t("查看模型 ({{count}})", { count: merchant.listings.length })}
                     </Button>
                   </td>)}
 
-                  <td className="px-3 py-3.5">
-                    <div className="w-36 space-y-1">
+                  <td>
+                    <div className="w-40 space-y-1">
                       <div className="flex items-center gap-0.5">
                         {merchant.timeline.map((slot, idx) => (
                           <SlotMark
@@ -1509,8 +1533,8 @@ function MerchantTableView({
                     </div>
                   </td>
 
-                  {showDetails && (
-<td className="px-3 py-3.5 text-right whitespace-nowrap">
+                  {showInjection && (
+                  <td className="text-right whitespace-nowrap">
                     {merchant.request_based ? (
                       <span className="text-muted-foreground">—</span>
                     ) : (
@@ -1523,13 +1547,13 @@ function MerchantTableView({
                   </td>)}
 
                   {showCandy && (
-                    <td className="px-3 py-3.5 text-right font-mono font-semibold text-foreground">
+                    <td className="text-right font-mono font-semibold text-foreground">
                       {merchant.quality_kinds.includes("candy") ? candyScore(merchant) : "—"}
                     </td>
                   )}
 
                   {showDrawings && (
-                    <td className="px-3 py-3.5">
+                    <td>
                       {merchant.quality_kinds.includes("pelican") ? (
                         <PelicanCell merchant={merchant} />
                       ) : (
@@ -1538,7 +1562,7 @@ function MerchantTableView({
                     </td>
                   )}
 
-                  <td className="px-4 py-3.5 text-right">
+                  <td className="text-right">
                     <Button
                       size="xs"
                       onClick={() =>
