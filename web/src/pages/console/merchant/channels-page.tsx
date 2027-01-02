@@ -970,17 +970,13 @@ export function MerchantChannelsPage() {
                                   </div>
                                 )}
                                 {!isSuspended && isTestFailed(model) && (
-                                  <div className="mt-1 flex max-w-64 items-start gap-1.5">
-                                    <span
-                                      className="line-clamp-2 text-[12px] text-destructive"
-                                      title={model.test_error ? localizeCheckError(model.test_error) : undefined}
-                                    >
+                                  <div className="mt-1 w-72 space-y-1.5">
+                                    <p className="text-[12px] leading-relaxed wrap-anywhere whitespace-normal text-destructive">
                                       {localizeCheckError(model.test_error ?? t("上游未正常响应"))}
-                                    </span>
+                                    </p>
                                     <Button
                                       size="xs"
                                       variant="outline"
-                                      className="shrink-0"
                                       disabled={rowBusy}
                                       onClick={() => void handleRetestModel(model)}
                                     >
