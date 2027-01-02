@@ -3,14 +3,16 @@ use std::time::{Duration, Instant};
 pub use common::upstream::Protocol;
 use common::upstream::{
     CHECK_USER_AGENT, PinnedAddrs, ResolveError, authorize, is_public_ip, parse_ip_host,
+    tool_endpoint,
 };
-use reqwest::{Client, Response, StatusCode, Url, redirect::Policy};
-use serde_json::Value;
+use reqwest::{Client, Response, StatusCode, Url, header::CONTENT_TYPE, redirect::Policy};
+use serde_json::{Value, json};
 
 use crate::response::ApiError;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const WEB_TOOLS_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_MODELS: usize = 1000;
 const MAX_MODEL_ID_CHARS: usize = 128;
@@ -147,6 +149,37 @@ pub async fn list_models(
         )
     })?;
     Ok(ListOutcome { models, latency_ms })
+}
+
+pub async fn test_web_tools(base_url: &str, api_key: &str) -> Result<(), UpstreamFailure> {
+    let url = tool_endpoint(base_url, "tools/search")
+        .ok_or_else(|| UpstreamFailure::new(ApiError::ChannelUrlInvalid, "接口地址无效"))?;
+    let client = pinned_client(&url, WEB_TOOLS_TIMEOUT).await?;
+    let request = authorize(client.post(url), Protocol::OpenAi, api_key)
+        .header(CONTENT_TYPE, "application/json")
+        .body(json!({ "query": "DeepSeek", "count": 1 }).to_string());
+    let mut response = request.send().await.map_err(classify_send_error)?;
+    let status = response.status();
+    let body = read_limited(&mut response).await?;
+    if status == StatusCode::UNAUTHORIZED {
+        return Err(UpstreamFailure::new(
+            ApiError::ChannelUpstreamAuthFailed,
+            status_detail(status, &body),
+        ));
+    }
+    if status.is_success() && is_search_result(&body) {
+        Ok(())
+    } else {
+        Err(UpstreamFailure::new(
+            ApiError::ChannelWebToolsUnsupported,
+            status_detail(status, &body),
+        ))
+    }
+}
+
+fn is_search_result(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body)
+        .is_ok_and(|json| json.get("results").is_some_and(Value::is_array))
 }
 
 async fn pinned_client(url: &Url, timeout: Duration) -> Result<Client, UpstreamFailure> {
@@ -342,6 +375,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn web_tools_check_needs_a_results_array() {
+        assert!(is_search_result(br#"{"type":"text","results":[]}"#));
+        for bad in [&b"{}"[..], b"<html>", br#"{"results":null}"#, b"[]"] {
+            assert!(!is_search_result(bad));
+        }
+    }
 
     #[test]
     fn missing_versions_are_completed() {

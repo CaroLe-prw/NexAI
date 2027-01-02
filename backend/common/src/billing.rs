@@ -99,6 +99,8 @@ pub struct ImageUsage {
 pub struct SearchUsage {
     pub count: i32,
     pub price_micros: i64,
+    #[serde(default)]
+    pub fetch: bool,
 }
 
 impl SearchUsage {
@@ -575,6 +577,7 @@ mod tests {
         let searches = SearchUsage {
             count: 3,
             price_micros: 10_000,
+            fetch: false,
         };
         assert_eq!(searches.cost_micros(8_000), Some(24_000));
         let base = bill(
@@ -598,6 +601,7 @@ mod tests {
         let huge = SearchUsage {
             count: i32::MAX,
             price_micros: i64::MAX,
+            fetch: false,
         };
         assert_eq!(huge.cost_micros(i32::MAX), None);
     }

@@ -14,7 +14,10 @@ use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
 
 use super::Call;
-use crate::{error::GatewayError, routing::Candidate, state::AppState, usage::UsageTracker};
+use crate::{
+    error::GatewayError, routing::Candidate, search::DirectTool, state::AppState,
+    usage::UsageTracker,
+};
 
 const MAX_EVENT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 128 * 1024 * 1024;
@@ -124,8 +127,8 @@ pub async fn attempt(
         .ok_or_else(|| Failure::upstream("渠道密钥解密失败"))?;
     let url = if let Some(action) = call.image_action {
         upstream::images_endpoint(&candidate.base_url, action.path())
-    } else if call.codex_search {
-        upstream::codex_search_endpoint(&candidate.base_url)
+    } else if let Some(tool) = call.tool {
+        upstream::tool_endpoint(&candidate.base_url, tool.path())
     } else if call.responses {
         upstream::responses_endpoint(&candidate.base_url)
     } else {
@@ -138,7 +141,7 @@ pub async fn attempt(
     }
     .ok_or_else(|| Failure::upstream("渠道接口地址无效"))?;
     let client = state.clients.get(&url).await.map_err(Failure::upstream)?;
-    if call.protocol != Protocol::Gemini {
+    if call.protocol != Protocol::Gemini && !call.tool.is_some_and(DirectTool::is_deepseek) {
         call.body["model"] = Value::String(candidate.upstream_model.clone());
     }
     let (content_type, payload) = match &call.form {
@@ -191,7 +194,14 @@ pub async fn attempt(
         )
         .await
         .unwrap_or_default();
-        if call.codex_search && status == StatusCode::BAD_REQUEST {
+        if call.tool.is_some_and(|tool| tool.rejects(status.as_u16())) {
+            return Ok(Reply::Rejected {
+                status,
+                content_type,
+                body: body.into(),
+            });
+        }
+        if call.tool.is_some() && status == StatusCode::BAD_REQUEST {
             return Err(Failure::upstream(format!(
                 "上游返回 HTTP 400: {}",
                 snippet(&String::from_utf8_lossy(&body))

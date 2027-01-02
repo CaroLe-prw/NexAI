@@ -22,7 +22,7 @@ pub struct AuthedKey {
     user_status: String,
     ip_whitelist: Vec<String>,
     ip_blacklist: Vec<String>,
-    allowed_models: Option<Vec<String>>,
+    pub allowed_models: Option<Vec<String>>,
     monthly_limit_micros: Option<i64>,
     monthly_spent_micros: i64,
     balance_micros: i64,

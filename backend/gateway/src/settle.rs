@@ -158,12 +158,12 @@ async fn insert_usage_log(
             output_price_micros, cache_read_price_micros, cache_write_5m_price_micros,
             cache_write_1h_price_micros, long_context_input_bps, long_context_output_bps,
             time_input_bps, time_output_bps, injected_tokens, image_count, image_size,
-            image_price_micros, search_count, search_price_micros)
+            image_price_micros, search_count, search_price_micros, search_kind)
          VALUES ($1, $2, (SELECT id FROM api_keys WHERE id = $3), $4,
             (SELECT id FROM listings WHERE id = $5), $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
             (SELECT id FROM base_model_time_prices WHERE id = $16), $17, $18, $19, $20, $21, $22,
             $23, $24::inet, 'epoch'::timestamptz + $25 * interval '1 millisecond', $26, $27, $28,
-            $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40)
+            $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41)
          ON CONFLICT (request_id) DO NOTHING
          RETURNING id",
     )
@@ -207,6 +207,11 @@ async fn insert_usage_log(
     .bind(record.images.map(|images| images.price_micros))
     .bind(record.searches.map(|searches| searches.count))
     .bind(record.searches.map(|searches| searches.price_micros))
+    .bind(
+        record
+            .searches
+            .map(|searches| if searches.fetch { "fetch" } else { "search" }),
+    )
     .fetch_optional(&mut **tx)
     .await?;
     Ok(inserted.is_some())

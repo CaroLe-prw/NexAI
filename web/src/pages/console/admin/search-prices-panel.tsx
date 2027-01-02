@@ -38,6 +38,18 @@ const FIELDS: { key: Field; label: string; placeholder: string; hint: string }[]
     placeholder: t("不收费"),
     hint: t("按搜索词数量计算，加在 Token 费上。留空或填 0 不收费，谷歌官方为 $0.014。"),
   },
+  {
+    key: "deepseek_search_price_micros",
+    label: t("DeepSeek 搜索（美元 / 次）"),
+    placeholder: "0.005",
+    hint: t("单独调用搜索接口时收取，不收 Token 费。留空按 $0.005（$5 / 千次），填 0 免费。"),
+  },
+  {
+    key: "deepseek_fetch_price_micros",
+    label: t("DeepSeek 网页抓取（美元 / 次）"),
+    placeholder: "0.005",
+    hint: t("单独调用抓取接口时收取，不收 Token 费。留空按 $0.005（$5 / 千次），填 0 免费。"),
+  },
 ])
 
 function toForm(prices: SearchPrices): Form {
@@ -45,6 +57,8 @@ function toForm(prices: SearchPrices): Form {
     codex_search_price_micros: microsToUsdInput(prices.codex_search_price_micros),
     grok_search_price_micros: microsToUsdInput(prices.grok_search_price_micros),
     gemini_search_price_micros: microsToUsdInput(prices.gemini_search_price_micros),
+    deepseek_search_price_micros: microsToUsdInput(prices.deepseek_search_price_micros),
+    deepseek_fetch_price_micros: microsToUsdInput(prices.deepseek_fetch_price_micros),
   }
 }
 
@@ -87,6 +101,8 @@ export function SearchPricesPanel() {
         codex_search_price_micros: usdInputToMicros(form.codex_search_price_micros),
         grok_search_price_micros: usdInputToMicros(form.grok_search_price_micros),
         gemini_search_price_micros: usdInputToMicros(form.gemini_search_price_micros),
+        deepseek_search_price_micros: usdInputToMicros(form.deepseek_search_price_micros),
+        deepseek_fetch_price_micros: usdInputToMicros(form.deepseek_fetch_price_micros),
       })
       setForm(toForm(saved))
       toast.success(t("新价格对之后的调用生效"), t("保存成功"))

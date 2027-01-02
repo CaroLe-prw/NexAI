@@ -588,6 +588,8 @@ export const en = {
   "Gemini 协议": "Gemini protocol",
   "使用 Gemini 原生接口调用模型": "Call models through the native Gemini API",
   "图片生成": "Image generation",
+  "搜索与网页抓取": "Search and page fetch",
+  "不经过模型，直接搜索网页或抓取网页正文": "Search the web or fetch page content directly, without a model",
   "生成与编辑图片，以及按张计费的规则": "Generate and edit images, and how per-image billing works",
   "密钥与路由": "Keys and routing",
   "智能路由与指定商户": "Smart routing and selected providers",

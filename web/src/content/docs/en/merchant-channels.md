@@ -33,6 +33,10 @@ Text models are tested automatically and start receiving requests once they pass
 - If your upstream limits request rates, set an RPM limit on the channel or model. Requests above it go to other channels.
 - Models shows your success rate, latency and cache hit rate. These also affect whether smart routing chooses you.
 
+## DeepSeek search and fetch
+
+Once a DeepSeek model is selected on an OpenAI-protocol channel, you can turn on "DeepSeek search and fetch endpoints" to handle [standalone search and fetch requests](/docs/web-search). They are charged per use times your channel multiplier. Saving sends one search to the upstream, and the option stays off if the upstream doesn't support it.
+
 ## Time-of-day and long-context prices
 
 Some models have time-of-day prices. You can follow the platform's schedule, or charge the off-peak or peak price all day. OpenAI-protocol channels with long-context pricing can choose whether to charge users extra. If you turn it off, you cover any extra upstream cost.

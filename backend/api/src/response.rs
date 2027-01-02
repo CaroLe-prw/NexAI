@@ -129,6 +129,7 @@ pub enum ApiError {
     ChannelUpstreamAuthFailed,
     ChannelUpstreamUnreachable,
     ChannelUpstreamFailed,
+    ChannelWebToolsUnsupported,
     ListingNotFound,
     ListingInvalid,
     ListingModelUnavailable,
@@ -283,6 +284,7 @@ impl ApiError {
             Self::ChannelUpstreamAuthFailed => 35106,
             Self::ChannelUpstreamUnreachable => 35107,
             Self::ChannelUpstreamFailed => 35108,
+            Self::ChannelWebToolsUnsupported => 35111,
             Self::ChannelMultiplierPending => 35109,
             Self::ChannelMultiplierNotPending => 35110,
             Self::ListingNotFound => 36001,
@@ -505,6 +507,7 @@ impl ApiError {
             | Self::ChannelUpstreamAuthFailed
             | Self::ChannelUpstreamUnreachable
             | Self::ChannelUpstreamFailed
+            | Self::ChannelWebToolsUnsupported
             | Self::PaymentGatewayRequestFailed
             | Self::EmailSendFailed
             | Self::EmailAuthFailed
@@ -711,6 +714,9 @@ impl ApiError {
             Self::ChannelTierUnavailable => "请选择有效的渠道类型（所选类型不存在或已停用）",
             Self::ChannelUpstreamAuthFailed => "上游鉴权失败，请检查 API Key 是否正确或已过期",
             Self::ChannelUpstreamUnreachable => "无法连接上游接口，请检查接口地址或稍后重试",
+            Self::ChannelWebToolsUnsupported => {
+                "上游不支持 DeepSeek 搜索和抓取接口，请关闭这个开关后再保存"
+            }
             Self::ChannelUpstreamFailed => "上游返回异常，未能读取模型列表",
             Self::ListingNotFound => "模型报价不存在或已被删除",
             Self::ListingInvalid => {

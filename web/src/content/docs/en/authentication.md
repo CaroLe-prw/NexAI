@@ -16,6 +16,8 @@ Many connection problems come from an extra or missing `/v1`. OpenAI-style clien
 | POST | `/v1/responses` | OpenAI |
 | POST | `/v1/images/generations` | OpenAI |
 | POST | `/v1/images/edits` | OpenAI |
+| POST | `/v1/tools/search` | DeepSeek search |
+| POST | `/v1/tools/fetch` | DeepSeek page fetch |
 | POST | `/v1/messages` | Anthropic |
 | POST | `/v1beta/models/{model}:generateContent` | Gemini |
 | POST | `/v1beta/models/{model}:streamGenerateContent` | Gemini |

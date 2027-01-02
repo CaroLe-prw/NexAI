@@ -73,6 +73,11 @@ export const DOC_CATEGORIES: DocCategory[] = localized(() => [
         title: t("图片生成"),
         summary: t("生成与编辑图片，以及按张计费的规则"),
       },
+      {
+        slug: "web-search",
+        title: t("搜索与网页抓取"),
+        summary: t("不经过模型，直接搜索网页或抓取网页正文"),
+      },
     ],
   },
   {

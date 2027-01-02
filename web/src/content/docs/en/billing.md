@@ -44,6 +44,7 @@ Some searches are charged per use, also multiplied by the provider's multiplier:
 |---|---|
 | Standalone searches from Codex | $0.01 each, with no token cost |
 | Grok web, X and document searches | $0.005 each, added to token cost |
+| [Standalone search and page fetch](/docs/web-search) | $0.005 each, with no token cost |
 
 Web search used by Claude or GPT inside a conversation has no per-use charge. Its results count as input tokens. The request details show the actual count and price.
 

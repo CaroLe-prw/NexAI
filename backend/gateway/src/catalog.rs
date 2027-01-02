@@ -18,6 +18,35 @@ use crate::{
     routing::Candidate,
 };
 
+macro_rules! select_candidates {
+    ($tail:literal) => {
+        concat!(
+            "SELECT l.id AS listing_id, l.base_model_id, c.id AS channel_id, m.id AS merchant_id,
+            m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
+            c.api_key_ciphertext, c.api_key_nonce,
+            effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
+                c.multiplier_effective_at) AS multiplier_bps, m.fee_bps,
+            CASE WHEN b.is_image THEN effective_image_prices(l.image_prices_micros,
+                l.pending_image_prices_micros, l.image_prices_effective_at) END AS image_prices,
+            c.long_context_surcharge, c.time_price_mode,
+            l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
+            CASE WHEN NOT b.is_image AND lm.probe_total > 0
+                      THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int
+                 WHEN b.is_image AND lm.request_total > 0
+                      THEN (lm.request_ok::bigint * 10000 / lm.request_total)::int
+                 END AS success_bps,
+            lm.avg_ttft_ms, lm.cache_hit_bps, kb.position, kb.weight
+         FROM listings l
+         JOIN channels c ON c.id = l.channel_id
+         JOIN merchants m ON m.id = l.merchant_id
+         JOIN base_models b ON b.id = l.base_model_id
+         LEFT JOIN listing_metrics lm ON lm.listing_id = l.id
+         LEFT JOIN api_key_bindings kb ON kb.channel_id = c.id AND kb.api_key_id = $2 ",
+            $tail
+        )
+    };
+}
+
 #[derive(sqlx::FromRow)]
 struct ListedModel {
     id: String,
@@ -40,38 +69,38 @@ pub async fn load_candidates(
     model: &str,
     merchant: Option<&str>,
 ) -> Result<Vec<Candidate>, GatewayError> {
-    sqlx::query_as(
-        "SELECT l.id AS listing_id, c.id AS channel_id, m.id AS merchant_id,
-            m.owner_user_id AS merchant_user_id, c.protocol, l.upstream_model, c.base_url,
-            c.api_key_ciphertext, c.api_key_nonce,
-            effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
-                c.multiplier_effective_at) AS multiplier_bps, m.fee_bps,
-            CASE WHEN b.is_image THEN effective_image_prices(l.image_prices_micros,
-                l.pending_image_prices_micros, l.image_prices_effective_at) END AS image_prices,
-            c.long_context_surcharge, c.time_price_mode,
-            l.rpm_limit AS listing_rpm, c.rpm_limit AS channel_rpm,
-            CASE WHEN NOT b.is_image AND lm.probe_total > 0
-                      THEN (lm.probe_ok::bigint * 10000 / lm.probe_total)::int
-                 WHEN b.is_image AND lm.request_total > 0
-                      THEN (lm.request_ok::bigint * 10000 / lm.request_total)::int
-                 END AS success_bps,
-            lm.avg_ttft_ms, lm.cache_hit_bps, kb.position, kb.weight
-         FROM listings l
-         JOIN channels c ON c.id = l.channel_id
-         JOIN merchants m ON m.id = l.merchant_id
-         JOIN base_models b ON b.id = l.base_model_id
-         LEFT JOIN listing_metrics lm ON lm.listing_id = l.id
-         LEFT JOIN api_key_bindings kb ON kb.channel_id = c.id AND kb.api_key_id = $2
-         WHERE l.base_model_id = $1 AND l.status = 'active' AND c.status = 'active'
+    sqlx::query_as(select_candidates!(
+        "WHERE l.base_model_id = $1 AND l.status = 'active' AND c.status = 'active'
            AND m.status = 'approved' AND (NOT b.is_image OR l.image_prices_micros IS NOT NULL)
-           AND ($3::text IS NULL OR lower(m.slug) = lower($3))",
-    )
+           AND ($3::text IS NULL OR lower(m.slug) = lower($3))"
+    ))
     .bind(model)
     .bind(key_id)
     .bind(merchant)
     .fetch_all(db)
     .await
     .map_err(internal("load route candidates"))
+}
+
+pub async fn load_tool_candidates(
+    db: &PgPool,
+    key_id: Uuid,
+    allowed_models: Option<&[String]>,
+) -> Result<Vec<Candidate>, GatewayError> {
+    let mut candidates: Vec<Candidate> = sqlx::query_as(select_candidates!(
+        "WHERE c.web_tools AND c.protocol = 'openai' AND l.status = 'active'
+           AND c.status = 'active' AND m.status = 'approved' AND b.is_active AND NOT b.is_image
+           AND (lower(b.vendor) = 'deepseek' OR l.base_model_id LIKE 'deepseek%')
+           AND ($1::text[] IS NULL OR l.base_model_id = ANY($1))
+         ORDER BY c.id, multiplier_bps, l.base_model_id"
+    ))
+    .bind(allowed_models)
+    .bind(key_id)
+    .fetch_all(db)
+    .await
+    .map_err(internal("load tool candidates"))?;
+    candidates.dedup_by_key(|candidate| candidate.channel_id);
+    Ok(candidates)
 }
 
 pub async fn list_models(

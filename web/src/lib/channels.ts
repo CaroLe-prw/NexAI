@@ -68,6 +68,7 @@ export type MerchantChannel = {
   rpm_limit: number | null
   description: string | null
   long_context_surcharge?: boolean
+  web_tools?: boolean
   time_price_mode?: TimePriceMode
   pending_multiplier_bps?: number | null
   multiplier_effective_at_ms?: number | null
@@ -123,6 +124,7 @@ export type ChannelInput = {
   rpm_limit: number | null
   description: string | null
   long_context_surcharge: boolean
+  web_tools: boolean
   time_price_mode: TimePriceMode
   multiplier_bps?: number
   models: ListingInput[]

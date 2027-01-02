@@ -217,7 +217,7 @@ export function UsageLogDetailDialog({
                 <span>{log.image_count
                     ? t("图片计费明细")
                     : searchOnly
-                      ? t("搜索计费明细")
+                      ? t("按次计费明细")
                       : t("五类 Token 明细与计费拆解")}</span>
               </div>
               {!log.image_count && !searchOnly && (

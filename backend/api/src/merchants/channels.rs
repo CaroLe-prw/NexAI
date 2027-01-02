@@ -63,7 +63,7 @@ macro_rules! select_channels {
             " AS name,
                 c.tier_id, t.vendor AS tier_vendor, t.name AS tier_name,
                 c.protocol, c.base_url, c.api_key_hint, c.rpm_limit, c.description,
-                c.long_context_surcharge, c.time_price_mode, c.status,
+                c.long_context_surcharge, c.web_tools, c.time_price_mode, c.status,
                 CASE WHEN c.multiplier_effective_at > now()
                      THEN c.pending_multiplier_bps END AS pending_multiplier_bps,
                 CASE WHEN c.multiplier_effective_at > now()
@@ -124,6 +124,7 @@ struct ChannelRow {
     rpm_limit: Option<i32>,
     description: Option<String>,
     long_context_surcharge: bool,
+    web_tools: bool,
     time_price_mode: String,
     pending_multiplier_bps: Option<i32>,
     multiplier_effective_at_ms: Option<i64>,
@@ -215,6 +216,8 @@ pub struct ChannelInput {
     #[serde(default)]
     long_context_surcharge: Option<bool>,
     #[serde(default)]
+    web_tools: Option<bool>,
+    #[serde(default)]
     time_price_mode: Option<String>,
     #[serde(default)]
     multiplier_bps: Option<i32>,
@@ -263,6 +266,7 @@ struct ChannelFields {
     rpm_limit: Option<i32>,
     description: Option<String>,
     long_context_surcharge: Option<bool>,
+    web_tools: Option<bool>,
     time_price_mode: Option<&'static str>,
     multiplier_bps: Option<i32>,
     models: Vec<ListingFields>,
@@ -535,6 +539,9 @@ pub async fn create(
         .api_key
         .as_deref()
         .ok_or(ApiError::ChannelKeyRequired)?;
+    if fields.web_tools == Some(true) {
+        check_web_tools(&fields.base_url, api_key).await?;
+    }
     let sealed = seal_key(&state, api_key)?;
     for model in &mut fields.models {
         model.plan_test(None, true);
@@ -561,8 +568,8 @@ pub async fn create(
         "INSERT INTO channels
             (merchant_id, name, tier_id, tier_seq, protocol, base_url,
              api_key_ciphertext, api_key_nonce, api_key_hint, rpm_limit, description,
-             long_context_surcharge, time_price_mode)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+             long_context_surcharge, time_price_mode, web_tools)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING id",
     )
     .bind(merchant.id)
@@ -578,6 +585,7 @@ pub async fn create(
     .bind(fields.description.as_deref())
     .bind(fields.long_context_surcharge.unwrap_or(true))
     .bind(fields.time_price_mode.unwrap_or("platform"))
+    .bind(fields.web_tools.unwrap_or(false))
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error("create channel"))?;
@@ -604,6 +612,7 @@ pub async fn update(
         .await?
         .writable()?;
     let mut fields = validate_channel(input)?;
+    recheck_web_tools(&state, merchant.id, channel_id, &fields).await?;
     let sealed = fields
         .api_key
         .as_deref()
@@ -645,7 +654,8 @@ pub async fn update(
              api_key_hint = COALESCE($7, api_key_hint),
              description = $11,
              long_context_surcharge = COALESCE($12, long_context_surcharge),
-             time_price_mode = COALESCE($13, time_price_mode)
+             time_price_mode = COALESCE($13, time_price_mode),
+             web_tools = COALESCE($14, web_tools)
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -661,6 +671,7 @@ pub async fn update(
     .bind(fields.description.as_deref())
     .bind(fields.long_context_surcharge)
     .bind(fields.time_price_mode)
+    .bind(fields.web_tools)
     .execute(&mut *tx)
     .await
     .map_err(write_error("update channel"))?;
@@ -1016,6 +1027,50 @@ pub(super) async fn run_probe(
     .await
     .map_err(internal("save channel probe"))?;
     Ok(())
+}
+
+async fn check_web_tools(base_url: &str, api_key: &str) -> Result<(), ApiError> {
+    upstream::test_web_tools(base_url, api_key)
+        .await
+        .map_err(|failure| {
+            tracing::info!(detail = %failure.detail, "web tools check failed");
+            failure.kind
+        })
+}
+
+async fn recheck_web_tools(
+    state: &AppState,
+    merchant_id: Uuid,
+    channel_id: Uuid,
+    fields: &ChannelFields,
+) -> Result<(), ApiError> {
+    if fields.web_tools == Some(false) {
+        return Ok(());
+    }
+    let current: Option<(bool, String)> = sqlx::query_as(
+        "SELECT web_tools AND protocol = 'openai', base_url FROM channels
+         WHERE id = $1 AND merchant_id = $2",
+    )
+    .bind(channel_id)
+    .bind(merchant_id)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(internal("load channel web tools"))?;
+    let (enabled, base_url) = current.ok_or(ApiError::ChannelNotFound)?;
+    let wanted = fields.web_tools.unwrap_or(enabled);
+    let unchanged = enabled && base_url == fields.base_url && fields.api_key.is_none();
+    if !wanted || unchanged {
+        return Ok(());
+    }
+    let api_key = match &fields.api_key {
+        Some(key) => key.clone(),
+        None => {
+            load_channel_secret(state, Some(merchant_id), channel_id)
+                .await?
+                .2
+        }
+    };
+    check_web_tools(&fields.base_url, &api_key).await
 }
 
 async fn load_channel_secret(
@@ -1409,6 +1464,10 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         Protocol::OpenAi => input.long_context_surcharge,
         _ => Some(true),
     };
+    let web_tools = match protocol {
+        Protocol::OpenAi => input.web_tools,
+        _ => Some(false),
+    };
     let time_price_mode = input
         .time_price_mode
         .as_deref()
@@ -1435,6 +1494,7 @@ fn validate_channel(input: ChannelInput) -> Result<ChannelFields, ApiError> {
         rpm_limit,
         description,
         long_context_surcharge,
+        web_tools,
         time_price_mode,
         multiplier_bps,
         models,
@@ -1559,6 +1619,7 @@ mod tests {
             rpm_limit: Some(5000),
             description: Some(" 官方直连通道，稳定低延迟 ".into()),
             long_context_surcharge: None,
+            web_tools: None,
             time_price_mode: None,
             multiplier_bps: None,
             models,
@@ -1595,6 +1656,21 @@ mod tests {
             input.long_context_surcharge = requested;
             let fields = validate_channel(input).unwrap();
             assert_eq!(fields.long_context_surcharge, expected, "{protocol}");
+        }
+    }
+
+    #[test]
+    fn only_openai_channels_can_offer_web_tools() {
+        for (protocol, requested, expected) in [
+            ("openai", Some(true), Some(true)),
+            ("openai", None, None),
+            ("anthropic", Some(true), Some(false)),
+            ("gemini", None, Some(false)),
+        ] {
+            let mut input = channel(vec![]);
+            input.protocol = protocol.into();
+            input.web_tools = requested;
+            assert_eq!(validate_channel(input).unwrap().web_tools, expected);
         }
     }
 

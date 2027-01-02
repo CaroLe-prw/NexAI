@@ -7,6 +7,7 @@ use crate::error::{GatewayError, internal};
 
 const DEFAULT_CODEX_PRICE_MICROS: i64 = 10_000;
 const DEFAULT_GROK_PRICE_MICROS: i64 = 5_000;
+const DEFAULT_DEEPSEEK_PRICE_MICROS: i64 = 5_000;
 const MAX_SEARCHES: usize = 10_000;
 const GROK_SEARCH_COUNTERS: [&str; 3] = [
     "web_search_calls",
@@ -17,8 +18,51 @@ const CODEX_UNSUPPORTED_FIELDS: [&str; 3] = ["prompt_cache_key", "prompt_cache_r
 const IMAGE_TOOL: &str = "image_generation";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectTool {
+    CodexSearch,
+    DeepSeekSearch,
+    DeepSeekFetch,
+}
+
+impl DirectTool {
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::CodexSearch => "alpha/search",
+            Self::DeepSeekSearch => "tools/search",
+            Self::DeepSeekFetch => "tools/fetch",
+        }
+    }
+
+    pub fn is_deepseek(self) -> bool {
+        self != Self::CodexSearch
+    }
+
+    pub fn has_result(self, json: &Value) -> bool {
+        match self {
+            Self::CodexSearch => true,
+            Self::DeepSeekSearch => json
+                .get("results")
+                .and_then(Value::as_array)
+                .is_some_and(|results| !results.is_empty()),
+            Self::DeepSeekFetch => json
+                .get("content")
+                .and_then(Value::as_str)
+                .is_some_and(|content| !content.trim().is_empty()),
+        }
+    }
+
+    pub fn rejects(self, status: u16) -> bool {
+        match self {
+            Self::CodexSearch => false,
+            Self::DeepSeekSearch => status == 400,
+            Self::DeepSeekFetch => matches!(status, 400 | 404),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchKind {
-    Codex,
+    Direct(DirectTool),
     Grok,
     Gemini,
 }
@@ -34,14 +78,22 @@ struct Prices {
     codex_search_price_micros: Option<i64>,
     grok_search_price_micros: Option<i64>,
     gemini_search_price_micros: Option<i64>,
+    deepseek_search_price_micros: Option<i64>,
+    deepseek_fetch_price_micros: Option<i64>,
 }
 
 impl Prices {
     fn policy(&self, kind: SearchKind) -> Option<SearchPolicy> {
         let price_micros = match kind {
-            SearchKind::Codex => self
+            SearchKind::Direct(DirectTool::CodexSearch) => self
                 .codex_search_price_micros
                 .unwrap_or(DEFAULT_CODEX_PRICE_MICROS),
+            SearchKind::Direct(DirectTool::DeepSeekSearch) => self
+                .deepseek_search_price_micros
+                .unwrap_or(DEFAULT_DEEPSEEK_PRICE_MICROS),
+            SearchKind::Direct(DirectTool::DeepSeekFetch) => self
+                .deepseek_fetch_price_micros
+                .unwrap_or(DEFAULT_DEEPSEEK_PRICE_MICROS),
             SearchKind::Grok => self
                 .grok_search_price_micros
                 .unwrap_or(DEFAULT_GROK_PRICE_MICROS),
@@ -76,7 +128,8 @@ pub async fn load_policy(
     kind: SearchKind,
 ) -> Result<Option<SearchPolicy>, GatewayError> {
     let prices: Prices = sqlx::query_as(
-        "SELECT codex_search_price_micros, grok_search_price_micros, gemini_search_price_micros
+        "SELECT codex_search_price_micros, grok_search_price_micros, gemini_search_price_micros,
+            deepseek_search_price_micros, deepseek_fetch_price_micros
          FROM platform_settings",
     )
     .fetch_one(db)
@@ -171,7 +224,7 @@ impl SearchTally {
 
     pub fn observe(&mut self, json: &Value) {
         match self.kind {
-            SearchKind::Codex => {}
+            SearchKind::Direct(_) => {}
             SearchKind::Grok => self.observe_grok(json),
             SearchKind::Gemini => self.observe_gemini(json),
         }
@@ -295,14 +348,21 @@ mod tests {
                 codex_search_price_micros: value,
                 grok_search_price_micros: value,
                 gemini_search_price_micros: value,
+                deepseek_search_price_micros: value,
+                deepseek_fetch_price_micros: value,
             }
             .policy(kind)
             .map(|policy| policy.price_micros)
         };
-        assert_eq!(price(None, SearchKind::Codex), Some(10_000));
+        let codex = SearchKind::Direct(DirectTool::CodexSearch);
+        assert_eq!(price(None, codex), Some(10_000));
+        for tool in [DirectTool::DeepSeekSearch, DirectTool::DeepSeekFetch] {
+            assert_eq!(price(None, SearchKind::Direct(tool)), Some(5_000));
+            assert_eq!(price(Some(0), SearchKind::Direct(tool)), Some(0));
+        }
         assert_eq!(price(None, SearchKind::Grok), Some(5_000));
         assert_eq!(price(None, SearchKind::Gemini), None);
-        assert_eq!(price(Some(0), SearchKind::Codex), Some(0));
+        assert_eq!(price(Some(0), codex), Some(0));
         assert_eq!(price(Some(0), SearchKind::Grok), Some(0));
         assert_eq!(price(Some(0), SearchKind::Gemini), None);
         assert_eq!(price(Some(14_000), SearchKind::Gemini), Some(14_000));
@@ -365,6 +425,20 @@ mod tests {
             json!({"candidates":[{"content":{}}]}),
         ];
         assert_eq!(count(SearchKind::Gemini, &events), 3);
+    }
+
+    #[test]
+    fn deepseek_tools_need_a_result_to_be_billed() {
+        let search = DirectTool::DeepSeekSearch;
+        let fetch = DirectTool::DeepSeekFetch;
+        assert!(search.has_result(&json!({"type":"text","results":[{"title":"a"}]})));
+        for empty in [json!({"results":[]}), json!({}), json!({"results":null})] {
+            assert!(!search.has_result(&empty));
+        }
+        assert!(fetch.has_result(&json!({"title":"","content":"x"})));
+        assert!(!fetch.has_result(&json!({"title":"a","content":" "})));
+        assert!(fetch.rejects(404) && !search.rejects(404));
+        assert!(search.rejects(400) && !DirectTool::CodexSearch.rejects(400));
     }
 
     #[test]

@@ -79,6 +79,7 @@ export const serverErrors: Record<number, string> = {
   35108: "The upstream returned an unexpected response, so the model list couldn't be read",
   35109: "Your last price increase hasn't taken effect yet. Until then you can only lower the price",
   35110: "There's no pending multiplier change. It may already be in effect, so refresh to check",
+  35111: "The upstream doesn't support the DeepSeek search and fetch endpoints. Turn this option off and save again",
   36001: "The listing doesn't exist or has been deleted",
   36002:
     "Invalid listing: multiplier must be 0.001x-5.00x, upstream model name 1-128 characters without spaces, and each model can be listed once per channel",

@@ -265,7 +265,7 @@ export function AdminLogDetailDialog({
                     ? t("张数 × 商户单价")
                     : t("张数 × 单价 × 分时 × 商户倍率")
                   : searchOnly
-                    ? t("搜索次数 × 单价 × 商户倍率")
+                    ? t("次数 × 单价 × 商户倍率")
                     : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
               </span>
               <span className="font-mono text-[12px] text-muted-foreground">

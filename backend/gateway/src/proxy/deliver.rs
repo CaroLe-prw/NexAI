@@ -33,6 +33,7 @@ const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const TRAILING_TIMEOUT: Duration = Duration::from_secs(5);
 const MISSING_USAGE: &str = "上游未返回用量，本次未计费";
 const MISSING_IMAGE: &str = "上游未返回图片，本次未计费";
+const EMPTY_RESULT: &str = "上游没有返回内容，本次未计费";
 const CLIENT_LEFT: &str = "客户端提前断开，已按上游实际用量结算";
 
 pub async fn deliver(
@@ -104,7 +105,7 @@ fn full(
     sender: oneshot::Sender<Response>,
 ) -> Outcome {
     let mut tracker = call.tracker();
-    if !call.codex_search {
+    if call.tool.is_none() {
         tracker.apply_full(json);
     }
     let delivered = sender
@@ -115,13 +116,18 @@ fn full(
             call,
         ))
         .is_ok();
-    if call.codex_search {
+    if let Some(tool) = call.tool {
+        let billed = tool.has_result(json);
         return Outcome {
             status: StatusCode::OK,
-            error: (!delivered).then(|| CLIENT_LEFT.to_owned()),
+            error: if !billed {
+                Some(EMPTY_RESULT.to_owned())
+            } else {
+                (!delivered).then(|| CLIENT_LEFT.to_owned())
+            },
             usage: None,
             images: None,
-            searches: 1,
+            searches: i32::from(billed),
             ttft_ms: None,
             latency_ms: elapsed_ms(started),
         };

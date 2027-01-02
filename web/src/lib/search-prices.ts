@@ -4,6 +4,8 @@ export type SearchPrices = {
   codex_search_price_micros: number | null
   grok_search_price_micros: number | null
   gemini_search_price_micros: number | null
+  deepseek_search_price_micros: number | null
+  deepseek_fetch_price_micros: number | null
 }
 
 export const MAX_SEARCH_PRICE_MICROS = 100_000_000
@@ -15,6 +17,8 @@ function normalize(data: Partial<SearchPrices> | null): SearchPrices {
     codex_search_price_micros: data?.codex_search_price_micros ?? null,
     grok_search_price_micros: data?.grok_search_price_micros ?? null,
     gemini_search_price_micros: data?.gemini_search_price_micros ?? null,
+    deepseek_search_price_micros: data?.deepseek_search_price_micros ?? null,
+    deepseek_fetch_price_micros: data?.deepseek_fetch_price_micros ?? null,
   }
 }
 

@@ -287,6 +287,7 @@ function ChannelFormBody({
   const [longContextSurcharge, setLongContextSurcharge] = useState(
     () => editingChannel?.long_context_surcharge ?? true,
   )
+  const [webTools, setWebTools] = useState(() => editingChannel?.web_tools ?? false)
   const [timePriceMode, setTimePriceMode] = useState<TimePriceMode>(
     () => editingChannel?.time_price_mode ?? "platform",
   )
@@ -317,6 +318,14 @@ function ChannelFormBody({
     effectiveProtocol === "openai" &&
     (isOpenAIVendor(tierVendor) ||
       rows.some((r) => r.selected && isOpenAIVendor(baseModelMap.get(r.base_model_id)?.vendor)))
+  const showWebTools =
+    effectiveProtocol === "openai" &&
+    rows.some(
+      (r) =>
+        r.selected &&
+        (baseModelMap.get(r.base_model_id)?.vendor.trim().toLowerCase() === "deepseek" ||
+          r.base_model_id.startsWith("deepseek")),
+    )
   const [batchMultiplierInput, setBatchMultiplierInput] = useState(() => {
     const first = tokenListings.find((m) => m.status !== "banned") ?? tokenListings[0]
     return bpsToMultiplierInput(first?.multiplier_bps ?? DEFAULT_MULTIPLIER_BPS)
@@ -731,6 +740,7 @@ function ChannelFormBody({
       rpm_limit: parsedChannelRpm,
       description: trimmedDescription || null,
       long_context_surcharge: !showLongContextSurcharge || longContextSurcharge,
+      web_tools: showWebTools && webTools,
       time_price_mode: timePriceMode,
       multiplier_bps:
         currentBps !== null && multiplierTouched ? (batchPreviewBps ?? undefined) : undefined,
@@ -1012,6 +1022,22 @@ function ChannelFormBody({
                     aria-label={t("长上下文加价")}
                     checked={longContextSurcharge}
                     onCheckedChange={setLongContextSurcharge}
+                  />
+                </div>
+              )}
+
+              {showWebTools && (
+                <div className="flex items-center justify-between gap-4 rounded-xl border bg-muted/30 px-3 py-2.5">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-medium text-foreground">{t("DeepSeek 搜索和抓取接口")}</div>
+                    <p className="text-[12px] text-muted-foreground">
+                      {t("开启后可承接单独的搜索和网页抓取请求，按次收费并乘渠道倍率。保存时会向上游发起一次搜索来确认支持，上游可能收费。")}
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label={t("DeepSeek 搜索和抓取接口")}
+                    checked={webTools}
+                    onCheckedChange={setWebTools}
                   />
                 </div>
               )}

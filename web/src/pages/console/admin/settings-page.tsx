@@ -73,7 +73,7 @@ const GROUPS: { title: string; items: SettingsItem[] }[] = localized(() => [
       { tab: "payment", label: t("充值方式", { context: "settings" }), hint: t("用户充值的渠道、汇率、手续费和限额"), icon: CreditCardIcon },
       { tab: "withdrawal", label: t("提现方式", { context: "settings" }), hint: t("商户提现的渠道、汇率、手续费和收款信息"), icon: HandCoinsIcon },
       { tab: "redeem", label: t("兑换码店铺"), hint: t("钱包页「购买兑换码」的链接"), icon: TicketIcon },
-      { tab: "search", label: t("搜索计费"), hint: t("Codex、Grok 和 Gemini 联网搜索的每次价格"), icon: SearchIcon },
+      { tab: "search", label: t("搜索计费"), hint: t("联网搜索和网页抓取的每次价格"), icon: SearchIcon },
     ],
   },
   {

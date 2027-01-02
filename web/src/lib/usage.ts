@@ -40,6 +40,7 @@ export type UsageLog = {
   image_price_micros: number | null
   search_count?: number | null
   search_price_micros?: number | null
+  search_kind?: "search" | "fetch" | null
   cost_micros: number
   cache_saved_micros: number | null
   status_code: number

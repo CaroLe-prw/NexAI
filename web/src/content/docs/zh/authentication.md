@@ -16,6 +16,8 @@
 | POST | `/v1/responses` | OpenAI |
 | POST | `/v1/images/generations` | OpenAI |
 | POST | `/v1/images/edits` | OpenAI |
+| POST | `/v1/tools/search` | DeepSeek 搜索 |
+| POST | `/v1/tools/fetch` | DeepSeek 网页抓取 |
 | POST | `/v1/messages` | Anthropic |
 | POST | `/v1beta/models/{model}:generateContent` | Gemini |
 | POST | `/v1beta/models/{model}:streamGenerateContent` | Gemini |

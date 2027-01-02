@@ -25,6 +25,7 @@ pub struct RoutingPolicy {
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Candidate {
     pub listing_id: Uuid,
+    pub base_model_id: String,
     pub channel_id: Uuid,
     pub merchant_id: Uuid,
     pub merchant_user_id: Uuid,
@@ -312,6 +313,7 @@ mod tests {
     fn candidate(id: u128, multiplier: i32) -> Candidate {
         Candidate {
             listing_id: Uuid::from_u128(id),
+            base_model_id: "m".into(),
             channel_id: Uuid::from_u128(id + 1000),
             merchant_id: Uuid::nil(),
             merchant_user_id: Uuid::nil(),
