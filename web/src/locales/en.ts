@@ -8,7 +8,6 @@ export const en = {
   ...merchantMessages,
   "GoLLM — 多商户 AI 模型聚合平台": "GoLLM — Multi-provider AI model gateway",
   "：": ": ",
-  "）": ")",
   "【{{verdict}}】": " [{{verdict}}]",
   "（{{source}}）": " ({{source}})",
 
@@ -383,9 +382,6 @@ export const en = {
   "已筛选模型：{{modelFilter}}": "Model: {{modelFilter}}",
   "一个 API 密钥就能调用全部模型，按价格或延迟自动选择商户，也可以指定商户。":
     "Call every model with one API key. We pick a provider by price or latency, or you can choose one yourself.",
-  "直接请求标准模型 ID 按价格或延迟自动选路；也可点击任意商户复制":
-    "Request a standard model ID to route by price or latency, or open a provider and copy",
-  "锁定专线直连。": "to always use that provider.",
   "登录后创建 API 密钥": "Log in to create an API key",
   "创建 API 密钥": "Create API key",
   "登录查看": "Log in to view",
@@ -417,11 +413,8 @@ export const en = {
   "{{count}} 个模型在售_one": "{{count}} model listed",
   "{{count}} 个模型在售_other": "{{count}} models listed",
   "· {{value}} 协议": "· {{value}} protocol",
-  "左右滚动查看全部商户探测指标与操作（当前时间窗：":
-    "Scroll sideways to see all metrics and actions (time window: ",
   "商户与渠道类型": "Provider and channel",
   "倍率": "Multiplier",
-  "状态与探测": "Status and checks",
   "探测成功率": "Success rate",
   "在售模型": "Models",
   "分时趋势": "Timeline",

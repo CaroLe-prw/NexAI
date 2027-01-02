@@ -1,23 +1,16 @@
 import {
   ActivityIcon,
-  AlertTriangleIcon,
-  CheckIcon,
-  ClockIcon,
-  CoinsIcon,
-  CopyIcon,
   DownloadIcon,
   EyeIcon,
   Loader2Icon,
-  PercentIcon,
   RefreshCwIcon,
   SearchIcon,
-  StoreIcon,
   UserIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
-import { ImageUsageText } from "@/components/image-usage"
+import { StatStrip } from "@/components/stat-strip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -43,7 +36,6 @@ import { csvCell } from "@/lib/csv"
 import {
   formatDurationMs,
   formatMultiplierFromBps,
-  formatTokens,
   formatUsdFromMicros,
 } from "@/lib/format"
 import { canAdmin } from "@/lib/admin-access"
@@ -56,10 +48,8 @@ import {
   PROTOCOLS,
   formatMicroUsdSmart,
   formatTimestampSeconds,
-  logPriceText,
   protocolLabel,
   statusBadgeVariant,
-  totalInputTokens,
   type UsageProtocol,
   type UsageRange,
 } from "@/lib/usage"
@@ -88,7 +78,6 @@ export function AdminLogsPage() {
   const debouncedEmail = useDebounced(userEmail, 400)
 
   const [detailLog, setDetailLog] = useState<AdminUsageLog | null>(null)
-  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [merchantOptions, setMerchantOptions] = useState<[string, string][]>([])
   const [modelOptions, setModelOptions] = useState<string[]>([])
   const [protocolOptions, setProtocolOptions] = useState<UsageProtocol[]>([])
@@ -178,17 +167,6 @@ export function AdminLogsPage() {
     unbalancedCount: summary?.unbalanced_count ?? 0,
     avgTtftMs: summary?.avg_ttft_ms ?? null,
     avgLatencyMs: summary?.avg_latency_ms ?? null,
-  }
-
-  async function handleCopyReqId(requestId: string) {
-    try {
-      await navigator.clipboard.writeText(requestId)
-      setCopiedId(requestId)
-      toast.success(t("已复制 {{requestId}}", { requestId }))
-      window.setTimeout(() => setCopiedId((prev) => (prev === requestId ? null : prev)), 1500)
-    } catch {
-      toast.error(t("复制失败，请手动选中复制"))
-    }
   }
 
   async function fetchAllForExport(): Promise<AdminUsageLog[]> {
@@ -316,10 +294,7 @@ export function AdminLogsPage() {
       {/* 页头 */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("全局调用日志与分账追踪")}</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("按全局唯一 request_id 检索任意网关请求，拆解五类 Token 计费算式并实时核对开发者实付、商户净收益与平台抽成三方分账")}
-          </p>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("调用日志")}</h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -339,100 +314,50 @@ export function AdminLogsPage() {
         </div>
       </div>
 
-      {/* 四张三方分账与延迟 KPI 卡 */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("开发者实付 GMV")}</span>
-            <CoinsIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-foreground">
-            {formatUsdFromMicros(metrics.gmvMicros, metrics.gmvMicros < 10_000 ? 4 : 2)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("共 {{total}} 条请求", { total: metrics.total })}</span>
-            <span className="font-mono text-foreground">
-              {t("成功率")}{" "}{metrics.successRate !== null ? `${metrics.successRate.toFixed(1)}%` : "—"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("商户净收益分成")}</span>
-            <StoreIcon className="size-4 text-success" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-success">
-            {formatUsdFromMicros(metrics.merchantMicros, metrics.merchantMicros < 10_000 ? 4 : 2)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("占实付比例")}</span>
-            <span className="font-mono text-success">
-              {metrics.merchantSharePct !== null ? `${metrics.merchantSharePct.toFixed(2)}%` : "—"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("平台抽成收入")}</span>
-            <PercentIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-primary">
-            {formatUsdFromMicros(
+      <StatStrip
+        items={[
+          {
+            label: t("用户消费"),
+            value: formatUsdFromMicros(metrics.gmvMicros, metrics.gmvMicros < 10_000 ? 4 : 2),
+          },
+          {
+            label: t("商户收益"),
+            value: formatUsdFromMicros(
+              metrics.merchantMicros,
+              metrics.merchantMicros < 10_000 ? 4 : 2,
+            ),
+          },
+          {
+            label: t("平台抽成"),
+            value: formatUsdFromMicros(
               metrics.platformFeeMicros,
               metrics.platformFeeMicros < 10_000 ? 4 : 2,
-            )}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="font-mono text-muted-foreground">
-              {t("综合抽成")}{" "}{metrics.effectiveFeePct !== null ? `${metrics.effectiveFeePct.toFixed(2)}%` : "—"}
-            </span>
-            <span
-              className={cn(
-                "font-medium",
-                metrics.unbalancedCount === 0 ? "text-success" : "text-destructive",
-              )}
-            >
-              {metrics.total === 0
-                ? "—"
-                : metrics.unbalancedCount === 0
-                  ? t("三方恒等 ✓")
-                  : t("{{unbalancedCount}} 条分账不平", { unbalancedCount: metrics.unbalancedCount })}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("全局延迟与异常")}</span>
-            <ClockIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">
-              {formatDurationMs(metrics.avgTtftMs)}
-            </span>
-            <span className="text-xs text-muted-foreground">TTFT</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="font-mono text-muted-foreground">
-              {t("总耗时 {{durationMs}}", { durationMs: formatDurationMs(metrics.avgLatencyMs) })}
-            </span>
-            {metrics.errorCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => setStatusGroup(statusGroup === "error" ? "all" : "error")}
-                className="inline-flex cursor-pointer items-center gap-1 font-medium text-destructive hover:underline"
-              >
-                <AlertTriangleIcon className="size-3" />
-                {t("{{errorCount}} 条异常", { errorCount: metrics.errorCount })}
-              </button>
-            ) : (
-              <span className="text-success">{t("全部正常")}</span>
-            )}
-          </div>
-        </div>
-      </div>
+            ),
+            note:
+              metrics.unbalancedCount > 0
+                ? t("{{unbalancedCount}} 条分账不平", { unbalancedCount: metrics.unbalancedCount })
+                : t("占消费 {{rate}}", {
+                    rate:
+                      metrics.effectiveFeePct !== null
+                        ? `${metrics.effectiveFeePct.toFixed(2)}%`
+                        : "—",
+                  }),
+            alert: metrics.unbalancedCount > 0,
+          },
+          {
+            label: t("调用次数"),
+            value: metrics.total.toLocaleString("en-US"),
+            note: t("成功率 {{rate}}", {
+              rate: metrics.successRate !== null ? `${metrics.successRate.toFixed(1)}%` : "—",
+            }),
+          },
+          {
+            label: t("平均首字"),
+            value: formatDurationMs(metrics.avgTtftMs),
+            note: t("总耗时 {{durationMs}}", { durationMs: formatDurationMs(metrics.avgLatencyMs) }),
+          },
+        ]}
+      />
 
       {/* 多维联合检索栏 */}
       <div className="space-y-3 rounded-2xl border bg-card p-3.5 shadow-2xs">
@@ -442,8 +367,8 @@ export function AdminLogsPage() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("按 request_id、用户邮箱、商户、模型、IP 或错误信息检索...")}
-              className="h-9 pl-8 font-mono text-xs"
+              placeholder={t("搜索请求 ID、用户邮箱、商户、模型、IP 或报错…")}
+              className="h-9 pl-8 text-xs"
             />
           </div>
 
@@ -529,13 +454,13 @@ export function AdminLogsPage() {
                 <SelectValue>
                   {(val: string | null) =>
                     val === "all" || !val
-                      ? t("全部承接商户")
+                      ? t("全部商户")
                       : (merchantOptions.find(([id]) => id === val)?.[1] ?? val)
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">{t("全部承接商户")}</SelectItem>
+                <SelectItem value="all">{t("全部商户")}</SelectItem>
                 {merchantOptions.map(([id, label]) => (
                   <SelectItem key={id} value={id}>
                     {label}
@@ -555,11 +480,11 @@ export function AdminLogsPage() {
                 className="h-8 w-auto min-w-32 rounded-lg px-2.5 font-mono text-xs"
               >
                 <SelectValue>
-                  {(val: string | null) => (val === "all" || !val ? t("全部标准模型") : val)}
+                  {(val: string | null) => (val === "all" || !val ? t("全部模型") : val)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">{t("全部标准模型")}</SelectItem>
+                <SelectItem value="all">{t("全部模型")}</SelectItem>
                 {modelOptions.map((id) => (
                   <SelectItem key={id} value={id} className="font-mono">
                     {id}
@@ -568,24 +493,29 @@ export function AdminLogsPage() {
               </SelectContent>
             </Select>
 
-            {protocolOptions.length > 0 && (
-              <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
-                {(["all", ...protocolOptions] as const).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setProtocolFilter(key)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-2 py-0.5 text-[12px] font-medium transition-colors",
-                      protocolFilter === key
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {key === "all" ? t("全部协议") : protocolLabel(key)}
-                  </button>
-                ))}
-              </div>
+            {protocolOptions.length > 1 && (
+              <Select
+                value={protocolFilter}
+                onValueChange={(next) => next && setProtocolFilter(next)}
+              >
+                <SelectTrigger
+                  aria-label={t("按协议筛选")}
+                  className="h-8 w-auto min-w-28 rounded-lg px-2.5 text-xs"
+                >
+                  <SelectValue>
+                    {(value: "all" | UsageProtocol | null) =>
+                      value === "all" || !value ? t("全部协议") : protocolLabel(value)
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {(["all", ...protocolOptions] as const).map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value === "all" ? t("全部协议") : protocolLabel(value)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             )}
           </div>
 
@@ -612,7 +542,7 @@ export function AdminLogsPage() {
       {logs.loading && logs.items.length === 0 ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border bg-card p-10 text-xs text-muted-foreground">
           <Loader2Icon className="size-4 animate-spin" />
-          {t("正在加载全局调用日志...")}
+          {t("正在加载调用日志…")}
         </div>
       ) : logs.error && logs.items.length === 0 ? (
         <div className="rounded-2xl border border-destructive/30 bg-card p-10 text-center">
@@ -626,12 +556,12 @@ export function AdminLogsPage() {
         <div className="rounded-2xl border border-dashed bg-card p-10 text-center">
           <ActivityIcon className="mx-auto size-7 text-muted-foreground/60" />
           <div className="mt-3 text-sm font-semibold">
-            {hasFilters ? t("没有匹配当前筛选条件的全局调用日志") : t("暂无调用日志")}
+            {hasFilters ? t("没有匹配当前筛选条件的调用日志") : t("暂无调用日志")}
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
             {hasFilters
               ? t("可调整用户、商户、模型、协议或状态码筛选条件重新检索，用户邮箱需填写完整。")
-              : t("网关产生调用后，每次请求的 Token 消耗与三方分账会显示在这里。")}
+              : t("用户调用后，每次请求的用量和分账会显示在这里。")}
           </p>
           {hasFilters && (
             <Button className="mt-4" size="sm" variant="outline" onClick={handleClearFilters}>
@@ -650,19 +580,18 @@ export function AdminLogsPage() {
             <table className="w-full text-left text-xs">
               <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-3 font-medium">{t("request_id / 时间")}</th>
-                  <th className="px-4 py-3 font-medium">{t("调用用户 / 承接商户")}</th>
-                  <th className="px-4 py-3 font-medium">{t("模型与协议")}</th>
-                  <th className="px-4 py-3 font-medium">{t("五类 Token")}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t("三方分账（实付 = 商户 + 平台）")}</th>
-                  <th className="px-4 py-3 font-medium">{t("状态与延迟")}</th>
+                  <th className="px-4 py-3 font-medium">{t("时间")}</th>
+                  <th className="px-4 py-3 font-medium">{t("用户")}</th>
+                  <th className="px-4 py-3 font-medium">{t("商户")}</th>
+                  <th className="px-4 py-3 font-medium">{t("模型")}</th>
+                  <th className="px-4 py-3 text-right font-medium">{t("金额")}</th>
+                  <th className="px-4 py-3 font-medium">{t("状态")}</th>
                   <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {logs.items.map((l) => {
                   const isError = l.status_code >= 400
-                  const cacheWrite = l.cache_write_5m_tokens + l.cache_write_1h_tokens
 
                   return (
                     <tr
@@ -672,142 +601,45 @@ export function AdminLogsPage() {
                         isError && "bg-destructive/[0.025]",
                       )}
                     >
-                      {/* request_id */}
-                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setDetailLog(l)}
-                            className="cursor-pointer font-mono font-semibold text-foreground hover:text-primary hover:underline"
-                          >
-                            {l.request_id}
-                          </button>
-                          <button
-                            type="button"
-                            title={t("复制 request_id")}
-                            onClick={() => void handleCopyReqId(l.request_id)}
-                            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                          >
-                            {copiedId === l.request_id ? (
-                              <CheckIcon className="size-3 text-success" />
-                            ) : (
-                              <CopyIcon className="size-3" />
-                            )}
-                          </button>
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                          {formatTimestampSeconds(l.created_at_ms)}
-                        </div>
-                        {l.client_ip && (
-                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground/80">
-                            IP {l.client_ip}
-                          </div>
-                        )}
+                      <td className="px-4 py-3 font-mono whitespace-nowrap text-muted-foreground">
+                        {formatTimestampSeconds(l.created_at_ms)}
                       </td>
 
-                      {/* 用户与商户 */}
-                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        <div className="font-mono text-xs font-medium text-foreground">
-                          {l.user_email}
-                        </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[12px] text-muted-foreground">
-                          <StoreIcon className="size-3 shrink-0" />
-                          <span>
-                            {l.merchant_name ?? "—"}
-                            {l.merchant_slug ? ` (${l.merchant_slug})` : ""}
-                          </span>
-                          <span className="rounded border bg-background px-1 py-0.2 font-mono text-[11px] text-foreground">
-                            {logPriceText(l)}
-                          </span>
-                        </div>
+                      <td className="px-4 py-3 font-mono whitespace-nowrap text-foreground">
+                        {l.user_email}
                       </td>
 
-                      {/* 模型与协议 */}
-                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap text-foreground">
+                        {l.merchant_name ?? "—"}
+                        {l.merchant_slug ? ` (${l.merchant_slug})` : ""}
+                      </td>
+
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <ProviderIcon provider={l.vendor ?? ""} className="size-3.5 shrink-0" />
                           <span className="font-mono font-semibold text-foreground">
                             {l.base_model_id}
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
-                          <span className="rounded border bg-background px-1.5 py-0.2 text-muted-foreground">
-                            {protocolLabel(l.protocol)}
-                          </span>
-                          <span className="rounded border bg-background px-1.5 py-0.2 font-mono text-muted-foreground">
-                            {l.stream ? "SSE" : "Sync"}
-                          </span>
-                          {l.long_context && (
-                            <span className="rounded bg-warning/15 px-1.5 py-0.2 font-medium text-warning">
-                              {t("长上下文")}
-                            </span>
-                          )}
-                          {l.time_price_name && (
-                            <span className="rounded bg-success/12 px-1.5 py-0.2 font-medium text-success">
-                              {t("分时")}
-                            </span>
-                          )}
-                        </div>
                       </td>
 
-                      {/* 五类 Token */}
-                      <td className="px-4 py-3.5 align-top whitespace-nowrap">
-                        {l.image_count ? (
-                          <ImageUsageText log={l} />
-                        ) : isError && totalInputTokens(l) === 0 ? (
-                          <span className="text-[12px] text-muted-foreground">{t("无 Token 消耗")}</span>
-                        ) : (
-                          <div className="space-y-1 font-mono text-[12px]">
-                            <div>
-                              {t("入 {{tokens}} / 出 {{tokens2}}", { tokens: formatTokens(l.prompt_tokens), tokens2: formatTokens(l.completion_tokens) })}
-                            </div>
-                            <div className="flex flex-wrap gap-1 text-[11px]">
-                              {l.cache_read_tokens > 0 && (
-                                <span className="rounded bg-success/12 px-1.5 py-0.2 text-success">
-                                  {t("读 {{tokens}}", { tokens: formatTokens(l.cache_read_tokens) })}
-                                </span>
-                              )}
-                              {cacheWrite > 0 && (
-                                <span className="rounded bg-muted px-1.5 py-0.2 text-muted-foreground">
-                                  {t("写 {{tokens}}", { tokens: formatTokens(cacheWrite) })}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 三方分账 */}
-                      <td className="px-4 py-3.5 text-right align-top whitespace-nowrap">
-                        <div className="font-mono text-sm font-semibold text-foreground">
+                      <td className="px-4 py-3 text-right font-mono whitespace-nowrap">
+                        <div className="text-sm font-semibold text-foreground">
                           {formatMicroUsdSmart(l.cost_micros)}
                         </div>
                         {!isError && (
-                          <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[11px]">
-                            <span className="text-success">
-                              {t("商户 {{microUsdSmart}}", { microUsdSmart: formatMicroUsdSmart(l.merchant_earning_micros) })}
-                            </span>
-                            <span className="text-muted-foreground">+</span>
-                            <span className="text-primary">
-                              {t("平台 {{microUsdSmart}}", { microUsdSmart: formatMicroUsdSmart(l.platform_fee_micros) })}
-                            </span>
+                          <div className="mt-0.5 text-[11px] text-muted-foreground">
+                            {t("平台 {{microUsdSmart}}", {
+                              microUsdSmart: formatMicroUsdSmart(l.platform_fee_micros),
+                            })}
                           </div>
                         )}
                       </td>
 
-                      {/* 状态与延迟 */}
-                      <td className="max-w-[220px] px-4 py-3.5 align-top">
-                        <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
-                          <Badge variant={statusBadgeVariant(l.status_code)} className="font-mono">
-                            {l.status_code}
-                          </Badge>
-                          <span className="font-mono text-[12px] text-foreground">
-                            TTFT {formatDurationMs(l.ttft_ms)}
-                          </span>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {t("总 {{durationMs}}", { durationMs: formatDurationMs(l.latency_ms) })}
-                          </span>
-                        </div>
+                      <td className="max-w-[240px] px-4 py-3">
+                        <Badge variant={statusBadgeVariant(l.status_code)}>
+                          {isError ? t("失败 {{code}}", { code: l.status_code }) : t("成功")}
+                        </Badge>
                         {l.error_message && (
                           <p
                             title={localizeCallError(l.error_message)}
@@ -819,10 +651,10 @@ export function AdminLogsPage() {
                       </td>
 
                       {/* 操作 */}
-                      <td className="px-4 py-3.5 text-right align-top whitespace-nowrap">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
                         <Button size="xs" variant="outline" onClick={() => setDetailLog(l)}>
                           <EyeIcon />
-                          {t("分账详情")}
+                          {t("详情")}
                         </Button>
                       </td>
                     </tr>

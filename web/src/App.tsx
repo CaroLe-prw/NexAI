@@ -47,9 +47,9 @@ const AdminFinancePage = lazy(() =>
     default: m.AdminFinancePage,
   })),
 )
-const AdminPaymentConfigPage = lazy(() =>
-  import("@/pages/console/admin/payment-config-page").then((m) => ({
-    default: m.AdminPaymentConfigPage,
+const AdminSettingsPage = lazy(() =>
+  import("@/pages/console/admin/settings-page").then((m) => ({
+    default: m.AdminSettingsPage,
   })),
 )
 const AdminLogsPage = lazy(() =>
@@ -204,7 +204,7 @@ function LocalizedApp() {
             <Route path="admin/quality" element={<AdminQualityRulesPage />} />
             <Route path="admin/users" element={<AdminUsersPage />} />
             <Route path="admin/finance" element={<AdminFinancePage />} />
-            <Route path="admin/payment-config" element={<AdminPaymentConfigPage />} />
+            <Route path="admin/payment-config" element={<AdminSettingsPage />} />
             <Route path="admin/admins" element={<Navigate to="/console/admin/users?tab=admins" replace />} />
             <Route path="admin/notices" element={<AdminNoticesPage />} />
             <Route path="admin/logs" element={<AdminLogsPage />} />

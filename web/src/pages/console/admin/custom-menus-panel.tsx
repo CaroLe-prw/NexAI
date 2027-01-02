@@ -64,14 +64,12 @@ const EMPTY_MENU: CustomMenuInput = {
 export function CustomMenusPanel() {
   const { toast } = useToast()
   const [rows, setRows] = useState<Row[] | null>(null)
-  const [shopUrl, setShopUrl] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)
   const [saving, setSaving] = useState(false)
 
   function apply(list: CustomMenuList) {
     setRows(list.items.map(toRow))
-    setShopUrl(list.redeem_shop_url ?? "")
   }
 
   useEffect(() => {
@@ -124,9 +122,6 @@ export function CustomMenusPanel() {
         return t("第 {{position}} 项的页面地址需以 https:// 开头", { position })
       }
     }
-    if (shopUrl.trim() && !parsePageUrl(shopUrl)) {
-      return t("购买兑换码的店铺地址需以 https:// 开头")
-    }
     return null
   }
 
@@ -140,10 +135,11 @@ export function CustomMenusPanel() {
     }
     setSaving(true)
     try {
+      const { redeem_shop_url } = await getCustomMenus()
       apply(
         await saveCustomMenus({
           items: rows.map(({ key: _key, ...menu }) => menu),
-          redeem_shop_url: shopUrl.trim() || null,
+          redeem_shop_url,
         }),
       )
       toast.success(t("自定义菜单已更新"), t("保存成功"))
@@ -348,22 +344,6 @@ export function CustomMenusPanel() {
           <PlusIcon className="size-3.5" />
           {t("添加菜单项")}
         </button>
-      </section>
-
-      <section className="space-y-2 rounded-2xl border bg-card p-5 shadow-2xs">
-        <Label htmlFor="redeem-shop-url" className="text-sm font-semibold">
-          {t("购买兑换码的店铺地址")}
-        </Label>
-        <p className="text-xs text-muted-foreground">
-          {t("填写后，钱包页的兑换码卡片会显示「购买兑换码」按钮，在新窗口打开店铺；留空则不显示。")}
-        </p>
-        <Input
-          id="redeem-shop-url"
-          value={shopUrl}
-          onChange={(event) => setShopUrl(event.target.value)}
-          placeholder="https://catfk.com/shop/XXXX"
-          className="h-9 font-mono text-xs"
-        />
       </section>
 
       <div className="flex justify-end">

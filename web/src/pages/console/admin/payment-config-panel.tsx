@@ -1,27 +1,11 @@
 import {
-  CheckCircle2Icon,
-  CoinsIcon,
   CopyIcon,
-  CreditCardIcon,
-  GiftIcon,
-  GlobeIcon,
-  KeyRoundIcon,
-  ListChecksIcon,
-  PanelLeftIcon,
-  MailIcon,
   PencilIcon,
   PlusIcon,
   RefreshCwIcon,
-  ShieldCheckIcon,
-  SlidersHorizontalIcon,
   Trash2Icon,
-  WalletIcon,
-  CompassIcon,
-  ScaleIcon,
-  UsersRoundIcon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
-import { useSearchParams } from "react-router"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,7 +13,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Switch } from "@/components/ui/switch"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import {
   createPaymentGateway,
   deletePaymentGateway,
@@ -59,20 +43,10 @@ import {
   type WithdrawalMethodInput,
 } from "@/lib/withdrawal-methods"
 import { cn } from "@/lib/utils"
-import { isSuperAdmin } from "@/lib/admin-access"
-import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
 import { PaymentMethodFormDialog, WithdrawalMethodFormDialog } from "./payment-config-dialogs"
-import { EmailSettingsPanel } from "./email-settings-panel"
-import { OAuthProvidersPanel } from "./oauth-providers-panel"
 import { PaymentGatewayFormDialog } from "./payment-gateway-dialog"
-import { ApiEndpointsPanel } from "./api-endpoints-panel"
-import { CustomMenusPanel } from "./custom-menus-panel"
-import { GuestMarketPanel } from "./guest-market-panel"
-import { LegalPanel } from "./legal-panel"
-import { ProbeSubsidyPanel } from "./probe-subsidy-panel"
-import { ReferralPanel } from "./referral-panel"
 import {
   formatCurrencyAmount,
   formatFeeSummary,
@@ -81,22 +55,29 @@ import {
   previewWithdrawalPayoutMicros,
 } from "./payment-config-shared"
 
-type ConfigTab =
-  | "payment"
-  | "withdrawal"
-  | "gateway"
-  | "oauth"
-  | "email"
-  | "subsidy"
-  | "referral"
-  | "market"
-  | "endpoints"
-  | "menus"
-  | "legal"
+type PaymentSection = "gateway" | "payment" | "withdrawal"
 
-export function AdminPaymentConfigPage() {
+const SECTION_META: Record<PaymentSection, { title: string; note: string; create: string }> =
+  localized(() => ({
+    gateway: {
+      title: t("支付网关"),
+      note: t("网关密钥加密存储，回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。"),
+      create: t("新增支付网关"),
+    },
+    payment: {
+      title: t("充值方式", { context: "settings" }),
+      note: t("手续费由充值用户额外支付，改汇率只影响新订单。停用后钱包页不再显示，已有订单的方式不能删除。"),
+      create: t("新增充值方式"),
+    },
+    withdrawal: {
+      title: t("提现方式", { context: "settings" }),
+      note: t("手续费从提现金额里扣，改汇率只影响新提现单。已有提现记录的方式不能删除。"),
+      create: t("新增提现方式"),
+    },
+  }))
+
+export function PaymentConfigPanel({ section: tab }: { section: PaymentSection }) {
   const { toast } = useToast()
-  const [searchParams, setSearchParams] = useSearchParams()
 
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
   const [pmLoading, setPmLoading] = useState(true)
@@ -244,24 +225,6 @@ export function AdminPaymentConfigPage() {
     setPmReloadToken((n) => n + 1)
   }
 
-  const isSuper = isSuperAdmin(useAuth().user)
-  const rawTab = searchParams.get("tab")
-  const tab: ConfigTab =
-    rawTab === "withdrawal" ||
-    rawTab === "gateway" ||
-    (isSuper && (rawTab === "oauth" || rawTab === "email" || rawTab === "legal")) ||
-    rawTab === "subsidy" ||
-    rawTab === "referral" ||
-    rawTab === "market" ||
-    rawTab === "endpoints" ||
-    rawTab === "menus"
-      ? rawTab
-      : "payment"
-
-  function switchTab(next: ConfigTab) {
-    setSearchParams(next === "payment" ? {} : { tab: next }, { replace: true })
-  }
-
   // 弹窗状态
   const [pmDialogOpen, setPmDialogOpen] = useState(false)
   const [editingPm, setEditingPm] = useState<PaymentMethod | null>(null)
@@ -282,29 +245,6 @@ export function AdminPaymentConfigPage() {
     () => new Set(withdrawalMethods.map((m) => m.code)),
     [withdrawalMethods],
   )
-
-  const stats = useMemo(() => {
-    const activePm = paymentMethods.filter((m) => m.is_active).length
-    const activeWm = withdrawalMethods.filter((m) => m.is_active).length
-    const currencies = Array.from(
-      new Set([
-        ...paymentMethods.map((m) => m.pay_currency),
-        ...withdrawalMethods.map((m) => m.payout_currency),
-      ]),
-    )
-    const totalDynamicFields = withdrawalMethods.reduce(
-      (sum, m) => sum + m.account_fields.length,
-      0,
-    )
-    return {
-      activePm,
-      totalPm: paymentMethods.length,
-      activeWm,
-      totalWm: withdrawalMethods.length,
-      currencies,
-      totalDynamicFields,
-    }
-  }, [paymentMethods, withdrawalMethods])
 
   function replacePayment(saved: PaymentMethod) {
     setPaymentMethods((prev) => [saved, ...prev.filter((m) => m.code !== saved.code)])
@@ -404,346 +344,48 @@ export function AdminPaymentConfigPage() {
     }
   }
 
-  const listLoading =
-    tab === "payment" ? pmLoading : tab === "withdrawal" ? wmLoading : tab === "gateway" ? gwLoading : false
+  const listLoading = { payment: pmLoading, withdrawal: wmLoading, gateway: gwLoading }[tab]
+  const meta = SECTION_META[tab]
 
-  const isPaymentTab = tab === "payment" || tab === "withdrawal" || tab === "gateway"
-
-  function reloadCurrentTab() {
+  function reloadCurrent() {
     if (tab === "payment") reloadPayments()
     else if (tab === "withdrawal") reloadWithdrawals()
-    else if (tab === "gateway") reloadGateways()
+    else reloadGateways()
+  }
+
+  function openCreate() {
+    if (tab === "payment") {
+      setEditingPm(null)
+      setPmDialogOpen(true)
+    } else if (tab === "withdrawal") {
+      setEditingWm(null)
+      setWmDialogOpen(true)
+    } else {
+      setEditingGw(null)
+      setGwDialogOpen(true)
+    }
   }
 
   return (
-    <div className="space-y-5">
-      {/* 页头 */}
+    <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("系统设置")}</h1>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("管理充值与提现、支付网关、API 端点、第三方登录、邮件服务、检测补贴和邀请返利")}
-          </p>
+        <div className="min-w-0 flex-1 basis-64">
+          <h2 className="text-base font-semibold">{meta.title}</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{meta.note}</p>
         </div>
-
-        {isPaymentTab && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" disabled={listLoading} onClick={reloadCurrentTab}>
-              <RefreshCwIcon className={listLoading ? "animate-spin" : undefined} />
-              {t("刷新")}
-            </Button>
-            {tab === "payment" ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingPm(null)
-                  setPmDialogOpen(true)
-                }}
-              >
-                <PlusIcon />
-                {t("新增充值方式")}
-              </Button>
-            ) : tab === "withdrawal" ? (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingWm(null)
-                  setWmDialogOpen(true)
-                }}
-              >
-                <PlusIcon />
-                {t("新增提现方式")}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingGw(null)
-                  setGwDialogOpen(true)
-                }}
-              >
-                <PlusIcon />
-                {t("新增支付网关")}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 子标签页 */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => switchTab("payment")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "payment"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <CreditCardIcon className="size-3.5" />
-            <span>{t("用户充值方式")}</span>
-            <span
-              className={cn(
-                "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
-                tab === "payment" ? "bg-primary-foreground/20" : "bg-muted",
-              )}
-            >
-              {paymentMethods.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("withdrawal")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "withdrawal"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <SlidersHorizontalIcon className="size-3.5" />
-            <span>{t("商户提现方式与动态表单")}</span>
-            <span
-              className={cn(
-                "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
-                tab === "withdrawal" ? "bg-primary-foreground/20" : "bg-muted",
-              )}
-            >
-              {withdrawalMethods.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("gateway")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "gateway"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <KeyRoundIcon className="size-3.5" />
-            <span>{t("支付网关（易支付）")}</span>
-            <span
-              className={cn(
-                "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
-                tab === "gateway" ? "bg-primary-foreground/20" : "bg-muted",
-              )}
-            >
-              {gateways.length}
-            </span>
-          </button>
-
-          {isSuper && (
-            <>
-              <button
-                type="button"
-                onClick={() => switchTab("oauth")}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-                  tab === "oauth"
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "border bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <ShieldCheckIcon className="size-3.5" />
-                <span>{t("第三方登录")}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => switchTab("email")}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-                  tab === "email"
-                    ? "bg-primary text-primary-foreground shadow-2xs"
-                    : "border bg-card text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <MailIcon className="size-3.5" />
-                <span>{t("邮件设置")}</span>
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={() => switchTab("subsidy")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "subsidy"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <GiftIcon className="size-3.5" />
-            <span>{t("检测补贴")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("referral")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "referral"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <UsersRoundIcon className="size-3.5" />
-            <span>{t("邀请返利")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("market")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "market"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <CompassIcon className="size-3.5" />
-            <span>{t("模型广场", { context: "page" })}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("endpoints")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "endpoints"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <GlobeIcon className="size-3.5" />
-            <span>{t("API 端点")}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => switchTab("menus")}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-              tab === "menus"
-                ? "bg-primary text-primary-foreground shadow-2xs"
-                : "border bg-card text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <PanelLeftIcon className="size-3.5" />
-            <span>{t("自定义菜单")}</span>
-          </button>
-
-          {isSuper && (
-            <button
-              type="button"
-              onClick={() => switchTab("legal")}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-                tab === "legal"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "border bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <ScaleIcon className="size-3.5" />
-              <span>{t("协议内容")}</span>
-            </button>
-          )}
+        <div className="flex shrink-0 items-center gap-2">
+          <Button size="sm" variant="outline" disabled={listLoading} onClick={reloadCurrent}>
+            <RefreshCwIcon className={listLoading ? "animate-spin" : undefined} />
+            {t("刷新")}
+          </Button>
+          <Button size="sm" onClick={openCreate}>
+            <PlusIcon />
+            {meta.create}
+          </Button>
         </div>
       </div>
 
-      {/* KPI 统计 */}
-      {isPaymentTab && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{t("用户充值方式")}</span>
-              <CreditCardIcon className="size-4 text-primary" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold text-foreground">{stats.activePm}</span>
-              <span className="text-xs text-muted-foreground">{t("/ {{totalPm}} 个已上线", { totalPm: stats.totalPm })}</span>
-            </div>
-            <div className="mt-2 text-[12px] text-muted-foreground">
-              {t("手续费由充值用户额外支付")}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{t("商户提现方式")}</span>
-              <WalletIcon className="size-4 text-success" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold text-foreground">{stats.activeWm}</span>
-              <span className="text-xs text-muted-foreground">{t("/ {{totalWm}} 个已上线", { totalWm: stats.totalWm })}</span>
-            </div>
-            <div className="mt-2 text-[12px] text-muted-foreground">
-              {t("手续费从申请提现金额中扣除")}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{t("支持结算币种")}</span>
-              <CoinsIcon className="size-4 text-primary" />
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {stats.currencies.map((c) => (
-                <Badge key={c} variant="outline" className="font-mono text-xs">
-                  {c}
-                </Badge>
-              ))}
-            </div>
-            <div className="mt-2 text-[12px] text-muted-foreground">
-              {t("汇率以 micros 整数精度存储")}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>{t("动态收款字段")}</span>
-              <ListChecksIcon className="size-4 text-primary" />
-            </div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold text-foreground">
-                {stats.totalDynamicFields}
-              </span>
-              <span className="text-xs text-muted-foreground">{t("个表单字段定义")}</span>
-            </div>
-            <div className="mt-2 text-[12px] text-muted-foreground">
-              {t("修改汇率仅对新订单生效，历史快照隔离")}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "oauth" ? (
-        <OAuthProvidersPanel />
-      ) : tab === "email" ? (
-        <EmailSettingsPanel />
-      ) : tab === "subsidy" ? (
-        <ProbeSubsidyPanel />
-      ) : tab === "referral" ? (
-        <ReferralPanel />
-      ) : tab === "market" ? (
-        <GuestMarketPanel />
-      ) : tab === "endpoints" ? (
-        <ApiEndpointsPanel />
-      ) : tab === "menus" ? (
-        <CustomMenusPanel />
-      ) : tab === "legal" ? (
-        <LegalPanel />
-      ) : tab === "gateway" ? (
+      {tab === "gateway" ? (
         gwLoading || gwLoadError || gateways.length === 0 ? (
           <ListPlaceholder
             loading={gwLoading}
@@ -1129,28 +771,6 @@ export function AdminPaymentConfigPage() {
               </div>
             )
           })}
-        </div>
-      )}
-
-      {/* 底部原型提示条 */}
-      {isPaymentTab && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <CheckCircle2Icon className="size-3.5 text-primary" />
-            {tab === "payment" ? (
-              <>
-                {t("停用后开发者钱包页不再展示，已有订单的方式不支持删除。")}
-              </>
-            ) : tab === "gateway" ? (
-              <>
-                {t("网关密钥加密存储，回调地址由系统下单时自动传给易支付，被充值方式或订单引用的网关不支持删除。")}
-              </>
-            ) : (
-              <>
-                {t("商户按收款字段填写账户信息，已有提现记录的方式不支持删除。")}
-              </>
-            )}
-          </span>
         </div>
       )}
 

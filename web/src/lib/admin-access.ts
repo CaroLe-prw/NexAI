@@ -66,7 +66,7 @@ export const ADMIN_MODULES: readonly {
   },
   {
     key: "logs",
-    label: t("全局调用日志"),
+    label: t("调用日志"),
     path: "/console/admin/logs",
     hint: t("查看所有用户的调用记录"),
   },

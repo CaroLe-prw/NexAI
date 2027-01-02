@@ -1,28 +1,37 @@
 import {
   AlertTriangleIcon,
   BanIcon,
-  CheckCircle2Icon,
   CoinsIcon,
+  EllipsisIcon,
   Loader2Icon,
   ReceiptTextIcon,
   RefreshCwIcon,
   SearchIcon,
   ShieldCheckIcon,
+  ShieldPlusIcon,
   StoreIcon,
   Undo2Icon,
+  HistoryIcon,
+  UserMinusIcon,
   UsersIcon,
-  WalletIcon,
-  ShieldPlusIcon,
-  UserCogIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router"
 
+import { StatStrip } from "@/components/stat-strip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu"
 import { Pagination } from "@/components/ui/pagination"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import {
   createWalletAdjustment,
   getAdminUser,
@@ -41,7 +50,7 @@ import {
 } from "@/lib/admin-users"
 import { errorMessage } from "@/lib/api"
 import { formatTimestampMinutes, formatUsdFromMicros } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { localized, t } from "@/lib/i18n"
 import {
   isAbortError,
   useDebounced,
@@ -49,19 +58,37 @@ import {
   type PageRequest,
 } from "@/lib/use-paged-list"
 import { cn } from "@/lib/utils"
-import { isSuperAdmin } from "@/lib/admin-access"
+import { isSuperAdmin, listAdmins, moduleLabels, type AdminGrant } from "@/lib/admin-access"
 import { localizeMemo } from "@/lib/server-text"
 import { useAuth } from "@/providers/auth-context"
 import { useToast } from "@/providers/toast-context"
 
-import { AdminsPanel } from "./admins-panel"
-import { AdminGrantDialog, type GrantTarget } from "./admin-grant-dialog"
+import { AdminGrantDialog, AdminRevokeDialog, type GrantTarget } from "./admin-grant-dialog"
+import { AdminGrantLogsDialog } from "./admin-grant-logs-dialog"
 import { UserWalletDetailDialog, WalletAdjustmentDialog } from "./user-wallet-dialogs"
 import { formatSignedUsdFromMicros, LEDGER_GROUP_OPTIONS, ledgerKindMeta } from "./users-shared"
 
-type PageTab = "users" | "ledger" | "admins"
+type PageTab = "users" | "ledger"
 
 const SEARCH_DEBOUNCE_MS = 300
+
+const ROLE_LABEL = localized(() => ({
+  all: t("全部角色"),
+  user: t("普通用户"),
+  admin: t("管理员"),
+}))
+
+const ACCOUNT_STATUS_LABEL = localized(() => ({
+  all: t("全部状态"),
+  active: t("正常", { context: "account" }),
+  disabled: t("已禁用"),
+}))
+
+const WALLET_LABEL = localized(() => ({
+  all: t("全部钱包"),
+  consumer: t("消费钱包"),
+  merchant: t("收益钱包"),
+}))
 
 function userInitial(user: AdminUser): string {
   const source = (user.display_name || user.email).trim()
@@ -73,11 +100,29 @@ export function AdminUsersPage() {
   const { user: currentUser } = useAuth()
   const isSuper = isSuperAdmin(currentUser)
   const [grantTarget, setGrantTarget] = useState<GrantTarget | null>(null)
+  const [revokeTarget, setRevokeTarget] = useState<AdminGrant | null>(null)
+  const [logsOpen, setLogsOpen] = useState(false)
+  const [grants, setGrants] = useState<Map<string, AdminGrant>>(() => new Map())
+  const [grantsError, setGrantsError] = useState<string | null>(null)
+  const [grantsToken, setGrantsToken] = useState(0)
+
+  useEffect(() => {
+    if (!isSuper) return
+    const controller = new AbortController()
+    listAdmins(controller.signal)
+      .then((items) => {
+        setGrants(new Map(items.map((item) => [item.user_id, item])))
+        setGrantsError(null)
+      })
+      .catch((cause: unknown) => {
+        if (!isAbortError(cause)) setGrantsError(errorMessage(cause, t("管理员权限加载失败")))
+      })
+    return () => controller.abort()
+  }, [isSuper, grantsToken])
   const [searchParams, setSearchParams] = useSearchParams()
 
   const rawTab = searchParams.get("tab")
-  const tab: PageTab =
-    rawTab === "ledger" ? "ledger" : rawTab === "admins" && isSuper ? "admins" : "users"
+  const tab: PageTab = rawTab === "ledger" ? "ledger" : "users"
 
   function switchTab(next: PageTab) {
     setSearchParams(next === "users" ? {} : { tab: next }, { replace: true })
@@ -86,7 +131,9 @@ export function AdminUsersPage() {
   const [reloadToken, setReloadToken] = useState(0)
 
   const [userSearch, setUserSearch] = useState("")
-  const [roleFilter, setRoleFilter] = useState<"all" | UserRole>("all")
+  const [roleFilter, setRoleFilter] = useState<"all" | UserRole>(() =>
+    rawTab === "admins" ? "admin" : "all",
+  )
   const [statusFilter, setStatusFilter] = useState<"all" | UserStatus>("all")
   const [onlyMerchants, setOnlyMerchants] = useState(false)
   const [onlyNegativeBalance, setOnlyNegativeBalance] = useState(false)
@@ -141,6 +188,7 @@ export function AdminUsersPage() {
 
   function reload() {
     setReloadToken((n) => n + 1)
+    setGrantsToken((n) => n + 1)
     users.reload()
     ledger.reload()
   }
@@ -259,103 +307,58 @@ export function AdminUsersPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("用户与钱包调账")}</h1>
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("管理全平台注册开发者与商户账号，支持封禁违规账号（同步踢出全部 Redis 会话）、核查消费/收益双钱包流水并执行人工调账")}
-          </p>
-        </div>
-
-        <Button size="sm" variant="outline" disabled={users.loading} onClick={reload}>
-          <RefreshCwIcon className={users.loading ? "animate-spin" : undefined} />
-          {t("刷新")}
-        </Button>
-      </div>
-
-      {/* 四张核心指标卡片 */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("全平台注册账号")}</span>
-            <UsersIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">{stats?.total ?? "—"}</span>
-            <span className="text-xs text-muted-foreground">
-              {t("活跃 {{value}} · 管理员 {{value2}}", { value: stats?.active ?? 0, value2: stats?.admins ?? 0 })}
-            </span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("已禁用：{{value}}", { value: stats?.disabled ?? 0 })}</span>
-            <span>{t("在线会话：{{value}}", { value: stats?.online_sessions ?? 0 })}</span>
+            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("用户与钱包")}</h1>
           </div>
         </div>
 
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("消费钱包总余额")}</span>
-            <WalletIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-foreground">
-            {formatUsdFromMicros(stats?.consumer_total_micros ?? 0)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="text-muted-foreground">kind = consumer</span>
-            {(stats?.negative_balance ?? 0) > 0 ? (
-              <span className="inline-flex items-center gap-1 font-medium text-destructive">
-                <AlertTriangleIcon className="size-3" />
-                {stats?.negative_balance}{" "}{t("个透支预警")}
-              </span>
-            ) : (
-              <span className="text-success">{t("全部余额正常")}</span>
-            )}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("商户收益钱包总额")}</span>
-            <StoreIcon className="size-4 text-success" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-foreground">
-            {formatUsdFromMicros(stats?.merchant_total_micros ?? 0)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("认证商户：{{value}} 家", { value: stats?.merchants ?? 0 })}</span>
-            <span
-              className={cn(
-                (stats?.merchant_frozen_micros ?? 0) > 0 && "font-medium text-warning",
-              )}
-            >
-              {t("提现冻结：{{amount}}", { amount: formatUsdFromMicros(stats?.merchant_frozen_micros ?? 0) })}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("管理员人工调账")}</span>
-            <CoinsIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">
-              {stats?.adjustment_count ?? 0}
-            </span>
-            <span className="text-xs text-muted-foreground">{t("笔调账记录")}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("净调账金额")}</span>
-            <span
-              className={cn(
-                "font-mono font-semibold",
-                (stats?.adjustment_net_micros ?? 0) >= 0 ? "text-success" : "text-destructive",
-              )}
-            >
-              {formatSignedUsdFromMicros(stats?.adjustment_net_micros ?? 0)}
-            </span>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isSuper && (
+            <Button size="sm" variant="outline" onClick={() => setLogsOpen(true)}>
+              <HistoryIcon />
+              {t("权限变更记录")}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" disabled={users.loading} onClick={reload}>
+            <RefreshCwIcon className={users.loading ? "animate-spin" : undefined} />
+            {t("刷新")}
+          </Button>
         </div>
       </div>
+
+      <StatStrip
+        items={[
+          {
+            label: t("注册账号"),
+            value: stats?.total ?? "—",
+            note: t("已禁用 {{disabled}} · 管理员 {{admins}}", {
+              disabled: stats?.disabled ?? 0,
+              admins: stats?.admins ?? 0,
+            }),
+          },
+          {
+            label: t("用户余额合计"),
+            value: formatUsdFromMicros(stats?.consumer_total_micros ?? 0),
+            note:
+              (stats?.negative_balance ?? 0) > 0
+                ? t("{{count}} 个账号欠费", { count: stats?.negative_balance ?? 0 })
+                : t("没有欠费账号"),
+            alert: (stats?.negative_balance ?? 0) > 0,
+          },
+          {
+            label: t("商户收益合计"),
+            value: formatUsdFromMicros(stats?.merchant_total_micros ?? 0),
+            note: t("{{count}} 家商户 · 提现冻结 {{amount}}", {
+              count: stats?.merchants ?? 0,
+              amount: formatUsdFromMicros(stats?.merchant_frozen_micros ?? 0),
+            }),
+          },
+          {
+            label: t("人工调账净额"),
+            value: formatSignedUsdFromMicros(stats?.adjustment_net_micros ?? 0),
+            note: t("共 {{count}} 笔", { count: stats?.adjustment_count ?? 0 }),
+          },
+        ]}
+      />
 
       {/* 顶部子标签页 */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
@@ -371,7 +374,7 @@ export function AdminUsersPage() {
             )}
           >
             <UsersIcon className="size-3.5" />
-            <span>{t("用户与双钱包管理")}</span>
+            <span>{t("用户列表")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -393,7 +396,7 @@ export function AdminUsersPage() {
             )}
           >
             <ReceiptTextIcon className="size-3.5" />
-            <span>{t("全局资金流水账本")}</span>
+            <span>{t("资金流水")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -403,28 +406,10 @@ export function AdminUsersPage() {
               {ledger.total}
             </span>
           </button>
-
-          {isSuper && (
-            <button
-              type="button"
-              onClick={() => switchTab("admins")}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium transition-colors",
-                tab === "admins"
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "border bg-card text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <UserCogIcon className="size-3.5" />
-              <span>{t("管理员", { context: "list" })}</span>
-            </button>
-          )}
         </div>
       </div>
 
-      {tab === "admins" ? (
-        <AdminsPanel onAdd={() => switchTab("users")} onChanged={users.reload} />
-      ) : tab === "users" ? (
+      {tab === "users" ? (
         <div className="space-y-4">
           {/* 用户筛选工具栏 */}
           <div className="flex flex-col gap-3 rounded-2xl border bg-card p-3.5 shadow-2xs lg:flex-row lg:items-center lg:justify-between">
@@ -439,55 +424,35 @@ export function AdminUsersPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {/* 角色筛选 */}
-              <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
-                {(
-                  [
-                    ["all", t("全部角色")],
-                    ["user", t("普通用户")],
-                    ["admin", t("管理员")],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setRoleFilter(key)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                      roleFilter === key
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Select value={roleFilter} onValueChange={(next) => next && setRoleFilter(next)}>
+                <SelectTrigger aria-label={t("按角色筛选")} className="h-9 w-auto min-w-28">
+                  <SelectValue>
+                    {(value: keyof typeof ROLE_LABEL | null) => ROLE_LABEL[value ?? "all"]}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(ROLE_LABEL) as (keyof typeof ROLE_LABEL)[]).map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {ROLE_LABEL[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-              {/* 状态筛选 */}
-              <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
-                {(
-                  [
-                    ["all", t("全部状态")],
-                    ["active", t("正常", { context: "account" })],
-                    ["disabled", t("已禁用")],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setStatusFilter(key)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                      statusFilter === key
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Select value={statusFilter} onValueChange={(next) => next && setStatusFilter(next)}>
+                <SelectTrigger aria-label={t("按状态筛选")} className="h-9 w-auto min-w-28">
+                  <SelectValue>
+                    {(value: keyof typeof ACCOUNT_STATUS_LABEL | null) => ACCOUNT_STATUS_LABEL[value ?? "all"]}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(ACCOUNT_STATUS_LABEL) as (keyof typeof ACCOUNT_STATUS_LABEL)[]).map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {ACCOUNT_STATUS_LABEL[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               {/* 快捷筛选芯片 */}
               <button
@@ -515,7 +480,7 @@ export function AdminUsersPage() {
                 )}
               >
                 <AlertTriangleIcon className="size-3.5" />
-                <span>{t("欠费预警")}</span>
+                <span>{t("仅欠费")}</span>
               </button>
             </div>
           </div>
@@ -524,6 +489,15 @@ export function AdminUsersPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
               <span>{users.error}</span>
               <Button size="xs" variant="outline" onClick={reload}>
+                {t("重试")}
+              </Button>
+            </div>
+          )}
+
+          {grantsError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-4 py-2.5 text-xs text-destructive">
+              <span>{grantsError}</span>
+              <Button size="xs" variant="outline" onClick={() => setGrantsToken((n) => n + 1)}>
                 {t("重试")}
               </Button>
             </div>
@@ -558,23 +532,21 @@ export function AdminUsersPage() {
               )}
             >
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1040px] text-left text-xs">
+                <table className="w-full min-w-[760px] text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="w-[25%] px-5 py-3.5 font-medium">{t("用户账号")}</th>
-                      <th className="w-[8%] px-4 py-3.5 font-medium">{t("角色")}</th>
-                      <th className="w-[8%] px-4 py-3.5 font-medium">{t("状态")}</th>
-                      <th className="w-[8%] px-4 py-3.5 text-center font-medium">{t("在线会话")}</th>
-                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">{t("消费钱包 (consumer)")}</th>
-                      <th className="w-[13%] px-5 py-3.5 text-right font-medium">{t("商户收益钱包 (merchant)")}</th>
-                      <th className="w-[13%] py-3.5 pr-5 pl-8 font-medium">{t("最近登录 / 注册")}</th>
-                      <th className="w-[12%] px-5 py-3.5 text-right font-medium">{t("操作")}</th>
+                      <th className="px-5 py-3 font-medium">{t("用户")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("余额")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("商户收益")}</th>
+                      <th className="px-4 py-3 pl-8 font-medium">{t("最近登录")}</th>
+                      <th className="px-5 py-3 text-right font-medium">{t("操作")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {users.items.map((u) => {
                       const isDisabled = u.status === "disabled"
                       const isSelf = u.id === currentUser?.id
+                      const grant = u.role === "admin" ? grants.get(u.id) : undefined
                       const hasDisplayName = Boolean(u.display_name && u.display_name !== u.email)
                       const consumerBalance = u.consumer_wallet?.balance_micros ?? 0
                       const consumerFrozen = u.consumer_wallet?.frozen_micros ?? 0
@@ -588,7 +560,7 @@ export function AdminUsersPage() {
                           )}
                         >
                           {/* 用户账号 */}
-                          <td className="px-5 py-4 align-middle">
+                          <td className="px-5 py-3 align-middle">
                             <div className="flex items-center gap-3">
                               <span
                                 className={cn(
@@ -602,7 +574,7 @@ export function AdminUsersPage() {
                               >
                                 {userInitial(u)}
                               </span>
-                              <div className="min-w-0 space-y-1.5">
+                              <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
@@ -611,74 +583,42 @@ export function AdminUsersPage() {
                                   >
                                     {hasDisplayName ? u.display_name : u.email}
                                   </button>
+                                  {u.role === "admin" && (
+                                    <Badge variant="default">
+                                      {grant?.is_super ? t("超级管理员") : t("管理员")}
+                                    </Badge>
+                                  )}
+                                  {isSelf && <Badge variant="outline">{t("你")}</Badge>}
+                                  {isDisabled && <Badge variant="destructive">{t("已禁用")}</Badge>}
                                   {u.merchant_name && (
                                     <Badge variant="outline" className="text-[11px]">
                                       <StoreIcon />
                                       {u.merchant_slug ?? u.merchant_name}
                                     </Badge>
                                   )}
-                                  {!hasDisplayName &&
-                                    u.oauth_providers.map((provider) => (
-                                      <span
-                                        key={provider}
-                                        className="rounded-md border bg-background px-1.5 py-0.5 font-mono text-[11px] leading-none uppercase text-muted-foreground"
-                                      >
-                                        {provider}
-                                      </span>
-                                    ))}
                                 </div>
                                 {hasDisplayName && (
-                                  <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-                                    <span className="font-mono">{u.email}</span>
-                                    {u.oauth_providers.map((provider) => (
-                                      <span
-                                        key={provider}
-                                        className="rounded-md border bg-background px-1.5 py-0.5 font-mono text-[11px] leading-none uppercase"
-                                      >
-                                        {provider}
-                                      </span>
-                                    ))}
+                                  <div className="font-mono text-[12px] text-muted-foreground">
+                                    {u.email}
+                                  </div>
+                                )}
+                                {grant && !grant.is_super && (
+                                  <div
+                                    title={t("授权人 {{email}} · {{time}}", {
+                                      email: grant.granted_by_email ?? "—",
+                                      time: formatTimestampMinutes(grant.updated_at_ms),
+                                    })}
+                                    className="max-w-sm text-[12px] text-muted-foreground"
+                                  >
+                                    {t("可用模块：{{modules}}", { modules: moduleLabels(grant.modules) })}
                                   </div>
                                 )}
                               </div>
                             </div>
                           </td>
 
-                          {/* 角色 */}
-                          <td className="px-4 py-4 align-middle whitespace-nowrap">
-                            <Badge variant={u.role === "admin" ? "default" : "secondary"}>
-                              {u.role === "admin" ? (
-                                <>
-                                  <ShieldCheckIcon />
-                                  admin
-                                </>
-                              ) : (
-                                "user"
-                              )}
-                            </Badge>
-                          </td>
-
-                          {/* 账号状态 */}
-                          <td className="px-4 py-4 align-middle whitespace-nowrap">
-                            <Badge variant={isDisabled ? "destructive" : "success"}>
-                              {isDisabled ? t("已禁用") : t("正常", { context: "account" })}
-                            </Badge>
-                          </td>
-
-                          {/* 在线会话 */}
-                          <td className="px-4 py-4 text-center align-middle whitespace-nowrap">
-                            <span
-                              className={cn(
-                                "font-mono text-sm font-medium",
-                                u.active_sessions > 0 ? "text-foreground" : "text-muted-foreground",
-                              )}
-                            >
-                              {u.active_sessions}
-                            </span>
-                          </td>
-
                           {/* 消费钱包 */}
-                          <td className="px-5 py-4 text-right align-middle whitespace-nowrap">
+                          <td className="px-5 py-3 text-right align-middle whitespace-nowrap">
                             <div
                               className={cn(
                                 "font-mono text-sm font-semibold",
@@ -687,62 +627,42 @@ export function AdminUsersPage() {
                             >
                               {formatUsdFromMicros(consumerBalance)}
                             </div>
-                            <div className="mt-1 text-[12px] text-muted-foreground">
-                              {isNegative ? (
-                                <span className="text-destructive">{t("流式结算透支")}</span>
-                              ) : consumerFrozen > 0 ? (
-                                t("冻结 {{amount}}", { amount: formatUsdFromMicros(consumerFrozen) })
-                              ) : u.consumer_wallet ? (
-                                t("可用余额")
-                              ) : (
-                                t("未创建")
-                              )}
-                            </div>
+                            {consumerFrozen > 0 && (
+                              <div className="mt-0.5 text-[12px] text-muted-foreground">
+                                {t("冻结 {{amount}}", { amount: formatUsdFromMicros(consumerFrozen) })}
+                              </div>
+                            )}
                           </td>
 
                           {/* 商户收益钱包 */}
-                          <td className="px-5 py-4 text-right align-middle whitespace-nowrap">
+                          <td className="px-5 py-3 text-right align-middle whitespace-nowrap">
                             {u.merchant_wallet ? (
                               <>
                                 <div className="font-mono text-sm font-semibold text-foreground">
                                   {formatUsdFromMicros(u.merchant_wallet.balance_micros)}
                                 </div>
-                                <div className="mt-1 text-[12px]">
-                                  {u.merchant_wallet.frozen_micros > 0 ? (
-                                    <span className="font-mono text-warning">
-                                      {t("冻结 {{amount}}", { amount: formatUsdFromMicros(u.merchant_wallet.frozen_micros) })}
-                                    </span>
-                                  ) : (
-                                    <span className="text-muted-foreground">{t("无冻结提现")}</span>
-                                  )}
-                                </div>
+                                {u.merchant_wallet.frozen_micros > 0 && (
+                                  <div className="mt-0.5 font-mono text-[12px] text-warning">
+                                    {t("冻结 {{amount}}", { amount: formatUsdFromMicros(u.merchant_wallet.frozen_micros) })}
+                                  </div>
+                                )}
                               </>
                             ) : (
-                              <span className="text-[12px] text-muted-foreground">{t("未开通商户")}</span>
+                              <span className="text-muted-foreground">—</span>
                             )}
                           </td>
 
                           {/* 最近登录与注册时间 */}
-                          <td className="py-4 pr-5 pl-8 align-middle whitespace-nowrap">
-                            <div className="font-mono text-[12px] text-foreground">
-                              {formatTimestampMinutes(u.last_login_at_ms)}
-                            </div>
-                            <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                              {t("注册 {{time}}", { time: formatTimestampMinutes(u.created_at_ms) })}
-                            </div>
+                          <td
+                            title={t("注册 {{time}}", { time: formatTimestampMinutes(u.created_at_ms) })}
+                            className="px-4 py-3 pl-8 align-middle font-mono text-[12px] whitespace-nowrap text-muted-foreground"
+                          >
+                            {formatTimestampMinutes(u.last_login_at_ms)}
                           </td>
 
                           {/* 操作 */}
-                          <td className="px-5 py-4 text-right align-middle whitespace-nowrap">
+                          <td className="px-5 py-3 text-right align-middle whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-2">
-                              <Button
-                                size="xs"
-                                variant="outline"
-                                onClick={() => setDetailUser(u)}
-                              >
-                                <ReceiptTextIcon />
-                                {t("流水")}
-                              </Button>
                               <Button
                                 size="xs"
                                 variant="outline"
@@ -757,48 +677,71 @@ export function AdminUsersPage() {
                                 <CoinsIcon />
                                 {t("调账")}
                               </Button>
-                              {isSuper && !isSelf && !isDisabled && u.role !== "admin" && (
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  onClick={() =>
-                                    setGrantTarget({ user_id: u.id, email: u.email, access: null })
+                              <Menu>
+                                <MenuTrigger
+                                  render={
+                                    <Button
+                                      size="xs"
+                                      variant="outline"
+                                      aria-label={t("「{{name}}」的更多操作", { name: u.email })}
+                                    >
+                                      <EllipsisIcon />
+                                      {t("更多")}
+                                    </Button>
                                   }
-                                >
-                                  <ShieldPlusIcon />
-                                  {t("设为管理员")}
-                                </Button>
-                              )}
-                              {isDisabled ? (
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  className="text-success hover:border-success/40 hover:bg-success/10 hover:text-success"
-                                  disabled={u.role === "admin" && !isSuper}
-                                  onClick={() => setStatusToggleTarget(u)}
-                                >
-                                  <Undo2Icon />
-                                  {t("启用")}
-                                </Button>
-                              ) : (
-                                <Button
-                                  size="xs"
-                                  variant="outline"
-                                  disabled={u.role === "admin" || isSelf}
-                                  title={
-                                    isSelf
-                                      ? t("不能禁用自己的账号")
-                                      : u.role === "admin"
-                                        ? t("管理员账号受保护，不能在列表直接禁用")
-                                        : t("禁用账号并踢出全部在线会话")
-                                  }
-                                  className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                                  onClick={() => setStatusToggleTarget(u)}
-                                >
-                                  <BanIcon />
-                                  {t("禁用")}
-                                </Button>
-                              )}
+                                />
+                                <MenuContent>
+                                  <MenuItem onClick={() => setDetailUser(u)}>
+                                    <ReceiptTextIcon />
+                                    {t("详情与流水")}
+                                  </MenuItem>
+                                  {isSuper && !isSelf && !isDisabled && u.role !== "admin" && (
+                                    <MenuItem
+                                      onClick={() =>
+                                        setGrantTarget({ user_id: u.id, email: u.email, access: null })
+                                      }
+                                    >
+                                      <ShieldPlusIcon />
+                                      {t("设为管理员")}
+                                    </MenuItem>
+                                  )}
+                                  {grant && !isSelf && (
+                                    <>
+                                      <MenuItem
+                                        disabled={isDisabled}
+                                        onClick={() =>
+                                          setGrantTarget({ user_id: u.id, email: u.email, access: grant })
+                                        }
+                                      >
+                                        <ShieldCheckIcon />
+                                        {t("修改权限")}
+                                      </MenuItem>
+                                      <MenuItem tone="destructive" onClick={() => setRevokeTarget(grant)}>
+                                        <UserMinusIcon />
+                                        {t("移除管理员")}
+                                      </MenuItem>
+                                    </>
+                                  )}
+                                  {isDisabled ? (
+                                    <MenuItem
+                                      disabled={u.role === "admin" && !isSuper}
+                                      onClick={() => setStatusToggleTarget(u)}
+                                    >
+                                      <Undo2Icon />
+                                      {t("启用账号")}
+                                    </MenuItem>
+                                  ) : (
+                                    <MenuItem
+                                      tone="destructive"
+                                      disabled={u.role === "admin" || isSelf}
+                                      onClick={() => setStatusToggleTarget(u)}
+                                    >
+                                      <BanIcon />
+                                      {t("禁用账号")}
+                                    </MenuItem>
+                                  )}
+                                </MenuContent>
+                              </Menu>
                             </div>
                           </td>
                         </tr>
@@ -820,53 +763,46 @@ export function AdminUsersPage() {
               <Input
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
-                placeholder={t("搜索流水 ID、用户邮箱、关联单号 ref_id 或备注...")}
+                placeholder={t("搜索流水 ID、用户邮箱、关联单号或备注…")}
                 className="h-9 pl-8 text-xs"
               />
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl border bg-muted/40 p-0.5 text-xs">
-                {(
-                  [
-                    ["all", t("全部钱包")],
-                    ["consumer", t("消费钱包")],
-                    ["merchant", t("商户收益")],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setLedgerWalletFilter(key)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                      ledgerWalletFilter === key
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Select value={ledgerWalletFilter} onValueChange={(next) => next && setLedgerWalletFilter(next)}>
+                <SelectTrigger aria-label={t("按钱包筛选")} className="h-9 w-auto min-w-28">
+                  <SelectValue>
+                    {(value: keyof typeof WALLET_LABEL | null) => WALLET_LABEL[value ?? "all"]}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(WALLET_LABEL) as (keyof typeof WALLET_LABEL)[]).map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {WALLET_LABEL[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
-              <div className="inline-flex flex-wrap rounded-xl border bg-muted/40 p-0.5 text-xs">
-                {LEDGER_GROUP_OPTIONS.map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setLedgerGroupFilter(key)}
-                    className={cn(
-                      "cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors",
-                      ledgerGroupFilter === key
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Select
+                value={ledgerGroupFilter}
+                onValueChange={(next) => next && setLedgerGroupFilter(next)}
+              >
+                <SelectTrigger aria-label={t("按类型筛选")} className="h-9 w-auto min-w-28">
+                  <SelectValue>
+                    {(value: "all" | LedgerGroup | null) =>
+                      LEDGER_GROUP_OPTIONS.find(([key]) => key === value)?.[1] ?? t("全部类型")
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {LEDGER_GROUP_OPTIONS.map(([key, label]) => (
+                    <SelectItem key={key} value={key}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -896,12 +832,12 @@ export function AdminUsersPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">{t("流水 ID / 记账时间")}</th>
-                      <th className="px-4 py-3 font-medium">{t("用户账号")}</th>
-                      <th className="px-4 py-3 font-medium">{t("钱包与业务类型")}</th>
-                      <th className="px-4 py-3 text-right font-medium">{t("变动金额")}</th>
-                      <th className="px-4 py-3 text-right font-medium">{t("变动后余额")}</th>
-                      <th className="px-4 py-3 font-medium">{t("关联单号与备注")}</th>
+                      <th className="px-4 py-3 font-medium">{t("时间")}</th>
+                      <th className="px-4 py-3 font-medium">{t("用户")}</th>
+                      <th className="px-4 py-3 font-medium">{t("类型")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("金额")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("余额")}</th>
+                      <th className="px-4 py-3 font-medium">{t("说明")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -910,11 +846,11 @@ export function AdminUsersPage() {
                       return (
                         <tr key={entry.id} className="transition-colors hover:bg-muted/25">
                           <td className="px-4 py-3 align-top whitespace-nowrap">
-                            <div className="font-mono font-semibold text-foreground">
-                              #{entry.id}
+                            <div className="font-mono text-foreground">
+                              {formatTimestampMinutes(entry.created_at_ms)}
                             </div>
                             <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                              {formatTimestampMinutes(entry.created_at_ms)}
+                              #{entry.id}
                             </div>
                           </td>
                           <td className="px-4 py-3 align-top whitespace-nowrap">
@@ -979,11 +915,6 @@ export function AdminUsersPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card/60 px-4 py-2.5 text-[12px] text-muted-foreground">
-        <CheckCircle2Icon className="size-3.5 text-primary" />
-        {t("禁用账号会同时清除该用户的全部登录会话；人工调账在同一事务内更新余额并追加一条不可修改的账本流水，关联单号用于防重复记账。")}
-      </div>
-
       {/* 用户详情与双钱包流水弹窗 */}
       <UserWalletDetailDialog
         key={detailUser?.id ?? "none"}
@@ -1039,12 +970,24 @@ export function AdminUsersPage() {
           target={grantTarget}
           onClose={() => setGrantTarget(null)}
           onSaved={() => {
-            const id = grantTarget.user_id
             setGrantTarget(null)
-            void refreshUser(id)
+            reload()
           }}
         />
       )}
+
+      {revokeTarget && (
+        <AdminRevokeDialog
+          target={revokeTarget}
+          onClose={() => setRevokeTarget(null)}
+          onRevoked={() => {
+            setRevokeTarget(null)
+            reload()
+          }}
+        />
+      )}
+
+      {logsOpen && <AdminGrantLogsDialog onClose={() => setLogsOpen(false)} />}
 
       {/* 仅踢出全部会话二次确认 */}
       <ConfirmDialog

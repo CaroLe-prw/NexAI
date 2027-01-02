@@ -141,7 +141,7 @@ export function createDefaultRouting(
       bindings: initialChannelIds.map((channel_id) => ({ channel_id, weight: 1 })),
       dispatch_strategy: "session_first",
       max_acceptable_multiplier: 1.0,
-      auto_fallback: false,
+      auto_fallback: mode === "smart",
       fallback_min_multiplier: null,
     },
     max_image_price_micros: null,

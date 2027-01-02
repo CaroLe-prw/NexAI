@@ -2,18 +2,15 @@ import {
   AlertTriangleIcon,
   BanIcon,
   CheckCircle2Icon,
-  CheckIcon,
   LayersIcon,
+  Loader2Icon,
   NetworkIcon,
   PercentIcon,
-  Loader2Icon,
   RefreshCwIcon,
   SearchIcon,
-  ShieldCheckIcon,
   StoreIcon,
   TagIcon,
   Undo2Icon,
-  XCircleIcon,
 } from "lucide-react"
 import { useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router"
@@ -29,12 +26,11 @@ import { Pagination } from "@/components/ui/pagination"
 import {
   formatMultiplierFromBps,
   formatPercentFromBps,
-  formatTimestampMinutes,
   formatUnitPrice,
   percentInputToBps,
 } from "@/lib/format"
 import { errorMessage } from "@/lib/api"
-import { formatCheckedAt, netMultiplierBps } from "@/lib/channels"
+import { formatCheckedAt, netMultiplierBps, PROTOCOL_META } from "@/lib/channels"
 import { localized, t } from "@/lib/i18n"
 import { imagePricesText } from "@/lib/image-prices"
 import { getNextMerchantSlug } from "@/lib/merchants"
@@ -54,6 +50,7 @@ import {
   type MerchantStatus,
 } from "./admin-mock-context"
 import { ChannelTiersPanel } from "./channel-tiers-panel"
+import { MerchantRow } from "./merchant-row"
 
 type SupplyTab = "merchants" | "listings" | "channels" | "tiers"
 
@@ -382,10 +379,7 @@ export function AdminMerchantsPage() {
     <div className="space-y-5">
       {/* 页头 */}
       <div>
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("商户与算力供给监管")}</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {t("审核算力供应商资质、差异化设置平台抽成（fee_bps）、巡检在售模型倍率与上游渠道健康度")}
-        </p>
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("商户与供给")}</h1>
       </div>
 
       {/* 顶部子标签页 */}
@@ -402,7 +396,7 @@ export function AdminMerchantsPage() {
             )}
           >
             <StoreIcon className="size-3.5" />
-            <span>{t("商户入驻与抽成")}</span>
+            <span>{t("商户")}</span>
             {pendingCount > 0 && (
               <span
                 className={cn(
@@ -428,7 +422,7 @@ export function AdminMerchantsPage() {
             )}
           >
             <TagIcon className="size-3.5" />
-            <span>{t("在售报价监管")}</span>
+            <span>{t("报价")}</span>
             <span
               className={cn(
                 "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -450,7 +444,7 @@ export function AdminMerchantsPage() {
             )}
           >
             <NetworkIcon className="size-3.5" />
-            <span>{t("上游渠道巡检")}</span>
+            <span>{t("渠道")}</span>
             {unhealthyCount > 0 && (
               <span
                 className={cn(
@@ -485,7 +479,7 @@ export function AdminMerchantsPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("搜索商户名、slug、模型或渠道…")}
+            placeholder={t("搜索商户、模型或渠道…")}
             className="h-9 bg-card pl-8.5 text-xs"
           />
         </div>
@@ -501,7 +495,7 @@ export function AdminMerchantsPage() {
               <span className="font-mono font-semibold text-foreground">
                 {platformFeeBps === null
                   ? t("加载中…")
-                  : `${formatPercentFromBps(platformFeeBps)} (${platformFeeBps} bps)`}
+                  : formatPercentFromBps(platformFeeBps)}
               </span>
               <span className="hidden text-[12px] text-muted-foreground sm:inline">
                 {t("修改后统一覆盖所有商户，新申请也按此比例")}
@@ -567,135 +561,26 @@ export function AdminMerchantsPage() {
                 {merchantsLoading ? t("商户列表加载中…") : t("暂无符合条件的商户")}
               </div>
             )}
-            {merchantPages.items.map((m) => {
-              const statusMeta = MERCHANT_STATUS_META[m.status]
-              return (
-                <div
-                  key={m.id}
-                  className="rounded-2xl border bg-card p-4 shadow-2xs transition-colors hover:border-border/80"
-                >
-                  <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-                    <div className="min-w-0 flex-1 space-y-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-foreground">{m.name}</span>
-                        {m.slug ? (
-                          <code className="rounded-md border bg-muted px-2 py-0.5 font-mono text-xs text-foreground">
-                            {m.slug}
-                          </code>
-                        ) : (
-                          m.status === "pending" && (
-                            <span className="rounded-md border border-dashed px-2 py-0.5 text-[12px] text-muted-foreground">
-                              {t("待分配前缀")}
-                            </span>
-                          )
-                        )}
-                        <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
-                        <Badge variant="outline" className="font-mono">
-                          {t("抽成 {{percent}} ({{fee_bps}} bps)", { percent: formatPercentFromBps(m.fee_bps), fee_bps: m.fee_bps })}
-                        </Badge>
-                      </div>
-
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        {m.description || t("未填写算力资质说明")}
-                      </p>
-
-                      <div className="flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-muted-foreground">
-                        <span>{t("归属账号：{{owner_email}}", { owner_email: m.owner_email })}</span>
-                        <span>{t("商务联系：")}{m.contact_email || "—"}</span>
-                        <span>{t("申请时间：{{time}}", { time: formatTimestampMinutes(m.created_at_ms) })}</span>
-                        {m.reviewed_at_ms !== null && (
-                          <span>{t("最近审核：{{time}}", { time: formatTimestampMinutes(m.reviewed_at_ms) })}</span>
-                        )}
-                      </div>
-
-                      {m.reject_reason && (
-                        <div className="flex items-start gap-2 rounded-xl border border-destructive/25 bg-destructive/6 px-3 py-2 text-xs text-destructive">
-                          <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0" />
-                          <span>
-                            {m.status === "suspended" ? t("封禁原因：") : t("驳回原因：")}
-                            {m.reject_reason}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex shrink-0 flex-col items-start justify-between gap-3 border-t pt-3 lg:items-end lg:border-t-0 lg:pt-0">
-                      {(m.status === "approved" || m.status === "suspended") && (
-                        <div className="text-left text-xs lg:text-right">
-                          <div className="text-[12px] text-muted-foreground">{t("渠道 / 报价")}</div>
-                          <div className="font-mono font-semibold">
-                            {m.channel_count} / {m.listing_count}
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {m.status === "pending" && (
-                          <>
-                            <Button
-                              size="sm"
-                              onClick={() => openFeeModal(m, "approve")}
-                            >
-                              <CheckIcon data-icon="inline-start" />
-                              {t("审核通过", { context: "action" })}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              onClick={() => {
-                                setRejectTarget(m)
-                                setRejectReason("")
-                              }}
-                            >
-                              <XCircleIcon data-icon="inline-start" />
-                              {t("驳回申请")}
-                            </Button>
-                          </>
-                        )}
-
-                        {m.status === "approved" && (
-                          <>
-                            <Button
-                              size="xs"
-                              variant="outline"
-                              onClick={() => openFeeModal(m, "edit-fee")}
-                            >
-                              <PercentIcon />
-                              {t("调整抽成")}
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="destructive"
-                              onClick={() => setSuspendTarget({ merchant: m, suspend: true })}
-                            >
-                              <BanIcon />
-                              {t("封禁商户")}
-                            </Button>
-                          </>
-                        )}
-
-                        {m.status === "suspended" && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() => setSuspendTarget({ merchant: m, suspend: false })}
-                          >
-                            <Undo2Icon />
-                            {t("解除封禁")}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
             {merchantPages.total > 0 && (
-              <Pagination
-                list={merchantPages}
-                unit={t("家")}
-                className="rounded-2xl border bg-card shadow-2xs"
-              />
+              <div className="overflow-hidden rounded-2xl border bg-card shadow-2xs">
+                <div className="divide-y">
+                  {merchantPages.items.map((m) => (
+                    <MerchantRow
+                      key={m.id}
+                      merchant={m}
+                      status={MERCHANT_STATUS_META[m.status]}
+                      onApprove={() => openFeeModal(m, "approve")}
+                      onReject={() => {
+                        setRejectTarget(m)
+                        setRejectReason("")
+                      }}
+                      onEditFee={() => openFeeModal(m, "edit-fee")}
+                      onSuspend={(suspend) => setSuspendTarget({ merchant: m, suspend })}
+                    />
+                  ))}
+                </div>
+                <Pagination list={merchantPages} unit={t("家")} />
+              </div>
             )}
           </div>
         </div>
@@ -747,20 +632,18 @@ export function AdminMerchantsPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b bg-muted/40 text-muted-foreground">
-                    <th className="px-5 py-3 font-medium">{t("所属商户")}</th>
-                    <th className="px-4 py-3 font-medium">{t("标准模型 / 上游映射")}</th>
-                    <th className="px-4 py-3 font-medium">{t("绑定渠道")}</th>
-                    <th className="px-4 py-3 font-medium">{t("用户倍率 / 商户实得 (折算输入/输出)")}</th>
-                    <th className="px-4 py-3 font-medium">{t("限流")}</th>
-                    <th className="px-4 py-3 font-medium">{t("今日请求 / TTFT")}</th>
+                    <th className="px-5 py-3 font-medium">{t("模型")}</th>
+                    <th className="px-4 py-3 font-medium">{t("商户 / 渠道")}</th>
+                    <th className="px-4 py-3 font-medium">{t("价格")}</th>
+                    <th className="px-4 py-3 font-medium">{t("今日请求")}</th>
                     <th className="px-4 py-3 font-medium">{t("状态")}</th>
-                    <th className="px-5 py-3 text-right font-medium">{t("监管操作")}</th>
+                    <th className="px-5 py-3 text-right font-medium">{t("操作")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filteredListings.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="px-5 py-10 text-center text-muted-foreground">
+                      <td colSpan={6} className="px-5 py-10 text-center text-muted-foreground">
                         {listingsLoading ? (
                           <span className="inline-flex items-center gap-2">
                             <Loader2Icon className="size-4 animate-spin" />
@@ -782,17 +665,7 @@ export function AdminMerchantsPage() {
 
                     return (
                       <tr key={item.id} className="transition-colors hover:bg-muted/30">
-                        <td className="px-5 py-3.5">
-                          <div className="font-semibold text-foreground">{item.merchant_name}</div>
-                          <div className="font-mono text-[12px] text-muted-foreground">
-                            {item.merchant_slug || t("未分配前缀")}
-                            {item.merchant_status === "suspended" && (
-                              <span className="ml-1 text-destructive">{t("· 已封禁")}</span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3.5">
+                        <td className="px-5 py-3">
                           <div className="flex items-center gap-1.5 font-medium text-foreground">
                             {item.base_model_id}
                             {!item.base_model_active && (
@@ -801,16 +674,25 @@ export function AdminMerchantsPage() {
                               </Badge>
                             )}
                           </div>
-                          <div className="font-mono text-[12px] text-muted-foreground">
-                            → {item.upstream_model}
-                          </div>
+                          {item.upstream_model !== item.base_model_id && (
+                            <div className="font-mono text-[12px] text-muted-foreground">
+                              → {item.upstream_model}
+                            </div>
+                          )}
                         </td>
 
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1.5">
+                        <td className="px-4 py-3">
+                          <div className="text-foreground">
+                            {item.merchant_name}
+                            {item.merchant_slug ? ` (${item.merchant_slug})` : ""}
+                            {item.merchant_status === "suspended" && (
+                              <span className="ml-1 text-destructive">{t("· 已封禁")}</span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-muted-foreground">
                             <span
                               className={cn(
-                                "size-2 rounded-full",
+                                "size-1.5 rounded-full",
                                 item.channel_status === "active"
                                   ? "bg-success"
                                   : item.channel_status === "unhealthy"
@@ -818,11 +700,11 @@ export function AdminMerchantsPage() {
                                     : "bg-muted-foreground",
                               )}
                             />
-                            <span className="font-mono text-[12px]">{item.channel_name}</span>
+                            {item.channel_name}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-3">
                           <div className="flex items-center gap-1.5">
                             <Badge variant="success" className="font-mono">
                               {item.is_image ? t("按张计价") : formatMultiplierFromBps(item.multiplier_bps)}
@@ -840,20 +722,19 @@ export function AdminMerchantsPage() {
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5 font-mono text-[12px]">
-                          <div className="text-muted-foreground">
-                            {item.rpm_limit ? `${item.rpm_limit} RPM` : t("不限 RPM")}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3.5 font-mono">
+                        <td className="px-4 py-3 font-mono">
                           <div>{item.today_requests.toLocaleString("en-US")}</div>
                           <div className="text-[12px] text-muted-foreground">
-                            {item.avg_ttft_ms !== null ? `${item.avg_ttft_ms}ms` : "—"}
+                            {[
+                              item.avg_ttft_ms !== null ? t("首字 {{ms}}ms", { ms: item.avg_ttft_ms }) : null,
+                              item.rpm_limit ? `${item.rpm_limit} RPM` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "—"}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-3">
                           {item.status === "active" && <Badge variant="success">{t("在售")}</Badge>}
                           {item.status === "paused" && <Badge variant="secondary">{t("商户暂停")}</Badge>}
                           {item.status === "banned" && (
@@ -868,7 +749,7 @@ export function AdminMerchantsPage() {
                           )}
                         </td>
 
-                        <td className="px-5 py-3.5 text-right">
+                        <td className="px-5 py-3 text-right">
                           {item.status !== "banned" ? (
                             <Button
                               size="xs"
@@ -937,10 +818,6 @@ export function AdminMerchantsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-                <ShieldCheckIcon className="size-3.5 text-success" />
-                {t("上游密钥均以 AES-256-GCM 密文存储，管理后台仅展示脱敏前缀")}
-              </span>
               <Button
                 size="xs"
                 variant="ghost"
@@ -958,19 +835,17 @@ export function AdminMerchantsPage() {
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b bg-muted/40 text-muted-foreground">
-                    <th className="px-5 py-3 font-medium">{t("渠道名称 / 所属商户")}</th>
-                    <th className="px-4 py-3 font-medium">{t("协议 & 接口地址")}</th>
-                    <th className="px-4 py-3 font-medium">{t("脱敏密钥")}</th>
-                    <th className="px-4 py-3 font-medium">{t("RPM 上限")}</th>
-                    <th className="px-4 py-3 font-medium">{t("状态 / 异常详情")}</th>
-                    <th className="px-4 py-3 font-medium">{t("测速延迟")}</th>
-                    <th className="px-5 py-3 text-right font-medium">{t("探针操作")}</th>
+                    <th className="px-5 py-3 font-medium">{t("渠道")}</th>
+                    <th className="px-4 py-3 font-medium">{t("接口地址")}</th>
+                    <th className="px-4 py-3 font-medium">{t("状态")}</th>
+                    <th className="px-4 py-3 font-medium">{t("测速")}</th>
+                    <th className="px-5 py-3 text-right font-medium">{t("操作")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {filteredChannels.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-5 py-10 text-center text-muted-foreground">
+                      <td colSpan={5} className="px-5 py-10 text-center text-muted-foreground">
                         {channelsLoading ? (
                           <span className="inline-flex items-center gap-2">
                             <Loader2Icon className="size-4 animate-spin" />
@@ -989,7 +864,7 @@ export function AdminMerchantsPage() {
                   {channelPages.items.map((ch) => {
                     return (
                       <tr key={ch.id} className="transition-colors hover:bg-muted/30">
-                        <td className="px-5 py-3.5">
+                        <td className="px-5 py-3">
                           <div className="flex items-center gap-1.5 font-mono font-semibold text-foreground">
                             <ProviderIcon
                               provider={ch.tier_vendor ?? ch.protocol}
@@ -1004,24 +879,22 @@ export function AdminMerchantsPage() {
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5">
-                          <Badge variant="outline" className="font-mono uppercase">
-                            {ch.protocol}
-                          </Badge>
-                          <div className="mt-1 font-mono text-[12px] text-muted-foreground">
+                        <td className="px-4 py-3">
+                          <div className="font-mono text-[12px] break-all text-foreground">
                             {ch.base_url}
+                          </div>
+                          <div className="mt-0.5 font-mono text-[12px] text-muted-foreground">
+                            {[
+                              PROTOCOL_META[ch.protocol].label,
+                              ch.api_key_hint,
+                              ch.rpm_limit ? `${ch.rpm_limit.toLocaleString("en-US")} RPM` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </div>
                         </td>
 
-                        <td className="px-4 py-3.5 font-mono text-[12px] text-muted-foreground">
-                          {ch.api_key_hint}
-                        </td>
-
-                        <td className="px-4 py-3.5 font-mono">
-                          {ch.rpm_limit ? `${ch.rpm_limit.toLocaleString("en-US")}` : t("不限")}
-                        </td>
-
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-3">
                           {ch.status === "active" && (
                             <Badge variant="success">
                               <CheckCircle2Icon />
@@ -1044,7 +917,7 @@ export function AdminMerchantsPage() {
                           {ch.status === "disabled" && <Badge variant="secondary">{t("已停用")}</Badge>}
                         </td>
 
-                        <td className="px-4 py-3.5 font-mono">
+                        <td className="px-4 py-3 font-mono">
                           <div
                             className={cn(
                               "font-semibold",
@@ -1060,7 +933,7 @@ export function AdminMerchantsPage() {
                           </div>
                         </td>
 
-                        <td className="px-5 py-3.5 text-right">
+                        <td className="px-5 py-3 text-right">
                           <Button
                             size="xs"
                             variant="outline"
@@ -1154,7 +1027,7 @@ export function AdminMerchantsPage() {
                       {t("平台抽成")}{" "}
                       {platformFeeBps === null
                         ? "—"
-                        : `${formatPercentFromBps(platformFeeBps)} (${platformFeeBps} bps)`}
+                        : formatPercentFromBps(platformFeeBps)}
                       {t("，修改平台抽成时会被统一覆盖")}
                     </span>
                     <span className="font-mono">

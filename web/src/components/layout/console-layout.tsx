@@ -56,6 +56,10 @@ import { useAuth } from "@/providers/auth-context"
 import { useTheme } from "@/providers/theme-context"
 import { useToast } from "@/providers/toast-context"
 
+type Workspace = "user" | "merchant" | "admin"
+
+type NavGroup = { title: string | null; items: NavItem[] }
+
 type NavItem = {
   to: string
   label: string
@@ -196,8 +200,10 @@ export function ConsoleLayout() {
     },
   ]
 
-  const allAdminItems: NavItem[] = [
+  const adminOverview: NavItem[] = [
     { to: "/console/admin", label: t("运营总览"), icon: LayoutDashboardIcon, end: true },
+  ]
+  const adminSupply: NavItem[] = [
     { to: "/console/admin/models", label: t("模型与定价"), icon: BoxesIcon },
     {
       to: "/console/admin/merchants",
@@ -207,6 +213,8 @@ export function ConsoleLayout() {
       badgeTone: unhealthyChannelsCount > 0 ? "destructive" : "warning",
     },
     { to: "/console/admin/quality", label: t("质量检测"), icon: ShieldCheckIcon },
+  ]
+  const adminFunds: NavItem[] = [
     { to: "/console/admin/users", label: t("用户与钱包"), icon: UsersIcon },
     {
       to: "/console/admin/finance",
@@ -215,48 +223,90 @@ export function ConsoleLayout() {
       badge: pendingWithdrawalCount || undefined,
       badgeTone: "warning",
     },
+    { to: "/console/admin/logs", label: t("调用日志"), icon: FileSearchIcon },
+  ]
+  const adminSystem: NavItem[] = [
     { to: "/console/admin/notices", label: t("通知管理"), icon: MegaphoneIcon },
     { to: "/console/admin/payment-config", label: t("系统设置"), icon: SlidersHorizontalIcon },
-    { to: "/console/admin/logs", label: t("全局调用日志"), icon: FileSearchIcon },
   ]
-  const adminItems = allAdminItems.filter((item) => canOpenAdminPath(user, item.to))
-
-  const customItems: NavItem[] = (consoleMenus?.items ?? []).map((menu) => ({
-    to: customMenuPath(menu.id),
-    label: menu.name,
-    iconSvg: menu.icon_svg,
-    externalUrl: menu.open_mode === "window" ? menu.url : undefined,
+  const adminGroups: NavGroup[] = [
+    { title: null, items: adminOverview },
+    { title: t("供给"), items: adminSupply },
+    { title: t("用户与资金"), items: adminFunds },
+    { title: t("系统"), items: adminSystem },
+  ].map((group) => ({
+    ...group,
+    items: group.items.filter((item) => canOpenAdminPath(user, item.to)),
   }))
 
-  const allGroups = [
-    { title: t("开发者"), items: developerItems, adminOnly: false },
-    {
-      title: t("账号"),
-      items: referralVisible ? [...ACCOUNT_ITEMS, REFERRAL_ITEM] : ACCOUNT_ITEMS,
-      adminOnly: false,
-    },
-    ...(customItems.length > 0
-      ? [{ title: t("更多服务"), items: customItems, adminOnly: false }]
-      : []),
-    ...(isMerchantActive ? [{ title: t("商户中心"), items: merchantItems, adminOnly: false }] : []),
-    ...(isRealAdmin ? [{ title: t("平台管理"), items: adminItems, adminOnly: true }] : []),
-  ]
-
-  let currentSection = t("控制台")
-  let currentPage = t("总览")
-  for (const group of allGroups) {
-    for (const item of group.items) {
-      const matched = item.end
-        ? location.pathname === item.to
-        : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
-      if (matched) {
-        currentSection = group.title
-        currentPage = item.label
-      }
+  function customGroup(workspace: Workspace): NavGroup {
+    return {
+      title: t("更多服务"),
+      items: (consoleMenus?.items ?? [])
+        .filter((menu) => {
+          if (menu.audience === "admin" && isRealAdmin) return workspace === "admin"
+          if (menu.audience === "merchant" && isMerchantActive) return workspace === "merchant"
+          return workspace === "user"
+        })
+        .map((menu) => ({
+          to: customMenuPath(menu.id),
+          label: menu.name,
+          iconSvg: menu.icon_svg,
+          externalUrl: menu.open_mode === "window" ? menu.url : undefined,
+        })),
     }
   }
 
+  const workspaces: { key: Workspace; label: string; groups: NavGroup[] }[] = [
+    {
+      key: "user" as const,
+      label: t("用户", { context: "workspace" }),
+      groups: [
+        { title: t("开发者"), items: developerItems },
+        {
+          title: t("账号"),
+          items: referralVisible ? [...ACCOUNT_ITEMS, REFERRAL_ITEM] : ACCOUNT_ITEMS,
+        },
+        customGroup("user"),
+      ],
+    },
+    ...(isMerchantActive
+      ? [
+          {
+            key: "merchant" as const,
+            label: t("商户", { context: "workspace" }),
+            groups: [{ title: null, items: merchantItems }, customGroup("merchant")],
+          },
+        ]
+      : []),
+    ...(isRealAdmin
+      ? [
+          {
+            key: "admin" as const,
+            label: t("管理后台"),
+            groups: [...adminGroups, customGroup("admin")],
+          },
+        ]
+      : []),
+  ].map((space) => ({ ...space, groups: space.groups.filter((group) => group.items.length > 0) }))
+
   const isOnAdminRoute = location.pathname.startsWith("/console/admin")
+  const isCurrent = (item: NavItem) =>
+    location.pathname === item.to || (!item.end && location.pathname.startsWith(`${item.to}/`))
+  const pathWorkspace: Workspace = isOnAdminRoute ? "admin" : "user"
+  const activeSpace =
+    workspaces.find((space) => space.groups.some((group) => group.items.some(isCurrent))) ??
+    workspaces.find((space) => space.key === pathWorkspace) ??
+    workspaces[0]
+  const currentPage =
+    activeSpace.groups.flatMap((group) => group.items).find(isCurrent)?.label ?? t("总览")
+  const hasPending = (groups: NavGroup[]) =>
+    groups.some((group) => group.items.some((item) => typeof item.badge === "number"))
+
+  function openWorkspace(groups: NavGroup[]) {
+    const first = groups.flatMap((group) => group.items).find((item) => !item.externalUrl)
+    if (first) navigate(first.to)
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -277,23 +327,49 @@ export function ConsoleLayout() {
         </button>
       </div>
 
+      {workspaces.length > 1 && (
+        <div
+          role="group"
+          aria-label={t("切换界面")}
+          className="mx-3 mt-3 flex shrink-0 gap-1 rounded-lg bg-muted/70 p-1"
+        >
+          {workspaces.map((space) => {
+            const active = space.key === activeSpace.key
+            return (
+              <button
+                key={space.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => !active && openWorkspace(space.groups)}
+                className={cn(
+                  "relative flex-1 cursor-pointer rounded-md px-1.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors",
+                  active
+                    ? "bg-card text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {space.label}
+                {!active && hasPending(space.groups) && (
+                  <span
+                    role="img"
+                    aria-label={t("有待处理事项")}
+                    className="absolute top-1 right-1 size-1.5 rounded-full bg-warning"
+                  />
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-        {allGroups.map((group) => (
-          <div
-            key={group.title}
-            className={cn(group.adminOnly && "border-t border-sidebar-border pt-4")}
-          >
-            <div className="mb-1.5 flex items-center justify-between px-2.5">
-              <span className="text-[12px] font-semibold tracking-wider text-muted-foreground uppercase">
+        {activeSpace.groups.map((group) => (
+          <div key={group.title ?? activeSpace.key}>
+            {group.title && (
+              <div className="mb-1.5 px-2.5 text-[12px] font-semibold tracking-wider text-muted-foreground uppercase">
                 {group.title}
-              </span>
-              {group.adminOnly && (
-                <span className="inline-flex items-center gap-1 rounded bg-primary/12 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-primary">
-                  <ShieldCheckIcon className="size-3" />
-                  ADMIN
-                </span>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="space-y-0.5">
               {group.items.map((item) => {
@@ -429,7 +505,7 @@ export function ConsoleLayout() {
               <MenuIcon className="size-4" />
             </Button>
             <div className="flex items-center gap-1.5 truncate text-xs">
-              <span className="text-muted-foreground">{currentSection}</span>
+              <span className="text-muted-foreground">{activeSpace.label}</span>
               <span className="text-muted-foreground/50">/</span>
               <span className="truncate font-semibold text-foreground">{currentPage}</span>
             </div>

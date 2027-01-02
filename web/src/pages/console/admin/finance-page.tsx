@@ -3,21 +3,19 @@ import {
   BanknoteIcon,
   CheckCircle2Icon,
   CheckIcon,
-  ClockIcon,
   CopyIcon,
   CreditCardIcon,
   EyeIcon,
   Loader2Icon,
   RefreshCwIcon,
   SearchIcon,
-  ShieldAlertIcon,
-  StoreIcon,
   TicketIcon,
   XCircleIcon,
 } from "lucide-react"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import { useSearchParams } from "react-router"
 
+import { StatStrip } from "@/components/stat-strip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -73,6 +71,38 @@ const textareaClass =
 
 function merchantLabel(w: Withdrawal) {
   return w.merchant_slug ? `${w.merchant_name} (${w.merchant_slug})` : w.merchant_name
+}
+
+function AccountInfo({
+  entries,
+  copiedText,
+  onCopy,
+}: {
+  entries: Withdrawal["account_info"]
+  copiedText: string | null
+  onCopy: (text: string, label: string) => Promise<void>
+}) {
+  return entries.map((entry) => (
+    <div key={entry.key} className="flex items-center justify-between gap-2 text-[12px]">
+      <span className="shrink-0 text-muted-foreground">{entry.label}</span>
+      <span className="flex min-w-0 items-center gap-1">
+        <span className="font-mono font-medium break-all text-foreground">{entry.value}</span>
+        <button
+          type="button"
+          title={t("复制")}
+          aria-label={t("复制{{label}}", { label: entry.label })}
+          onClick={() => void onCopy(entry.value, entry.label)}
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          {copiedText === entry.value ? (
+            <CheckIcon className="size-3 text-success" />
+          ) : (
+            <CopyIcon className="size-3" />
+          )}
+        </button>
+      </span>
+    </div>
+  ))
 }
 
 export function AdminFinancePage() {
@@ -259,10 +289,7 @@ export function AdminFinancePage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("财务与提现审核")}</h1>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {t("处理商户收益提现工作流（冻结 → 审核通过 → 确认打款核销 / 驳回解冻），按渠道交易号检索核对全平台用户充值订单")}
-          </p>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("财务审核")}</h1>
         </div>
 
         <Button size="sm" variant="outline" onClick={refreshAll}>
@@ -271,73 +298,37 @@ export function AdminFinancePage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("待审核提现申请")}</span>
-            <ClockIcon className="size-4 text-warning" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">{pendingCount}</span>
-            <span className="text-xs text-muted-foreground">{t("笔待审批")}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="text-muted-foreground">{t("冻结总额")}</span>
-            <span className="font-mono font-semibold text-warning">
-              {formatUsdFromMicros(stats?.pending_micros ?? 0)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("待打款队列")}</span>
-            <BanknoteIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-bold text-foreground">{approvedCount}</span>
-            <span className="text-xs text-muted-foreground">{t("笔已审待付")}</span>
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px]">
-            <span className="text-muted-foreground">{t("待核销总额")}</span>
-            <span className="font-mono font-semibold text-primary">
-              {formatUsdFromMicros(stats?.approved_micros ?? 0)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("累计已打款提现")}</span>
-            <CheckCircle2Icon className="size-4 text-success" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-foreground">
-            {formatUsdFromMicros(stats?.paid_micros ?? 0)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("已完成 {{value}} 笔", { value: stats?.paid_count ?? 0 })}</span>
-            <span className="font-mono">
-              {t("提现费 {{amount}}", { amount: formatUsdFromMicros(stats?.paid_fee_micros ?? 0) })}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border bg-card p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>{t("用户在线充值入账")}</span>
-            <CreditCardIcon className="size-4 text-primary" />
-          </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-success">
-            {formatUsdFromMicros(stats?.recharge_paid_micros ?? 0)}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-[12px] text-muted-foreground">
-            <span>{t("成功 {{value}} 笔", { value: stats?.recharge_paid_count ?? 0 })}</span>
-            <span>
-              {t("待付 {{value}} · 退款 {{value2}}", { value: stats?.recharge_pending_count ?? 0, value2: stats?.recharge_refunded_count ?? 0 })}
-            </span>
-          </div>
-        </div>
-      </div>
+      <StatStrip
+        items={[
+          {
+            label: t("待审核提现"),
+            value: t("{{count}} 笔", { count: pendingCount }),
+            note: formatUsdFromMicros(stats?.pending_micros ?? 0),
+          },
+          {
+            label: t("待打款"),
+            value: t("{{count}} 笔", { count: approvedCount }),
+            note: formatUsdFromMicros(stats?.approved_micros ?? 0),
+          },
+          {
+            label: t("累计已打款"),
+            value: formatUsdFromMicros(stats?.paid_micros ?? 0),
+            note: t("{{count}} 笔 · 手续费 {{fee}}", {
+              count: stats?.paid_count ?? 0,
+              fee: formatUsdFromMicros(stats?.paid_fee_micros ?? 0),
+            }),
+          },
+          {
+            label: t("累计在线充值"),
+            value: formatUsdFromMicros(stats?.recharge_paid_micros ?? 0),
+            note: t("成功 {{paid}} · 待付 {{pending}} · 退款 {{refunded}}", {
+              paid: stats?.recharge_paid_count ?? 0,
+              pending: stats?.recharge_pending_count ?? 0,
+              refunded: stats?.recharge_refunded_count ?? 0,
+            }),
+          },
+        ]}
+      />
 
       <div className="flex flex-wrap items-center gap-1.5 border-b pb-3">
         <button
@@ -351,7 +342,7 @@ export function AdminFinancePage() {
           )}
         >
           <BanknoteIcon className="size-3.5" />
-          <span>{t("商户提现审核")}</span>
+          <span>{t("商户提现")}</span>
           {pendingCount + approvedCount > 0 && (
             <span
               className={cn(
@@ -377,7 +368,7 @@ export function AdminFinancePage() {
           )}
         >
           <CreditCardIcon className="size-3.5" />
-          <span>{t("用户充值订单对账")}</span>
+          <span>{t("充值订单")}</span>
           <span
             className={cn(
               "rounded-md px-1.5 py-0.5 font-mono text-[11px]",
@@ -413,7 +404,7 @@ export function AdminFinancePage() {
               <Input
                 value={wdSearch}
                 onChange={(e) => setWdSearch(e.target.value)}
-                placeholder={t("搜索提现单号、商户名称、前缀、邮箱或收款账户...")}
+                placeholder={t("搜索提现单号、商户、邮箱或收款账户…")}
                 className="h-9 pl-8 text-xs"
               />
             </div>
@@ -467,197 +458,110 @@ export function AdminFinancePage() {
               </p>
             </div>
           ) : (
-            <div className={cn("space-y-3", withdrawals.loading && "opacity-60")}>
-              {withdrawals.items.map((w) => {
-                const meta = WITHDRAWAL_STATUS_META[w.status]
-                const netUsdMicros = w.amount_micros - w.fee_micros
-                const busy = busyId === w.id
-
-                return (
-                  <div
-                    key={w.id}
-                    className="rounded-2xl border bg-card p-4 shadow-2xs transition-colors sm:p-5"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-bold text-foreground">
-                            {w.id}
-                          </span>
-                          <Badge variant={meta.variant}>{meta.label}</Badge>
-                          <Badge variant="outline">
-                            <StoreIcon />
-                            {merchantLabel(w)}
-                          </Badge>
-                          <Badge variant="secondary" className="text-[12px]">
-                            {w.method_name}
-                          </Badge>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
-                          <span className="font-mono">{w.owner_email}</span>
-                          <span>{t("申请于 {{time}}", { time: formatTimestampMinutes(w.created_at_ms) })}</span>
-                          {w.reviewed_by && w.reviewed_at_ms && (
-                            <span>
-                              {t("审核：{{reviewed_by}}（{{time}}）", { reviewed_by: w.reviewed_by, time: formatTimestampMinutes(w.reviewed_at_ms) })}
-                            </span>
-                          )}
-                          {w.paid_at_ms && (
-                            <span className="text-success">
-                              {t("打款完成：{{time}}", { time: formatTimestampMinutes(w.paid_at_ms) })}
-                              {w.paid_by ? ` · ${w.paid_by}` : ""}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Button size="xs" variant="outline" onClick={() => setDetailWithdrawal(w)}>
-                          <EyeIcon />
-                          {t("核对详情")}
-                        </Button>
-
-                        {w.status === "pending" && (
-                          <Button size="xs" disabled={busy} onClick={() => setApproveTarget(w)}>
-                            {busy ? <Loader2Icon className="animate-spin" /> : <CheckCircle2Icon />}
-                            {t("审核通过", { context: "action" })}
-                          </Button>
-                        )}
-
-                        {w.status === "approved" && (
-                          <Button
-                            size="xs"
-                            disabled={busy}
-                            onClick={() => {
-                              setPaidTarget(w)
-                              setPayoutRef("")
-                            }}
-                          >
-                            {busy ? <Loader2Icon className="animate-spin" /> : <BanknoteIcon />}
-                            {t("确认已打款")}
-                          </Button>
-                        )}
-
-                        {(w.status === "pending" || w.status === "approved") && (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            disabled={busy}
-                            className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => {
-                              setRejectTarget(w)
-                              setRejectReason("")
-                            }}
-                          >
-                            <XCircleIcon />
-                            {t("驳回解冻")}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-4 grid grid-cols-1 gap-3 border-t pt-3.5 lg:grid-cols-12">
-                      <div className="grid grid-cols-2 gap-2.5 rounded-xl border bg-background/70 p-3 sm:grid-cols-4 lg:col-span-6">
-                        <div>
-                          <div className="text-[12px] text-muted-foreground">{t("申请冻结 (USD)")}</div>
-                          <div className="mt-0.5 font-mono text-sm font-semibold text-foreground">
-                            {formatUsdFromMicros(w.amount_micros)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[12px] text-muted-foreground">{t("提现手续费")}</div>
-                          <div className="mt-0.5 font-mono text-sm font-medium text-muted-foreground">
-                            -{formatUsdFromMicros(w.fee_micros)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[12px] text-muted-foreground">{t("扣费后净额")}</div>
-                          <div className="mt-0.5 font-mono text-sm font-medium text-foreground">
-                            {formatUsdFromMicros(netUsdMicros)}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                            {formatRateSnapshot(w.exchange_rate_micros, w.payout_currency)}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[12px] text-muted-foreground">
-                            {t("实际应打款 ({{payout_currency}})", { payout_currency: w.payout_currency })}
-                          </div>
-                          <div className="mt-0.5 font-mono text-sm font-bold text-primary">
-                            {formatMoneyByCurrency(w.payout_amount_micros, w.payout_currency)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl border bg-background/70 p-3 lg:col-span-6">
-                        <div className="mb-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
-                          <span>{t("收款账户")}</span>
-                          <span className="font-mono">{w.method}</span>
-                        </div>
-                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                          {w.account_info.map((entry) => (
-                            <div
-                              key={entry.key}
-                              className="flex items-center justify-between gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <div className="text-[11px] text-muted-foreground">
-                                  {entry.label}
-                                </div>
-                                <div className="truncate font-mono text-[12px] font-medium text-foreground">
-                                  {entry.value}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                title={t("复制")}
-                                onClick={() => void handleCopy(entry.value, entry.label)}
-                                className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                              >
-                                {copiedText === entry.value ? (
-                                  <CheckIcon className="size-3 text-success" />
-                                ) : (
-                                  <CopyIcon className="size-3" />
-                                )}
-                              </button>
+            <div
+              className={cn(
+                "overflow-hidden rounded-2xl border bg-card shadow-2xs",
+                withdrawals.loading && "opacity-60",
+              )}
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left text-xs">
+                  <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
+                    <tr>
+                      <th className="px-4 py-3 font-medium">{t("商户")}</th>
+                      <th className="px-4 py-3 font-medium">{t("收款方式")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("申请金额")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("应打款")}</th>
+                      <th className="px-4 py-3 font-medium">{t("状态")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {withdrawals.items.map((w) => {
+                      const meta = WITHDRAWAL_STATUS_META[w.status]
+                      const busy = busyId === w.id
+                      return (
+                        <tr key={w.id} className="transition-colors hover:bg-muted/25">
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="font-semibold text-foreground">{merchantLabel(w)}</div>
+                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                              {formatTimestampMinutes(w.created_at_ms)}
                             </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {w.payout_ref && (
-                      <div className="mt-3 flex items-center gap-2 rounded-xl border bg-success/8 px-3 py-2 text-xs text-success">
-                        <CheckCircle2Icon className="size-3.5 shrink-0" />
-                        <span className="min-w-0 truncate">
-                          {t("打款流水号：")}
-                          <span className="font-mono">{w.payout_ref}</span>
-                        </span>
-                        <button
-                          type="button"
-                          title={t("复制")}
-                          onClick={() => void handleCopy(w.payout_ref!, t("打款流水号"))}
-                          className="ml-auto inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-success/15"
-                        >
-                          {copiedText === w.payout_ref ? (
-                            <CheckIcon className="size-3" />
-                          ) : (
-                            <CopyIcon className="size-3" />
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {w.reject_reason && (
-                      <div className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive">
-                        <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-                        <span>{t("驳回原因：{{reject_reason}}", { reject_reason: w.reject_reason })}</span>
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-
-              <Pagination list={withdrawals} unit={t("笔")} className="border-t-0 px-1" />
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap text-foreground">
+                            {w.method_name}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono whitespace-nowrap">
+                            <div className="text-foreground">{formatUsdFromMicros(w.amount_micros)}</div>
+                            {w.fee_micros > 0 && (
+                              <div className="mt-0.5 text-[11px] text-muted-foreground">
+                                {t("手续费 {{fee}}", { fee: formatUsdFromMicros(w.fee_micros) })}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono text-sm font-bold whitespace-nowrap text-foreground">
+                            {formatMoneyByCurrency(w.payout_amount_micros, w.payout_currency)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge variant={meta.variant}>{meta.label}</Badge>
+                            {w.reject_reason && (
+                              <div
+                                title={w.reject_reason}
+                                className="mt-1 max-w-48 truncate text-[11px] text-muted-foreground"
+                              >
+                                {w.reject_reason}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-2">
+                              {w.status === "pending" && (
+                                <Button size="xs" disabled={busy} onClick={() => setApproveTarget(w)}>
+                                  {busy ? <Loader2Icon className="animate-spin" /> : <CheckCircle2Icon />}
+                                  {t("审核通过", { context: "action" })}
+                                </Button>
+                              )}
+                              {w.status === "approved" && (
+                                <Button
+                                  size="xs"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    setPaidTarget(w)
+                                    setPayoutRef("")
+                                  }}
+                                >
+                                  {busy ? <Loader2Icon className="animate-spin" /> : <BanknoteIcon />}
+                                  {t("去打款")}
+                                </Button>
+                              )}
+                              {(w.status === "pending" || w.status === "approved") && (
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  disabled={busy}
+                                  className="text-destructive hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                                  onClick={() => {
+                                    setRejectTarget(w)
+                                    setRejectReason("")
+                                  }}
+                                >
+                                  <XCircleIcon />
+                                  {t("驳回")}
+                                </Button>
+                              )}
+                              <Button size="xs" variant="outline" onClick={() => setDetailWithdrawal(w)}>
+                                <EyeIcon />
+                                {t("详情")}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <Pagination list={withdrawals} unit={t("笔")} />
             </div>
           )}
         </div>
@@ -669,8 +573,8 @@ export function AdminFinancePage() {
               <Input
                 value={rcSearch}
                 onChange={(e) => setRcSearch(e.target.value)}
-                placeholder={t("按渠道交易号、订单号、用户邮箱或支付方式检索...")}
-                className="h-9 pl-8 font-mono text-xs"
+                placeholder={t("搜索交易号、订单号、用户邮箱或支付方式…")}
+                className="h-9 pl-8 text-xs"
               />
             </div>
 
@@ -734,12 +638,10 @@ export function AdminFinancePage() {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">{t("订单号 / 下单时间")}</th>
-                      <th className="px-4 py-3 font-medium">{t("充值用户")}</th>
-                      <th className="px-4 py-3 font-medium">{t("渠道与汇率快照")}</th>
-                      <th className="px-4 py-3 text-right font-medium">{t("到账 / 手续费")}</th>
-                      <th className="px-4 py-3 text-right font-medium">{t("用户实付")}</th>
-                      <th className="px-4 py-3 font-medium">{t("渠道交易号")}</th>
+                      <th className="px-4 py-3 font-medium">{t("时间 / 订单号")}</th>
+                      <th className="px-4 py-3 font-medium">{t("用户")}</th>
+                      <th className="px-4 py-3 font-medium">{t("支付方式 / 交易号")}</th>
+                      <th className="px-4 py-3 text-right font-medium">{t("金额")}</th>
                       <th className="px-4 py-3 font-medium">{t("状态")}</th>
                       <th className="px-4 py-3 text-right font-medium">{t("操作")}</th>
                     </tr>
@@ -750,9 +652,11 @@ export function AdminFinancePage() {
                       return (
                         <tr key={r.id} className="transition-colors hover:bg-muted/25">
                           <td className="px-4 py-3 align-top whitespace-nowrap">
-                            <div className="font-mono font-semibold text-foreground">{r.id}</div>
-                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                            <div className="font-mono text-foreground">
                               {formatTimestampMinutes(r.created_at_ms)}
+                            </div>
+                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                              {r.id}
                             </div>
                           </td>
                           <td className="px-4 py-3 align-top whitespace-nowrap font-mono text-foreground">
@@ -760,38 +664,36 @@ export function AdminFinancePage() {
                           </td>
                           <td className="px-4 py-3 align-top whitespace-nowrap">
                             <div className="font-medium text-foreground">{r.pay_method_name}</div>
-                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                              {formatRateSnapshot(r.exchange_rate_micros, r.pay_currency)}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-right align-top whitespace-nowrap">
-                            <div className="font-mono font-semibold text-foreground">
-                              {formatUsdFromMicros(r.amount_micros)}
-                            </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                              {t("费 {{amount}}", { amount: formatUsdFromMicros(r.fee_micros) })}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-right align-top font-mono font-semibold whitespace-nowrap text-foreground">
-                            {formatMoneyByCurrency(r.pay_amount_micros, r.pay_currency)}
-                          </td>
-                          <td className="px-4 py-3 align-top whitespace-nowrap">
-                            {r.provider_trade_no ? (
+                            {r.provider_trade_no && (
                               <button
                                 type="button"
+                                title={t("复制")}
                                 onClick={() => void handleCopy(r.provider_trade_no!, t("渠道交易号"))}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-md border bg-muted/50 px-2 py-0.5 font-mono text-[12px] text-foreground hover:bg-muted"
+                                className="mt-0.5 inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] text-muted-foreground hover:text-foreground"
                               >
-                                <span>{r.provider_trade_no}</span>
+                                {r.provider_trade_no}
                                 {copiedText === r.provider_trade_no ? (
                                   <CheckIcon className="size-3 text-success" />
                                 ) : (
-                                  <CopyIcon className="size-3 text-muted-foreground" />
+                                  <CopyIcon className="size-3" />
                                 )}
                               </button>
-                            ) : (
-                              <span className="text-[12px] text-muted-foreground">—</span>
                             )}
+                          </td>
+                          <td
+                            title={formatRateSnapshot(r.exchange_rate_micros, r.pay_currency)}
+                            className="px-4 py-3 text-right align-top font-mono whitespace-nowrap"
+                          >
+                            <div className="font-semibold text-foreground">
+                              {formatUsdFromMicros(r.amount_micros)}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-muted-foreground">
+                              {t("付 {{paid}}", {
+                                paid: formatMoneyByCurrency(r.pay_amount_micros, r.pay_currency),
+                              })}
+                              {r.fee_micros > 0 &&
+                                ` · ${t("手续费 {{fee}}", { fee: formatUsdFromMicros(r.fee_micros) })}`}
+                            </div>
                           </td>
                           <td className="px-4 py-3 align-top">
                             <div className="flex flex-wrap items-center gap-1">
@@ -929,18 +831,18 @@ export function AdminFinancePage() {
                 <div className="font-semibold text-foreground">
                   {t("收款账户信息（{{method_name}}）", { method_name: detailWithdrawal.method_name })}
                 </div>
-                {detailWithdrawal.account_info.map((entry) => (
-                  <div
-                    key={entry.key}
-                    className="flex items-center justify-between gap-2 text-[12px]"
-                  >
-                    <span className="shrink-0 text-muted-foreground">{entry.label}</span>
-                    <span className="font-mono font-medium break-all text-foreground">
-                      {entry.value}
-                    </span>
-                  </div>
-                ))}
+                <AccountInfo
+                  entries={detailWithdrawal.account_info}
+                  copiedText={copiedText}
+                  onCopy={handleCopy}
+                />
               </div>
+
+              {detailWithdrawal.reject_reason && (
+                <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-xs text-destructive">
+                  {t("驳回原因：{{reject_reason}}", { reject_reason: detailWithdrawal.reject_reason })}
+                </div>
+              )}
 
               {(detailWithdrawal.reviewed_by ||
                 detailWithdrawal.paid_by ||
@@ -1073,6 +975,14 @@ export function AdminFinancePage() {
               </div>
 
               <div className="space-y-2">
+                <div className="space-y-1.5 rounded-xl border bg-muted/20 px-3.5 py-3 text-xs">
+                  <div className="font-semibold text-foreground">{t("收款账户")}</div>
+                  <AccountInfo
+                    entries={paidTarget.account_info}
+                    copiedText={copiedText}
+                    onCopy={handleCopy}
+                  />
+                </div>
                 <Label htmlFor="wd-payout-ref">{t("打款流水号 / 交易哈希（选填）")}</Label>
                 <Input
                   id="wd-payout-ref"

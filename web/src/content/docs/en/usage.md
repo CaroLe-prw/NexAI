@@ -35,7 +35,7 @@ When you contact support, send the request ID. Never send your full API key.
 
 ## See your balance in CC Switch
 
-Open [API keys](/console/keys) and choose "Import to CC Switch" next to a key. Pick Claude Code, Codex, agy or Gemini CLI, and the address, key and balance check are filled in for you. Importing to agy requires CC Switch 4.0.45 or later.
+Open [API keys](/console/keys) and choose "More → Import to CC Switch" next to a key. Pick Claude Code, Codex, agy or Gemini CLI, and the address, key and balance check are filled in for you. Importing to agy requires CC Switch 4.0.45 or later.
 
 If you added the provider by hand, open "More → Configure usage query" on its card in CC Switch, turn it on and choose the **Sub2API** template. Leave the other fields blank.
 

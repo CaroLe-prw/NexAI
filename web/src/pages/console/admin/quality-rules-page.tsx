@@ -281,7 +281,7 @@ export function AdminQualityRulesPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-lg font-bold text-foreground">{t("质量检测设置")}</h1>
+          <h1 className="text-lg font-bold text-foreground">{t("质量检测")}</h1>
           <p className="max-w-3xl text-xs text-muted-foreground">
             {t("monitor 每 5 分钟对每个渠道各出一次题。每个渠道先按所属分组（渠道类型）找规则，没有单独规则时用默认规则；再按模型列表顺序取第一个在该渠道在售的模型出题，前面的模型不在售时自动用后面的兜底。思考程度目前仅对 OpenAI 协议生效。")}
           </p>

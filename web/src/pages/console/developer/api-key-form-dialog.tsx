@@ -10,14 +10,12 @@ import {
   SearchIcon,
   ShieldBanIcon,
   ShieldCheckIcon,
-  SlidersHorizontalIcon,
   SparklesIcon,
   XIcon,
 } from "lucide-react"
-import { useMemo, useState, type FormEvent } from "react"
+import { useMemo, useState, type FormEvent, type ReactNode } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DateSelect } from "@/components/ui/date-select"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -189,7 +187,6 @@ export function ApiKeyFormDialog({
   open,
   onOpenChange,
   editingKey,
-  expandLimits = false,
   initialMode = "merchants",
   initialMerchantId,
   models,
@@ -200,7 +197,6 @@ export function ApiKeyFormDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   editingKey: ApiKeyRecord | null
-  expandLimits?: boolean
   initialMode?: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
@@ -215,7 +211,6 @@ export function ApiKeyFormDialog({
           <ApiKeyFormBody
             key={`${editingKey?.id ?? "new"}-${initialMode}-${initialMerchantId ?? ""}`}
             editingKey={editingKey}
-            expandLimits={expandLimits}
             initialMode={initialMode}
             initialMerchantId={initialMerchantId}
             models={models}
@@ -230,9 +225,43 @@ export function ApiKeyFormDialog({
   )
 }
 
+function FormSection({
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  title: string
+  summary: ReactNode
+  open: boolean
+  onToggle: () => void
+  children: ReactNode
+}) {
+  return (
+    <section className="overflow-hidden rounded-xl border bg-background">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left text-xs transition-colors hover:bg-muted/40"
+      >
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <strong className="font-semibold text-foreground">{title}</strong>
+          {summary}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
+          {open ? t("收起") : t("修改")}
+          <ChevronDownIcon className={cn("size-3.5 transition-transform", open && "rotate-180")} />
+        </span>
+      </button>
+      {open && <div className="space-y-4 border-t p-4">{children}</div>}
+    </section>
+  )
+}
+
 function ApiKeyFormBody({
   editingKey,
-  expandLimits = false,
   initialMode,
   initialMerchantId,
   models,
@@ -242,7 +271,6 @@ function ApiKeyFormBody({
   onSubmit,
 }: {
   editingKey: ApiKeyRecord | null
-  expandLimits?: boolean
   initialMode: KeyRoutingMode
   initialMerchantId?: string | null
   models: SelectableModelOption[]
@@ -323,7 +351,13 @@ function ApiKeyFormBody({
 
   // 额度、模型白名单、过期时间（折叠高级设置）
   const [limitsOpen, setLimitsOpen] = useState(
-    () => expandLimits || (editingKey !== null && hasUsageLimits(editingKey)),
+    () => editingKey !== null && (hasUsageLimits(editingKey) || !editingKey.allow_balance_query),
+  )
+  const [routingOpen, setRoutingOpen] = useState(
+    () =>
+      baseRouting.mode === "merchants" ||
+      baseRouting.smart.preset === "custom" ||
+      baseRouting.max_image_price_micros !== null,
   )
   const [limitMode, setLimitMode] = useState<LimitMode>(() =>
     editingKey && editingKey.monthly_limit_micros !== null ? "limited" : "unlimited",
@@ -535,12 +569,14 @@ function ApiKeyFormBody({
     }
 
     if (routingMode === "merchants" && boundMerchantsList.length === 0 && !autoFallback) {
+      setRoutingOpen(true)
       setError(t("请至少在「可选来源」中勾选 1 家商户，或开启「自动兜底」。"))
       return
     }
 
     const maxImagePriceMicros = maxImagePrice.trim() ? parseImagePrice(maxImagePrice) : null
     if (maxImagePrice.trim() && maxImagePriceMicros === null) {
+      setRoutingOpen(true)
       setError(t("生图每张最高价须大于 $0 且不超过 $1000，留空表示不限。"))
       return
     }
@@ -553,6 +589,7 @@ function ApiKeyFormBody({
       parsedMaxMult !== null &&
       parsedMinMult > parsedMaxMult
     ) {
+      setRoutingOpen(true)
       setError(t("智能路由的倍率下限不能高于倍率上限。"))
       return
     }
@@ -628,6 +665,7 @@ function ApiKeyFormBody({
       parsedFallbackMin !== null &&
       parsedFallbackMin > parsedMaxAcceptable
     if (routingMode === "merchants" && fallbackMinConflict) {
+      setRoutingOpen(true)
       setError(t("自动兜底的最低倍率不能高于最高可接受倍率。"))
       return
     }
@@ -689,6 +727,14 @@ function ApiKeyFormBody({
           : expiryPreset === "90d"
             ? t("90天后")
             : customDate || t("自定义")
+  const routingSummaryText =
+    routingMode === "smart"
+      ? t("平台自动选 · {{preset}}", {
+          preset: smartPreset === "custom" ? t("自定义条件") : SMART_PRESETS[smartPreset].label,
+        })
+      : boundMerchantsList.length > 0
+        ? t("已选 {{count}} 家商户", { count: boundMerchantsList.length })
+        : t("还没选商户")
   const limitSummaryText = limitMode === "unlimited" ? t("无限制") : t("${{value}}/月", { value: limitUsd || "0" })
   const modelSummaryText = modelScope === "all" ? t("全部") : t("白名单 {{count}} 个", { count: selectedModels.length })
   const ipSummaryText =
@@ -708,71 +754,67 @@ function ApiKeyFormBody({
           <div>
             <DialogTitle>{isEditing ? t("编辑 API 密钥") : t("创建 API 密钥")}</DialogTitle>
             <DialogDescription className="mt-0.5">
-              {routingMode === "smart"
-                ? t("创建后，平台将根据您设置的条件区间自动路由至优质商户。")
-                : t("直接勾选并编排商户广场中的优质算力来源，支持会话优先与自动兜底。")}
+              {isEditing
+                ? t("修改后立即生效，密钥本身不变。")
+                : t("填写名称就能创建，其他选项都已设好默认值。")}
             </DialogDescription>
           </div>
 
+        </div>
+      </div>
+
+      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <div className="space-y-1.5">
+            <Label htmlFor="api-key-name">
+              {t("密钥名称")}{" "}<span className="text-destructive">*</span>
+            </Label>
+            <Input
+              id="api-key-name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value)
+                setError(null)
+              }}
+              placeholder={t("例如：Claude Code、公司项目")}
+              maxLength={64}
+              autoFocus
+              className="h-10 text-xs"
+            />
+          </div>
+
+          <FormSection
+            title={t("商户选择")}
+            open={routingOpen}
+            onToggle={() => setRoutingOpen((value) => !value)}
+            summary={<strong className="font-medium text-foreground">{routingSummaryText}</strong>}
+          >
           <div className="inline-flex rounded-xl border bg-muted/40 p-1 text-xs">
             {(
               [
-                ["smart", t("智能路由")],
-                ["merchants", t("商户广场")],
+                ["smart", t("平台自动选")],
+                ["merchants", t("自己选商户")],
               ] as const
             ).map(([mode, label]) => (
               <button
                 key={mode}
                 type="button"
+                aria-pressed={routingMode === mode}
                 onClick={() => {
                   setRoutingMode(mode)
+                  if (!isEditing) setAutoFallback(mode === "smart")
                   setError(null)
                 }}
                 className={cn(
-                  "rounded-lg px-3 py-1.5 font-medium transition-colors",
+                  "cursor-pointer rounded-lg px-3 py-1.5 font-medium transition-colors",
                   routingMode === mode
-                    ? "bg-foreground text-background shadow-2xs"
+                    ? "bg-card text-foreground shadow-2xs"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 {label}
               </button>
             ))}
-          </div>
-        </div>
-      </div>
-
-      <form noValidate onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-          {/* 基本信息行：名称 + 资金来源 */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-            <div className="space-y-1.5 sm:col-span-8">
-              <Label htmlFor="api-key-name">
-                {t("密钥名称")}{" "}<span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="api-key-name"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value)
-                  setError(null)
-                }}
-                placeholder={t("例如：生产环境主力 Key / Claude Code CLI")}
-                maxLength={64}
-                autoFocus
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1.5 sm:col-span-4">
-              <Label>{t("资金来源")}</Label>
-              <div className="flex h-9 items-center justify-between rounded-xl border bg-muted/30 px-3 text-xs text-foreground">
-                <span>{t("个人消费钱包余额")}</span>
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  {t("个人余额")}
-                </Badge>
-              </div>
-            </div>
           </div>
 
           {routingMode === "merchants" ? (
@@ -1010,9 +1052,6 @@ function ApiKeyFormBody({
                             <span className="w-4 shrink-0 text-center font-mono text-[12px] font-bold text-muted-foreground">
                               {idx + 1}
                             </span>
-                            <Badge variant="outline" className="shrink-0 text-[11px]">
-                              {t("商户广场")}
-                            </Badge>
                             <span
                               className={cn(
                                 "truncate font-semibold",
@@ -1182,14 +1221,22 @@ function ApiKeyFormBody({
                     </button>
                   ),
                 )}
-                {smartPreset === "custom" && (
-                  <Badge variant="outline" className="text-[12px]">
-                    {t("自定义区间")}
-                  </Badge>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setSmartPreset("custom")}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+                    smartPreset === "custom"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "bg-background text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t("自定义条件")}
+                </button>
               </div>
 
-              {/* 区间条件网格 */}
+              {smartPreset === "custom" && (
+                <>
               <div className="grid grid-cols-1 gap-3 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label className="text-xs">{t("倍率下限 (×)")}</Label>
@@ -1329,6 +1376,8 @@ function ApiKeyFormBody({
                   </p>
                 </div>
               </div>
+                </>
+              )}
 
               <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border bg-background/80 px-3 py-2 text-xs">
                 <Switch
@@ -1368,21 +1417,14 @@ function ApiKeyFormBody({
             />
           </div>
 
-          {/* 折叠高级限制条：过期 / 额度 / 模型白名单 */}
-          <div
-            className={cn(
-              "overflow-hidden rounded-xl border bg-background transition-colors",
-              limitsOpen ? "border-primary/35" : "hover:border-primary/40",
-            )}
-          >
-            <button
-              type="button"
-              aria-expanded={limitsOpen}
-              onClick={() => setLimitsOpen((v) => !v)}
-              className="group flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-2.5 text-left text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
-            >
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <strong className="font-semibold text-foreground">{t("使用限制")}</strong>
+          </FormSection>
+
+          <FormSection
+            title={t("使用限制")}
+            open={limitsOpen}
+            onToggle={() => setLimitsOpen((value) => !value)}
+            summary={
+              <>
                 <span>
                   <span className="text-muted-foreground">{t("过期")}</span>{" "}
                   <strong className="font-medium text-foreground">{expirySummaryText}</strong>
@@ -1401,25 +1443,12 @@ function ApiKeyFormBody({
                   <span className="text-muted-foreground">IP</span>{" "}
                   <strong className="font-medium text-foreground">{ipSummaryText}</strong>
                 </span>
-              </div>
-              <span
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
-                  limitsOpen
-                    ? "border-border bg-muted text-foreground group-hover:bg-muted/80"
-                    : "border-primary/30 bg-primary/10 text-primary group-hover:border-primary/50 group-hover:bg-primary/15",
+                {!allowBalanceQuery && (
+                  <strong className="font-medium text-foreground">{t("余额查询已关闭")}</strong>
                 )}
-              >
-                <SlidersHorizontalIcon className="size-3.5" />
-                <span>{limitsOpen ? t("收起设置") : t("修改设置")}</span>
-                <ChevronDownIcon
-                  className={cn("size-3.5 transition-transform", limitsOpen && "rotate-180")}
-                />
-              </span>
-            </button>
-
-            {limitsOpen && (
-              <div className="space-y-4 border-t bg-muted/15 p-4">
+              </>
+            }
+          >
                 {/* 月度消费上限 */}
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1708,11 +1737,6 @@ function ApiKeyFormBody({
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-
-          {/* 允许查询余额开关 */}
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border bg-background px-4 py-3">
             <div className="space-y-0.5">
               <div className="text-xs font-semibold text-foreground">
@@ -1728,6 +1752,7 @@ function ApiKeyFormBody({
               aria-label={t("允许通过 API Key 查询余额")}
             />
           </label>
+          </FormSection>
 
           {error && (
             <div className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-xs text-destructive">

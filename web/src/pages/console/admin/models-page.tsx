@@ -699,7 +699,7 @@ export function AdminModelsPage() {
       {/* 页头与主操作 */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("模型与定价中心")}</h1>
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{t("模型与定价")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             {t("统一维护平台标准模型目录、缓存读写基准价、长上下文阶梯与分时闲时折扣")}
           </p>

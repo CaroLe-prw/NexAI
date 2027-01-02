@@ -6,11 +6,9 @@ Log in and open [Wallet & top-up](/console/wallet). Choose a currency, amount an
 
 ## 2. Create an API key
 
-Open [API keys](/console/keys) and choose "Create API key". For your first key we suggest:
+Open [API keys](/console/keys) and choose "Create API key", then enter a name. By default we pick a suitable provider for you, so there's nothing else to set up.
 
-- "Smart routing" with the "Recommended" preset
-- "Automatic fallback" turned on, so requests are less likely to run out of providers
-- A monthly spending limit, so testing can't cost more than you expect
+To avoid spending too much while testing, open "Restrictions" and set a monthly limit.
 
 > A key can spend your balance. Keep it out of frontend code, public repositories and screenshots. If it leaks, revoke it and create a new one.
 
