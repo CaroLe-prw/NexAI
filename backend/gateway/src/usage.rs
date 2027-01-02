@@ -1,4 +1,4 @@
-use common::{sse::SseEvent, upstream::Protocol};
+use common::{openai_usage, sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
 
 use crate::image::{ImageRequest, ImageTally, Images};
@@ -186,7 +186,7 @@ impl UsageTracker {
             return;
         };
         set(&mut self.raw.input, usage.get("input_tokens"));
-        set(&mut self.raw.output, usage.get("output_tokens"));
+        self.raw.output = openai_usage::responses_output_tokens(usage).or(self.raw.output);
         set(
             &mut self.raw.cached,
             usage.pointer("/input_tokens_details/cached_tokens"),
@@ -259,7 +259,7 @@ impl UsageTracker {
             return;
         };
         set(&mut self.raw.input, usage.get("prompt_tokens"));
-        set(&mut self.raw.output, usage.get("completion_tokens"));
+        self.raw.output = openai_usage::chat_output_tokens(usage).or(self.raw.output);
         set(
             &mut self.raw.cached,
             usage.pointer("/prompt_tokens_details/cached_tokens"),
@@ -405,6 +405,37 @@ mod tests {
             (usage.prompt, usage.cache_read, usage.completion),
             (30, 70, 9)
         );
+    }
+
+    #[test]
+    fn separately_reported_reasoning_is_billed_as_output() {
+        let chat = json!({"usage":{"prompt_tokens":32,"completion_tokens":9,"total_tokens":135,
+            "prompt_tokens_details":{"cached_tokens":6},
+            "completion_tokens_details":{"reasoning_tokens":94}}});
+        let response = json!({"id":"r","status":"completed","usage":{"input_tokens":32,
+            "output_tokens":9,"total_tokens":135,"input_tokens_details":{"cached_tokens":6},
+            "output_tokens_details":{"reasoning_tokens":94}}});
+        let expected = Some(TokenUsage {
+            prompt: 26,
+            completion: 103,
+            cache_read: 6,
+            ..TokenUsage::default()
+        });
+        assert_eq!(
+            track(Protocol::OpenAi, std::slice::from_ref(&chat)).usage(),
+            expected
+        );
+        for (responses, body) in [(false, &chat), (true, &response)] {
+            let mut full = UsageTracker::new(Protocol::OpenAi, responses);
+            full.apply_full(body);
+            assert_eq!(full.usage(), expected);
+        }
+        let mut stream = UsageTracker::new(Protocol::OpenAi, true);
+        stream.apply_event(&SseEvent {
+            event: None,
+            data: json!({"type":"response.completed","response":response}).to_string(),
+        });
+        assert_eq!(stream.usage(), expected);
     }
 
     #[test]

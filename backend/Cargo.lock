@@ -399,6 +399,7 @@ dependencies = [
  "deadpool-redis",
  "reqwest",
  "serde",
+ "serde_json",
  "sqlx",
  "thiserror",
  "tokio",

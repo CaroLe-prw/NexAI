@@ -6,6 +6,7 @@ pub mod config;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod openai_usage;
 pub mod sse;
 pub mod upstream;
 

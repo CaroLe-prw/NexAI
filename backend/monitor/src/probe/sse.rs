@@ -1,4 +1,4 @@
-use common::{sse::SseEvent, upstream::Protocol};
+use common::{openai_usage, sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -84,7 +84,11 @@ impl StreamTracker {
             self.error = Some(error_text(error));
             return false;
         }
-        if let Some(tokens) = json.pointer("/usage/completion_tokens").and_then(as_i32) {
+        if let Some(tokens) = json
+            .get("usage")
+            .and_then(openai_usage::chat_output_tokens)
+            .and_then(|tokens| i32::try_from(tokens).ok())
+        {
             self.usage_output_tokens = Some(tokens);
         }
         if let Some(tokens) = json.pointer("/usage/prompt_tokens").and_then(Value::as_i64) {
@@ -243,6 +247,17 @@ mod tests {
             .map(|event| tracker.apply(event))
             .collect();
         (tracker, outputs)
+    }
+
+    #[test]
+    fn openai_adds_separately_reported_reasoning() {
+        let (tracker, _) = track(
+            Protocol::OpenAi,
+            &[
+                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":32,\"completion_tokens\":9,\"total_tokens\":135,\"completion_tokens_details\":{\"reasoning_tokens\":94}}}\n\n",
+            ],
+        );
+        assert_eq!(tracker.usage_output_tokens, Some(103));
     }
 
     #[test]
