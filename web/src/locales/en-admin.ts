@@ -1397,6 +1397,23 @@ export const adminMessages = {
   "充值方式_settings": "Top-up methods",
   "提现方式_settings": "Payout methods",
   "兑换码店铺": "Redemption code shop",
+  "搜索计费": "Search billing",
+  "Codex、Grok 和 Gemini 联网搜索的每次价格": "Price per web search for Codex, Grok and Gemini",
+  "Codex 搜索（美元 / 次）": "Codex search (USD each)",
+  "Codex 单独调用搜索接口时收取，不再收 Token 费。留空按 $0.01，填 0 免费。":
+    "Charged when Codex calls the standalone search endpoint, with no token cost. Leave blank for $0.01, or enter 0 for free.",
+  "Grok 搜索（美元 / 次）": "Grok search (USD each)",
+  "网页、X 和文档搜索，加在 Token 费上。留空按 $0.005（$5 / 千次），填 0 免费。":
+    "Web, X and document searches, added to token cost. Leave blank for $0.005 ($5 per 1,000), or enter 0 for free.",
+  "Gemini 3 谷歌搜索（美元 / 次）": "Gemini 3 Google Search (USD each)",
+  "不收费": "Free",
+  "按搜索词数量计算，加在 Token 费上。留空或填 0 不收费，谷歌官方为 $0.014。":
+    "Counted per search query and added to token cost. Leave blank or enter 0 for no charge. Google charges $0.014.",
+  "搜索价格需在 $0-$100 之间": "Search prices must be between $0 and $100",
+  "新价格对之后的调用生效": "New prices apply to future requests",
+  "按次收取的搜索费，会再乘商户倍率，平台照常抽成。失败的搜索不收费。":
+    "Charged per search and multiplied by the provider's multiplier. The platform fee applies as usual. Failed searches are free.",
+  "搜索次数 × 单价 × 商户倍率": "Searches × price × provider multiplier",
   "易支付商户号、密钥和回调地址": "Epay merchant ID, keys and callback URL",
   "用户充值的渠道、汇率、手续费和限额": "Top-up channels, exchange rates, fees and limits",
   "商户提现的渠道、汇率、手续费和收款信息": "Payout channels, exchange rates, fees and account details",

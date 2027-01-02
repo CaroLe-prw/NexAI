@@ -14,6 +14,7 @@ import { useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { ImageBill } from "@/components/image-usage"
+import { SearchBill } from "@/components/search-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -34,6 +35,7 @@ import {
   logPriceText,
   protocolLabel,
   statusBadgeVariant,
+  isSearchOnly,
   totalInputTokens,
   usageBreakdown,
 } from "@/lib/usage"
@@ -55,6 +57,7 @@ export function AdminLogDetailDialog({
   if (!log) return null
 
   const breakdown = usageBreakdown(log)
+  const searchOnly = isSearchOnly(log)
   const tps = estimateOutputTps(log)
   const isError = log.status_code >= 400
   const splitBalanced = log.cost_micros === log.merchant_earning_micros + log.platform_fee_micros
@@ -257,16 +260,22 @@ export function AdminLogDetailDialog({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-foreground">
-                {log.image_count ? (log.multiplier_bps === 10_000 ? t("张数 × 商户单价") : t("张数 × 单价 × 分时 × 商户倍率")) : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
+                {log.image_count
+                  ? log.multiplier_bps === 10_000
+                    ? t("张数 × 商户单价")
+                    : t("张数 × 单价 × 分时 × 商户倍率")
+                  : searchOnly
+                    ? t("搜索次数 × 单价 × 商户倍率")
+                    : t("五类 Token × 长上下文 × 分时 × 商户倍率")}
               </span>
               <span className="font-mono text-[12px] text-muted-foreground">
-                {!log.image_count && t("总输入 {{tokens}} · 输出 {{tokens2}}", { tokens: formatTokens(totalInputTokens(log)), tokens2: formatTokens(log.completion_tokens) })}
+                {!log.image_count && !searchOnly && t("总输入 {{tokens}} · 输出 {{tokens2}}", { tokens: formatTokens(totalInputTokens(log)), tokens2: formatTokens(log.completion_tokens) })}
               </span>
             </div>
 
             {log.image_count ? (
               <ImageBill log={log} />
-            ) : (
+            ) : searchOnly ? null : (
               <div className="overflow-x-auto rounded-xl border bg-background">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -312,6 +321,7 @@ export function AdminLogDetailDialog({
                 </table>
               </div>
             )}
+            <SearchBill log={log} />
             {!log.image_count && !breakdown && (
               <p className="text-[12px] text-muted-foreground">
                 {t("该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。")}
@@ -343,7 +353,7 @@ export function AdminLogDetailDialog({
                   </span>
                 </div>
               </div>
-              {!log.image_count && breakdown && (
+              {!log.image_count && !searchOnly && breakdown && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-muted-foreground">{t("综合倍数")}</span>
                   <span className="font-mono">

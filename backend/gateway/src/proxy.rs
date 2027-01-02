@@ -29,12 +29,16 @@ use crate::{
     image::{self, ImageAction, ImageRequest, Images, form::Form},
     injection, ip,
     routing::{Candidate, Route, Selection, select},
+    search::{self, SearchKind, SearchPolicy},
     session,
     settle::{self, UsageRecord, now_ms},
     state::AppState,
     traffic,
+    usage::UsageTracker,
 };
-use common::billing::{ImagePrices, ModelPricing, TimePriceMode, TokenUsage, bill, bill_images};
+use common::billing::{
+    ImagePrices, ModelPricing, SearchUsage, TimePriceMode, TokenUsage, bill, bill_images,
+};
 
 const MAX_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR_CHARS: usize = 500;
@@ -47,6 +51,7 @@ pub struct Call {
     pub request_id: String,
     pub protocol: Protocol,
     pub responses: bool,
+    pub codex_search: bool,
     pub stream: bool,
     pub body: Value,
     pub hide_usage: bool,
@@ -55,6 +60,7 @@ pub struct Call {
     pub image: Option<ImageRequest>,
     pub image_action: Option<ImageAction>,
     pub form: Option<Form>,
+    search: Option<SearchPolicy>,
     pub started: Instant,
     key: AuthedKey,
     pricing: ModelPricing,
@@ -65,9 +71,25 @@ pub struct Call {
     received_at_ms: i64,
 }
 
+impl Call {
+    pub fn tracker(&self) -> UsageTracker {
+        UsageTracker::new(self.protocol, self.responses)
+            .with_images(self.image)
+            .with_searches(self.search)
+    }
+
+    fn searches(&self, count: i32) -> Option<SearchUsage> {
+        self.search.filter(|_| count > 0).map(|policy| SearchUsage {
+            count,
+            price_micros: policy.price_micros,
+        })
+    }
+}
+
 enum Api {
     Chat,
     Responses,
+    CodexSearch,
     Messages,
     Gemini(String),
     Images(ImageAction),
@@ -76,7 +98,7 @@ enum Api {
 impl Api {
     fn protocol(&self) -> Protocol {
         match self {
-            Self::Chat | Self::Responses | Self::Images(_) => Protocol::OpenAi,
+            Self::Chat | Self::Responses | Self::CodexSearch | Self::Images(_) => Protocol::OpenAi,
             Self::Messages => Protocol::Anthropic,
             Self::Gemini(_) => Protocol::Gemini,
         }
@@ -103,6 +125,14 @@ pub async fn openai_responses(
     request: Request,
 ) -> Response {
     handle(state, peer, request, Api::Responses).await
+}
+
+pub async fn codex_search(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    handle(state, peer, request, Api::CodexSearch).await
 }
 
 pub async fn openai_image_generate(
@@ -219,6 +249,7 @@ async fn prepare(
 ) -> Result<(Call, Vec<Candidate>), GatewayError> {
     let protocol = api.protocol();
     let responses = matches!(api, Api::Responses);
+    let codex_search = matches!(api, Api::CodexSearch);
     let started = Instant::now();
     let received_at_ms = now_ms();
     let (parts, body) = request.into_parts();
@@ -268,6 +299,11 @@ async fn prepare(
         Api::Gemini(action) => gemini_target(action, &query)?,
         _ => body_target(&body)?,
     };
+    if codex_search && target.stream {
+        return Err(GatewayError::invalid(
+            "The search endpoint does not support streaming",
+        ));
+    }
     if responses && body.get("background").and_then(Value::as_bool) == Some(true) {
         return Err(GatewayError::invalid("Background mode is not supported"));
     }
@@ -289,6 +325,21 @@ async fn prepare(
         ));
     }
     let image = image_request(&api, &pricing, &body)?;
+    if responses {
+        search::remove_image_tool(&mut body)?;
+    }
+    if codex_search {
+        search::clean_codex_request(&mut body);
+    }
+    let search_kind = if codex_search {
+        Some(SearchKind::Codex)
+    } else {
+        search::native_kind(protocol, &pricing.id).filter(|_| image.is_none())
+    };
+    let search = match search_kind {
+        Some(kind) => search::load_policy(&state.db, kind).await?,
+        None => None,
+    };
     key.ensure_funds()?;
     let mut candidates =
         catalog::load_candidates(&state.db, key.id, &pricing.id, target.merchant.as_deref())
@@ -315,6 +366,7 @@ async fn prepare(
         request_id: request_id.to_owned(),
         protocol,
         responses,
+        codex_search,
         stream: target.stream,
         body,
         hide_usage,
@@ -333,6 +385,7 @@ async fn prepare(
             _ => None,
         },
         form,
+        search,
         started,
         key,
         pricing,
@@ -407,6 +460,12 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
         if let Some(image) = &call.image {
             return image_hold_micros(image, image_prices);
         }
+        if call.codex_search {
+            return call
+                .searches(1)
+                .and_then(|searches| searches.cost_micros(multiplier))
+                .unwrap_or(0);
+        }
         hold::estimate_micros(
             &call.pricing,
             multiplier,
@@ -434,7 +493,7 @@ async fn hold_funds(state: &AppState, call: &Call, routes: &[Route]) -> Result<(
         user_id: call.key.user_id,
         key_id: call.key.id,
         estimate_micros,
-        exact: call.image.is_some(),
+        exact: call.image.is_some() || call.codex_search,
         lifetime: config.first_byte_timeout + config.request_timeout,
     };
     hold::place(&state.db, &state.redis, &request).await
@@ -478,7 +537,7 @@ async fn forward(
         let attempt_started = Instant::now();
         match attempt(state, call, &candidate).await {
             Ok(outcome) => {
-                if route.primary && outcome.succeeded() {
+                if route.primary && outcome.succeeded() && !call.codex_search {
                     traffic::remember_session(
                         &state.redis,
                         call.key.id,
@@ -498,7 +557,7 @@ async fn forward(
                     detail = failure.detail,
                     "upstream attempt failed"
                 );
-                if !failure.unsupported {
+                if !failure.unsupported && !call.codex_search {
                     traffic::cool_down(&state.redis, candidate.listing_id).await;
                 }
                 last = Some((failure, candidate));
@@ -507,6 +566,14 @@ async fn forward(
     }
 
     match last {
+        Some((failure, _)) if call.codex_search => {
+            let error = GatewayError::new(
+                StatusCode::BAD_GATEWAY,
+                "search_unavailable",
+                "No provider available to this API key completed the web search. The upstream may not support it",
+            );
+            fail(state, call, None, error, Some(failure.detail), reply).await
+        }
         Some((failure, candidate)) => {
             let error = failure.to_error();
             fail(
@@ -630,6 +697,7 @@ async fn fail(
         status,
         usage: None,
         images: None,
+        searches: 0,
         error: Some(message),
         ttft_ms: None,
         latency_ms: elapsed_ms(call.started),
@@ -641,6 +709,7 @@ pub struct Outcome {
     pub status: StatusCode,
     pub usage: Option<TokenUsage>,
     pub images: Option<Images>,
+    pub searches: i32,
     pub error: Option<String>,
     pub ttft_ms: Option<i32>,
     pub latency_ms: i32,
@@ -671,18 +740,23 @@ pub async fn record(
         .images
         .zip(candidate.and_then(|c| c.image_prices.as_ref()))
         .and_then(|(images, prices)| prices.usage(images.size, images.count));
+    let searches = candidate.and_then(|_| call.searches(outcome.searches));
     let price = |usage: &TokenUsage| {
         if let Some(images) = &images {
             return bill_images(fee, images);
         }
-        bill(
+        let bill = bill(
             &call.pricing,
             multiplier,
             fee,
             surcharge,
             time_price_mode,
             usage,
-        )
+        )?;
+        match &searches {
+            Some(searches) => bill.with_searches(fee, searches),
+            None => Some(bill),
+        }
     };
     let mut usage = outcome.usage.unwrap_or_default();
     let mut error = outcome.error;
@@ -702,7 +776,7 @@ pub async fn record(
         .status
         .is_success()
         .then_some(())
-        .filter(|()| call.image.is_none())
+        .filter(|()| call.image.is_none() && searches.is_none())
         .and_then(|()| injection::estimate(call.protocol, &call.body, &usage));
     let record = UsageRecord {
         request_id: call.request_id.clone(),
@@ -716,6 +790,7 @@ pub async fn record(
         stream: call.stream,
         usage,
         images,
+        searches,
         bill,
         status_code: i32::from(outcome.status.as_u16()),
         error_message: error.map(|text| {

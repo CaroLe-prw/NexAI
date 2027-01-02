@@ -38,6 +38,8 @@ export type UsageLog = {
   image_count: number | null
   image_size: string | null
   image_price_micros: number | null
+  search_count?: number | null
+  search_price_micros?: number | null
   cost_micros: number
   cache_saved_micros: number | null
   status_code: number
@@ -52,6 +54,18 @@ export function logPriceText(log: Pick<UsageLog, "image_count" | "multiplier_bps
   return log.image_count && log.multiplier_bps === 10_000
     ? t("按张计价")
     : formatMultiplierFromBps(log.multiplier_bps)
+}
+
+export function searchCostMicros(
+  log: Pick<UsageLog, "search_count" | "search_price_micros" | "multiplier_bps">,
+): number {
+  return Math.round(
+    ((log.search_count ?? 0) * (log.search_price_micros ?? 0) * log.multiplier_bps) / 10_000,
+  )
+}
+
+export function isSearchOnly(log: UsageLog): boolean {
+  return Boolean(log.search_count) && totalTokens(log) === 0
 }
 
 export type UsageSummary = {

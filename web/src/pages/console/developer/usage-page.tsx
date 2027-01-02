@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { StatStrip } from "@/components/stat-strip"
+import { SearchBadge } from "@/components/search-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -199,6 +200,7 @@ export function UsagePage() {
       "completion_tokens",
       "image_count",
       "image_size",
+      "search_count",
       "cost_micros",
       "status_code",
       "ttft_ms",
@@ -223,6 +225,7 @@ export function UsagePage() {
         l.completion_tokens,
         l.image_count,
         l.image_size,
+        l.search_count ?? null,
         l.cost_micros,
         l.status_code,
         l.ttft_ms,
@@ -555,7 +558,7 @@ export function UsagePage() {
                           </span>
                         </div>
                         <div className="mt-0.5 text-[12px] text-muted-foreground">
-                          {log.api_key_name ?? t("已删除的密钥")}
+                          {log.api_key_name ?? t("已删除的密钥")} <SearchBadge log={log} />
                         </div>
                       </td>
 

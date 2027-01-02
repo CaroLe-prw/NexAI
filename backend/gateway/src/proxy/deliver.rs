@@ -69,6 +69,7 @@ pub async fn deliver(
                 status,
                 usage: None,
                 images: None,
+                searches: 0,
                 error: Some(error),
                 ttft_ms: None,
                 latency_ms: elapsed_ms(started),
@@ -102,8 +103,10 @@ fn full(
     started: Instant,
     sender: oneshot::Sender<Response>,
 ) -> Outcome {
-    let mut tracker = UsageTracker::new(call.protocol, call.responses).with_images(call.image);
-    tracker.apply_full(json);
+    let mut tracker = call.tracker();
+    if !call.codex_search {
+        tracker.apply_full(json);
+    }
     let delivered = sender
         .send(response(
             StatusCode::OK,
@@ -112,8 +115,20 @@ fn full(
             call,
         ))
         .is_ok();
+    if call.codex_search {
+        return Outcome {
+            status: StatusCode::OK,
+            error: (!delivered).then(|| CLIENT_LEFT.to_owned()),
+            usage: None,
+            images: None,
+            searches: 1,
+            ttft_ms: None,
+            latency_ms: elapsed_ms(started),
+        };
+    }
     Outcome {
         status: StatusCode::OK,
+        searches: billed_searches(&tracker),
         error: note(&tracker, delivered),
         usage: chat_usage(&tracker),
         images: tracker.image_total(),
@@ -212,6 +227,7 @@ async fn pump(
             status: StatusCode::BAD_GATEWAY,
             usage: None,
             images: None,
+            searches: 0,
             error: Some(error),
             ttft_ms,
             latency_ms,
@@ -219,6 +235,7 @@ async fn pump(
     }
     Outcome {
         status: StatusCode::OK,
+        searches: billed_searches(&stream.tracker),
         error: note(&stream.tracker, client.tx.is_some()),
         usage: chat_usage(&stream.tracker),
         images: stream.tracker.image_total(),
@@ -261,6 +278,14 @@ impl Client {
 
 fn chat_usage(tracker: &UsageTracker) -> Option<TokenUsage> {
     tracker.images.is_none().then(|| tracker.usage()).flatten()
+}
+
+fn billed_searches(tracker: &UsageTracker) -> i32 {
+    if tracker.billable() {
+        tracker.search_total()
+    } else {
+        0
+    }
 }
 
 fn note(tracker: &UsageTracker, delivered: bool) -> Option<String> {

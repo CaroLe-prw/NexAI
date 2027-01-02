@@ -57,6 +57,8 @@ pub struct MerchantUsageLogView {
     image_count: Option<i32>,
     image_size: Option<String>,
     image_price_micros: Option<i64>,
+    search_count: Option<i32>,
+    search_price_micros: Option<i64>,
     cost_micros: i64,
     merchant_earning_micros: i64,
     platform_fee_micros: i64,

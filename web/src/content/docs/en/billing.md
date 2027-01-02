@@ -36,13 +36,24 @@ Output:  2,000 ÷ 1,000,000 × $15 = $0.03
 Paid:   ($0.03 + $0.03) × 0.80   = $0.048
 ```
 
+## Web search
+
+Some searches are charged per use, also multiplied by the provider's multiplier:
+
+| Search | Default price |
+|---|---|
+| Standalone searches from Codex | $0.01 each, with no token cost |
+| Grok web, X and document searches | $0.005 each, added to token cost |
+
+Web search used by Claude or GPT inside a conversation has no per-use charge. Its results count as input tokens. The request details show the actual count and price.
+
 ## Image models
 
 You pay per image: number of images × the provider's price for that size. See [Image generation](/docs/images).
 
 ## When you aren't charged
 
-- The request fails, or a stream breaks partway
+- The request or search fails, or a stream breaks partway
 - The upstream doesn't report usage
 - An image request returns no image
 

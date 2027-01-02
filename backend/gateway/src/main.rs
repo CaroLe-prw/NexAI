@@ -10,6 +10,7 @@ mod injection;
 mod ip;
 mod proxy;
 mod routing;
+mod search;
 mod session;
 mod settle;
 mod state;
@@ -79,6 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/user/balance", get(balance::usage))
         .route("/v1/chat/completions", post(proxy::openai_chat))
         .route("/v1/responses", post(proxy::openai_responses))
+        .route("/v1/alpha/search", post(proxy::codex_search))
         .route("/v1/images/generations", post(proxy::openai_image_generate))
         .route("/v1/images/edits", post(proxy::openai_image_edit))
         .route("/v1/messages", post(proxy::anthropic_messages))

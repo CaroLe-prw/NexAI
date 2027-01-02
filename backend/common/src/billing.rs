@@ -95,6 +95,21 @@ pub struct ImageUsage {
     pub price_micros: i64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchUsage {
+    pub count: i32,
+    pub price_micros: i64,
+}
+
+impl SearchUsage {
+    pub fn cost_micros(&self, multiplier_bps: i32) -> Option<i64> {
+        let total = i128::from(self.count)
+            .checked_mul(i128::from(self.price_micros))?
+            .checked_mul(i128::from(multiplier_bps))?;
+        i64::try_from((total + i128::from(UNIT_BPS / 2)) / i128::from(UNIT_BPS)).ok()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
 #[serde(transparent)]
 #[sqlx(transparent, no_pg_array)]
@@ -196,6 +211,18 @@ pub struct Bill {
     pub cost_micros: i64,
     pub platform_fee_micros: i64,
     pub merchant_earning_micros: i64,
+}
+
+impl Bill {
+    pub fn with_searches(mut self, fee_bps: i32, searches: &SearchUsage) -> Option<Self> {
+        self.cost_micros = self
+            .cost_micros
+            .checked_add(searches.cost_micros(self.multiplier_bps)?)?;
+        let fee = (i128::from(self.cost_micros) * i128::from(fee_bps) + 5000) / 10_000;
+        self.platform_fee_micros = i64::try_from(fee).ok()?;
+        self.merchant_earning_micros = self.cost_micros - self.platform_fee_micros;
+        Some(self)
+    }
 }
 
 pub fn bill(
@@ -541,5 +568,37 @@ mod tests {
                 .cost_micros,
             0
         );
+    }
+
+    #[test]
+    fn searches_add_cost_with_the_merchant_multiplier() {
+        let searches = SearchUsage {
+            count: 3,
+            price_micros: 10_000,
+        };
+        assert_eq!(searches.cost_micros(8_000), Some(24_000));
+        let base = bill(
+            &pricing(),
+            8_000,
+            1_000,
+            true,
+            TimePriceMode::Platform,
+            &TokenUsage::default(),
+        )
+        .unwrap();
+        let total = base.with_searches(1_000, &searches).unwrap();
+        assert_eq!(
+            (
+                total.cost_micros,
+                total.platform_fee_micros,
+                total.merchant_earning_micros
+            ),
+            (24_000, 2_400, 21_600)
+        );
+        let huge = SearchUsage {
+            count: i32::MAX,
+            price_micros: i64::MAX,
+        };
+        assert_eq!(huge.cost_micros(i32::MAX), None);
     }
 }

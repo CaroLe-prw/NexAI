@@ -1,7 +1,10 @@
 use common::{openai_usage, sse::SseEvent, upstream::Protocol};
 use serde_json::Value;
 
-use crate::image::{ImageRequest, ImageTally, Images};
+use crate::{
+    image::{ImageRequest, ImageTally, Images},
+    search::{SearchPolicy, SearchTally},
+};
 use common::billing::TokenUsage;
 
 #[derive(Debug, Default)]
@@ -24,6 +27,7 @@ pub struct UsageTracker {
     pub error: Option<String>,
     pub response_id: Option<String>,
     pub images: Option<ImageTally>,
+    searches: Option<SearchTally>,
 }
 
 impl UsageTracker {
@@ -37,12 +41,22 @@ impl UsageTracker {
             error: None,
             response_id: None,
             images: None,
+            searches: None,
         }
     }
 
     pub fn with_images(mut self, request: Option<ImageRequest>) -> Self {
         self.images = request.map(ImageTally::new);
         self
+    }
+
+    pub fn with_searches(mut self, policy: Option<SearchPolicy>) -> Self {
+        self.searches = policy.map(|policy| SearchTally::new(policy.kind));
+        self
+    }
+
+    pub fn search_total(&self) -> i32 {
+        self.searches.as_ref().map_or(0, SearchTally::total)
     }
 
     pub fn image_total(&self) -> Option<Images> {
@@ -71,6 +85,9 @@ impl UsageTracker {
         let Ok(json) = serde_json::from_str::<Value>(data) else {
             return false;
         };
+        if let Some(searches) = &mut self.searches {
+            searches.observe(&json);
+        }
         if self.responses {
             return self.apply_responses(&json);
         }
@@ -107,6 +124,9 @@ impl UsageTracker {
             images.add_full(self.protocol, json);
             self.finished = true;
             return;
+        }
+        if let Some(searches) = &mut self.searches {
+            searches.observe(json);
         }
         if self.responses {
             self.read_response(json);

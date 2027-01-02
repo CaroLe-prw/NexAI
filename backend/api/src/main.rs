@@ -22,6 +22,7 @@ mod payment_gateways;
 mod payment_methods;
 mod quality_rules;
 mod response;
+mod search_prices;
 mod secure;
 mod settings;
 mod state;
@@ -510,6 +511,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route(
             "/api/admin/guest-market",
             get(market::guest::admin_get).put(market::guest::admin_update),
+        )
+        .route(
+            "/api/admin/search-prices",
+            get(search_prices::admin_get).put(search_prices::admin_update),
         )
         .route("/api/admin/legal/{kind}", put(legal::publish))
         .route(

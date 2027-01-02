@@ -77,6 +77,10 @@ pub fn responses_endpoint(base_url: &str) -> Option<Url> {
     Url::parse(&format!("{}/responses", base_url.trim_end_matches('/'))).ok()
 }
 
+pub fn codex_search_endpoint(base_url: &str) -> Option<Url> {
+    Url::parse(&format!("{}/alpha/search", base_url.trim_end_matches('/'))).ok()
+}
+
 pub fn images_endpoint(base_url: &str, action: &str) -> Option<Url> {
     Url::parse(&format!(
         "{}/images/{action}",

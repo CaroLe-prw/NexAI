@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { StatStrip } from "@/components/stat-strip"
+import { SearchBadge } from "@/components/search-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -211,6 +212,7 @@ export function AdminLogsPage() {
       "completion_tokens",
       "image_count",
       "image_size",
+      "search_count",
       "multiplier",
       "cost_micros",
       "merchant_earning_micros",
@@ -237,6 +239,7 @@ export function AdminLogsPage() {
         l.completion_tokens,
         l.image_count,
         l.image_size,
+        l.search_count ?? null,
         formatMultiplierFromBps(l.multiplier_bps),
         l.cost_micros,
         l.merchant_earning_micros,
@@ -620,6 +623,7 @@ export function AdminLogsPage() {
                           <span className="font-mono font-semibold text-foreground">
                             {l.base_model_id}
                           </span>
+                          <SearchBadge log={l} />
                         </div>
                       </td>
 

@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { ImageUsageText } from "@/components/image-usage"
+import { SearchBadge } from "@/components/search-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -53,6 +54,7 @@ import {
   logPriceText,
   protocolLabel,
   statusBadgeVariant,
+  isSearchOnly,
   totalInputTokens,
   type UsageRange,
 } from "@/lib/usage"
@@ -203,6 +205,7 @@ export function MerchantUsagePage() {
       "completion_tokens",
       "image_count",
       "image_size",
+      "search_count",
       "multiplier",
       "cost_micros",
       "merchant_earning_micros",
@@ -227,6 +230,7 @@ export function MerchantUsagePage() {
         l.completion_tokens,
         l.image_count,
         l.image_size,
+        l.search_count ?? null,
         formatMultiplierFromBps(l.multiplier_bps),
         l.cost_micros,
         l.merchant_earning_micros,
@@ -653,6 +657,8 @@ export function MerchantUsagePage() {
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
                         {l.image_count ? (
                           <ImageUsageText log={l} />
+                        ) : isSearchOnly(l) ? (
+                          <SearchBadge log={l} />
                         ) : isError && totalInputTokens(l) === 0 ? (
                           <span className="text-[12px] text-muted-foreground">{t("无 Token 消耗")}</span>
                         ) : (
@@ -671,6 +677,7 @@ export function MerchantUsagePage() {
                                   {t("写 {{tokens}}", { tokens: formatTokens(cacheWrite) })}
                                 </span>
                               )}
+                              <SearchBadge log={l} />
                             </div>
                           </div>
                         )}

@@ -124,6 +124,8 @@ pub async fn attempt(
         .ok_or_else(|| Failure::upstream("渠道密钥解密失败"))?;
     let url = if let Some(action) = call.image_action {
         upstream::images_endpoint(&candidate.base_url, action.path())
+    } else if call.codex_search {
+        upstream::codex_search_endpoint(&candidate.base_url)
     } else if call.responses {
         upstream::responses_endpoint(&candidate.base_url)
     } else {
@@ -189,6 +191,12 @@ pub async fn attempt(
         )
         .await
         .unwrap_or_default();
+        if call.codex_search && status == StatusCode::BAD_REQUEST {
+            return Err(Failure::upstream(format!(
+                "上游返回 HTTP 400: {}",
+                snippet(&String::from_utf8_lossy(&body))
+            )));
+        }
         return classify(status, content_type, body).map_err(|failure| Failure {
             unsupported: (call.responses || call.image_action.is_some())
                 && matches!(status.as_u16(), 404 | 405),
@@ -196,8 +204,7 @@ pub async fn attempt(
         });
     }
     if call.stream && content_type.starts_with("text/event-stream") {
-        let tracker = UsageTracker::new(call.protocol, call.responses).with_images(call.image);
-        open_stream(response, tracker, deadline).await
+        open_stream(response, call.tracker(), deadline).await
     } else {
         let limit = if call.image.is_some() {
             MAX_IMAGE_BYTES

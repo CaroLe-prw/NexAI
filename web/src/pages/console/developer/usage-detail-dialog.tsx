@@ -14,6 +14,7 @@ import { useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { ImageBill } from "@/components/image-usage"
+import { SearchBill } from "@/components/search-usage"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
@@ -37,6 +38,7 @@ import {
   logPriceText,
   protocolLabel,
   statusBadgeVariant,
+  isSearchOnly,
   totalInputTokens,
   totalTokens,
   usageBreakdown,
@@ -58,6 +60,7 @@ export function UsageLogDetailDialog({
   if (!log) return null
 
   const breakdown = usageBreakdown(log)
+  const searchOnly = isSearchOnly(log)
   const savedMicros = log.cache_saved_micros ?? 0
   const hitPct = cacheHitRatePct(log)
   const tps = estimateOutputTps(log)
@@ -211,9 +214,13 @@ export function UsageLogDetailDialog({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <CoinsIcon className="size-3.5 text-primary" />
-                <span>{log.image_count ? t("图片计费明细") : t("五类 Token 明细与计费拆解")}</span>
+                <span>{log.image_count
+                    ? t("图片计费明细")
+                    : searchOnly
+                      ? t("搜索计费明细")
+                      : t("五类 Token 明细与计费拆解")}</span>
               </div>
-              {!log.image_count && (
+              {!log.image_count && !searchOnly && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                   <Badge variant="outline" className="font-mono text-[11px]">
                     {t("总输入 {{tokens}}", { tokens: formatTokens(totalInputTokens(log)) })}
@@ -232,7 +239,7 @@ export function UsageLogDetailDialog({
 
             {log.image_count ? (
               <ImageBill log={log} />
-            ) : (
+            ) : searchOnly ? null : (
               <div className="overflow-x-auto rounded-xl border bg-background">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b bg-muted/40 text-[12px] text-muted-foreground">
@@ -286,6 +293,7 @@ export function UsageLogDetailDialog({
                 </table>
               </div>
             )}
+            <SearchBill log={log} />
             {!log.image_count && !breakdown && (
               <p className="text-[12px] text-muted-foreground">
                 {t("该记录没有保存计费单价快照，仅展示 Token 数量与最终实付金额。")}
@@ -333,7 +341,7 @@ export function UsageLogDetailDialog({
                   </span>
                 </div>
               </div>
-              {!log.image_count && breakdown && (
+              {!log.image_count && !searchOnly && breakdown && (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                   <span className="text-muted-foreground">{t("综合倍数")}</span>
                   <span className="font-mono">
