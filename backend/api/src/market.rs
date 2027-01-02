@@ -161,8 +161,16 @@ pub struct MarketSummary {
     degraded: usize,
     unknown: usize,
     abnormal_channels: i64,
+    #[serde(default)]
+    abnormal_groups: Vec<AbnormalGroup>,
     probe_channels_passed: i64,
     probe_channels_total: i64,
+}
+
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+pub struct AbnormalGroup {
+    vendor: String,
+    channels: i64,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
@@ -512,7 +520,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
             .map_err(internal("market clock"))?;
     let window_start_ms = generated_at_ms - window.seconds() * 1000;
     let (
-        (listings, all_tags, vendor_orders, abnormal_channels, time_prices),
+        (listings, all_tags, vendor_orders, abnormal_channels, abnormal_groups, time_prices),
         probes,
         timelines,
         image_timelines,
@@ -526,6 +534,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
                 load_tags(state).await?,
                 load_vendor_orders(state).await?,
                 count_abnormal_channels(state).await?,
+                load_abnormal_groups(state).await?,
                 load_time_prices(state).await?,
             ))
         },
@@ -586,6 +595,7 @@ async fn build_view(state: &AppState, window: MarketWindow) -> Result<MarketView
     let mut summary = MarketSummary {
         merchant_total: merchants.len(),
         abnormal_channels,
+        abnormal_groups,
         ..MarketSummary::default()
     };
     for merchant in &merchants {
@@ -854,6 +864,23 @@ async fn count_abnormal_channels(state: &AppState) -> Result<i64, ApiError> {
     .fetch_one(&state.db)
     .await
     .map_err(internal("count abnormal channels"))
+}
+
+async fn load_abnormal_groups(state: &AppState) -> Result<Vec<AbnormalGroup>, ApiError> {
+    sqlx::query_as(
+        "SELECT lower(trim(b.vendor)) || CASE WHEN b.is_image THEN '-image' ELSE '' END AS vendor,
+                count(DISTINCT c.id) AS channels
+         FROM channels c
+         JOIN merchants m ON m.id = c.merchant_id
+         JOIN listings l ON l.channel_id = c.id AND l.status = 'active'
+         JOIN base_models b ON b.id = l.base_model_id
+         WHERE c.status = 'disabled' AND c.breaker_tripped_at IS NOT NULL
+           AND m.status = 'approved'
+         GROUP BY 1 ORDER BY 1",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("count abnormal channels by group"))
 }
 
 fn assemble(

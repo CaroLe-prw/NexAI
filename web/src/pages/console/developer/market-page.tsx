@@ -33,6 +33,7 @@ import { errorMessage } from "@/lib/api"
 import { PROTOCOL_META } from "@/lib/channels"
 import { formatDurationMs, formatMultiplierFromBps, formatUnitPrice } from "@/lib/format"
 import {
+  abnormalChannelsOf,
   lowestImagePriceMicros,
   merchantCode,
   merchantSortPrice,
@@ -46,6 +47,7 @@ import {
   type MarketQualityVerdict,
   type MarketRecentPelican,
   merchantMultiplierRange,
+  type MarketHealth,
   type MarketListing,
   type MarketMerchant,
   type MarketSlotState,
@@ -504,16 +506,20 @@ export function MarketPage() {
     [modelOptions],
   )
 
+  const countHealth = (health: MarketHealth) =>
+    merchants.filter((m) => m.health === health).length
+  const probed = merchants.filter((m) => m.latest_round_passed !== null)
   const stats = {
-    total: (market?.summary.merchant_total ?? 0) - allMerchants.filter(lacksRequests).length,
-    healthy: market?.summary.healthy ?? 0,
-    fluctuating: market?.summary.fluctuating ?? 0,
-    degraded: market?.summary.degraded ?? 0,
-    unknown: market?.summary.unknown ?? 0,
-    abnormal: market?.summary.abnormal_channels ?? 0,
-    totalProbes: market?.summary.probe_channels_total ?? 0,
-    passedProbes: market?.summary.probe_channels_passed ?? 0,
+    total: merchants.filter((m) => !lacksRequests(m)).length,
+    healthy: countHealth("healthy"),
+    fluctuating: countHealth("fluctuating"),
+    degraded: countHealth("degraded"),
+    unknown: countHealth("unknown"),
+    abnormal: abnormalChannelsOf(market?.summary, activeVendor),
+    totalProbes: probed.length,
+    passedProbes: probed.filter((m) => m.latest_round_passed).length,
   }
+  const activeLabel = categories.find((c) => c.key === activeVendor)?.label
 
   const filteredMerchants = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -644,7 +650,7 @@ export function MarketPage() {
               <div>
                 <div className="text-[12px] text-muted-foreground">{t("当前渠道健康")}</div>
                 <div className="font-mono text-sm font-bold text-foreground">
-                  {stats.healthy}/{stats.total}
+                  {stats.total > 0 ? `${stats.healthy}/${stats.total}` : "—"}
                 </div>
               </div>
             </div>
@@ -654,13 +660,13 @@ export function MarketPage() {
             <div>
               <div className="text-[12px] text-muted-foreground">{t("最近一轮探测通过")}</div>
               <div className="font-mono text-sm font-bold text-foreground">
-                {stats.passedProbes}/{stats.totalProbes}
+                {stats.totalProbes > 0 ? `${stats.passedProbes}/${stats.totalProbes}` : "—"}
               </div>
             </div>
 
             <Badge variant="outline" className="gap-1.5">
               <SparklesIcon className="size-3 text-primary" />
-              {t("商户广场与实时比价")}
+              {activeLabel ?? t("商户广场与实时比价")}
             </Badge>
           </div>
 

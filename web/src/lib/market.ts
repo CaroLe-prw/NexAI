@@ -257,6 +257,7 @@ export type MarketSummary = {
   degraded: number
   unknown: number
   abnormal_channels: number
+  abnormal_groups?: { vendor: string; channels: number }[]
   probe_channels_passed: number
   probe_channels_total: number
 }
@@ -470,6 +471,12 @@ export function vendorCategories(
     (a, b) =>
       rank(a.key) - rank(b.key) || b.total - a.total || a.label.localeCompare(b.label),
   )
+}
+
+export function abnormalChannelsOf(summary: MarketSummary | undefined, key: string): number {
+  return (summary?.abnormal_groups ?? [])
+    .filter((group) => vendorKey(group.vendor) === key)
+    .reduce((sum, group) => sum + group.channels, 0)
 }
 
 export function merchantsOfVendor(merchants: MarketMerchant[], key: string): MarketMerchant[] {
