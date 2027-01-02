@@ -33,7 +33,7 @@ impl MonitorConfig {
         let test_poll_secs: u64 = optional("MONITOR_TEST_POLL_SECS", 3)?;
         let test_timeout_secs: u64 = optional("MONITOR_TEST_TIMEOUT_SECS", 30)?;
         let test_concurrency: usize = optional("MONITOR_TEST_CONCURRENCY", 8)?;
-        let fingerprint_timeout_secs: u64 = optional("MONITOR_FINGERPRINT_TIMEOUT_SECS", 90)?;
+        let fingerprint_timeout_secs: u64 = optional("MONITOR_FINGERPRINT_TIMEOUT_SECS", 180)?;
         let fingerprint_interval_secs: u64 = optional("MONITOR_FINGERPRINT_INTERVAL_SECS", 21_600)?;
         let quality_interval_secs: u64 = optional("MONITOR_QUALITY_INTERVAL_SECS", 60)?;
         let quality_timeout_secs: u64 = optional("MONITOR_QUALITY_TIMEOUT_SECS", 600)?;
