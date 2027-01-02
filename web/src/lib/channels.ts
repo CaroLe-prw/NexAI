@@ -48,6 +48,7 @@ export type ChannelListing = {
   test_status: ListingTestStatus | null
   test_error: string | null
   tested_at_ms: number | null
+  fingerprint_enabled?: boolean
   input_price_micros: number
   output_price_micros: number
   is_image?: boolean
@@ -114,6 +115,7 @@ export type ListingInput = {
   image_prices_micros?: ImagePrices | null
   rpm_limit: number | null
   status: "active" | "paused"
+  fingerprint_enabled: boolean
 }
 
 export type ChannelInput = {

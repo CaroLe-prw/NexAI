@@ -90,7 +90,7 @@ macro_rules! select_listings {
                 l.upstream_model, effective_multiplier_bps(l.multiplier_bps, c.pending_multiplier_bps,
                     c.multiplier_effective_at) AS multiplier_bps, l.rpm_limit, l.status, l.ban_reason,
                 (EXTRACT(EPOCH FROM l.banned_at) * 1000)::bigint AS banned_at_ms,
-                l.test_status, l.test_error,
+                l.test_status, l.test_error, l.fingerprint_enabled,
                 (EXTRACT(EPOCH FROM l.tested_at) * 1000)::bigint AS tested_at_ms,
                 b.input_price_micros, b.output_price_micros, b.is_image,
                 CASE WHEN b.is_image THEN effective_image_prices(l.image_prices_micros,
@@ -162,6 +162,7 @@ pub struct ListingView {
     test_status: Option<String>,
     test_error: Option<String>,
     tested_at_ms: Option<i64>,
+    fingerprint_enabled: bool,
     input_price_micros: i64,
     output_price_micros: i64,
     is_image: bool,
@@ -237,6 +238,8 @@ pub struct ListingInput {
     rpm_limit: Option<i32>,
     #[serde(default)]
     status: Option<String>,
+    #[serde(default)]
+    fingerprint_enabled: Option<bool>,
 }
 
 fn default_multiplier() -> i32 {
@@ -280,6 +283,7 @@ struct ListingFields {
     image_prices: Option<ImagePrices>,
     rpm_limit: Option<i32>,
     status: &'static str,
+    fingerprint_enabled: Option<bool>,
     test_mark: TestMark,
 }
 
@@ -317,12 +321,18 @@ struct PriorListing {
     pending_image_prices: Option<ImagePrices>,
     status: String,
     test_pending: bool,
+    test_failed: bool,
+    fingerprint_enabled: bool,
 }
 
 impl ListingFields {
     fn plan_test(&mut self, prior: Option<&PriorListing>, channel_changed: bool) {
-        let (status, mark) =
-            plan_listing(self.status, &self.upstream_model, prior, channel_changed);
+        let was_on = prior.is_none_or(|prior| prior.fingerprint_enabled);
+        let on = self.fingerprint_enabled.unwrap_or(was_on);
+        let unblocked = was_on && !on && prior.is_some_and(|prior| prior.test_failed);
+        let requested = if unblocked { "active" } else { self.status };
+        let changed = channel_changed || (on && !was_on);
+        let (status, mark) = plan_listing(requested, &self.upstream_model, prior, changed);
         self.status = status;
         self.test_mark = mark;
     }
@@ -682,7 +692,8 @@ pub async fn update(
         "SELECT l.id, l.base_model_id, l.upstream_model, l.multiplier_bps, l.status, b.is_image,
                 l.image_prices_micros AS image_prices,
                 l.pending_image_prices_micros AS pending_image_prices,
-                l.test_status IS NOT DISTINCT FROM 'pending' AS test_pending
+                l.test_status IS NOT DISTINCT FROM 'pending' AS test_pending,
+                l.test_status IS NOT DISTINCT FROM 'failed' AS test_failed, l.fingerprint_enabled
          FROM listings l
          JOIN base_models b ON b.id = l.base_model_id
          WHERE l.channel_id = $1
@@ -1163,6 +1174,10 @@ async fn insert_listings(
         .map(|m| m.test_mark == TestMark::Pending)
         .collect();
     let is_image: Vec<bool> = models.iter().map(|m| m.is_image).collect();
+    let fingerprints: Vec<bool> = models
+        .iter()
+        .map(|m| m.fingerprint_enabled.unwrap_or(true))
+        .collect();
     let prices = |size: ImageSize| -> Vec<Option<i64>> {
         models
             .iter()
@@ -1172,14 +1187,15 @@ async fn insert_listings(
     sqlx::query(
         "INSERT INTO listings
             (merchant_id, channel_id, base_model_id, upstream_model, multiplier_bps, rpm_limit, status,
-             test_status, image_prices_micros)
+             test_status, image_prices_micros, fingerprint_enabled)
          SELECT $1, $2, v.base_model_id, v.upstream_model, v.multiplier_bps, v.rpm_limit, v.status,
                 CASE WHEN v.pending THEN 'pending' END,
-                CASE WHEN v.is_image THEN ARRAY[v.price_1k, v.price_2k, v.price_4k, v.price_8k] END
+                CASE WHEN v.is_image THEN ARRAY[v.price_1k, v.price_2k, v.price_4k, v.price_8k] END,
+                v.fingerprint_enabled
          FROM UNNEST($3::text[], $4::text[], $5::int[], $6::int[], $7::text[], $8::bool[],
-                     $9::bool[], $10::bigint[], $11::bigint[], $12::bigint[], $13::bigint[])
+                     $9::bool[], $10::bigint[], $11::bigint[], $12::bigint[], $13::bigint[], $14::bool[])
               AS v(base_model_id, upstream_model, multiplier_bps, rpm_limit, status, pending,
-                   is_image, price_1k, price_2k, price_4k, price_8k)",
+                   is_image, price_1k, price_2k, price_4k, price_8k, fingerprint_enabled)",
     )
     .bind(merchant_id)
     .bind(channel_id)
@@ -1194,6 +1210,7 @@ async fn insert_listings(
     .bind(prices(ImageSize::K2))
     .bind(prices(ImageSize::K4))
     .bind(prices(ImageSize::K8))
+    .bind(&fingerprints)
     .execute(conn)
     .await
     .map_err(write_error("insert listings"))?;
@@ -1346,16 +1363,19 @@ async fn update_listings(
     let rpm_limits: Vec<Option<i32>> = changes.iter().map(|(_, m)| m.rpm_limit).collect();
     let statuses: Vec<&str> = changes.iter().map(|(_, m)| m.status).collect();
     let marks: Vec<&str> = changes.iter().map(|(_, m)| m.test_mark.as_str()).collect();
+    let fingerprints: Vec<Option<bool>> =
+        changes.iter().map(|(_, m)| m.fingerprint_enabled).collect();
     sqlx::query(
         "UPDATE listings l
          SET upstream_model = v.upstream_model, rpm_limit = v.rpm_limit, status = v.status,
+             fingerprint_enabled = COALESCE(v.fingerprint_enabled, l.fingerprint_enabled),
              test_status = CASE v.mark WHEN 'pending' THEN 'pending'
                                        WHEN 'cancel' THEN NULL
                                        ELSE l.test_status END,
              test_error = CASE WHEN v.mark = 'pending' THEN NULL ELSE l.test_error END,
              test_claimed_at = CASE WHEN v.mark = 'keep' THEN l.test_claimed_at ELSE NULL END
-         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::text[], $5::text[])
-              AS v(id, upstream_model, rpm_limit, status, mark)
+         FROM UNNEST($1::uuid[], $2::text[], $3::int[], $4::text[], $5::text[], $6::bool[])
+              AS v(id, upstream_model, rpm_limit, status, mark, fingerprint_enabled)
          WHERE l.id = v.id AND l.status <> 'banned'",
     )
     .bind(&ids)
@@ -1363,6 +1383,7 @@ async fn update_listings(
     .bind(&rpm_limits)
     .bind(&statuses)
     .bind(&marks)
+    .bind(&fingerprints)
     .execute(conn)
     .await
     .map_err(internal("update listings"))?;
@@ -1532,6 +1553,7 @@ fn validate_listing(input: ListingInput) -> Result<ListingFields, ApiError> {
             .transpose()?,
         rpm_limit: validate_rpm(input.rpm_limit).ok_or(ApiError::ListingInvalid)?,
         status: validate_listing_status(input.status.as_deref().unwrap_or("active"))?,
+        fingerprint_enabled: input.fingerprint_enabled,
         test_mark: TestMark::Keep,
     })
 }
@@ -1607,6 +1629,7 @@ mod tests {
             image_prices_micros: None,
             rpm_limit: None,
             status: None,
+            fingerprint_enabled: None,
         }
     }
 
@@ -1776,7 +1799,49 @@ mod tests {
             pending_image_prices: None,
             status: status.into(),
             test_pending,
+            test_failed: false,
+            fingerprint_enabled: true,
         }
+    }
+
+    #[test]
+    fn fingerprint_switch_decides_when_to_test_again() {
+        let plan = |requested: Option<bool>, status: &str, prior: PriorListing| {
+            let mut fields = validate_listing(listing("m", 800)).unwrap();
+            fields.upstream_model = prior.upstream_model.clone();
+            fields.status = validate_listing_status(status).unwrap();
+            fields.fingerprint_enabled = requested;
+            fields.plan_test(Some(&prior), false);
+            (fields.status, fields.test_mark)
+        };
+        let failed = || PriorListing {
+            test_failed: true,
+            ..prior("paused", "m", false)
+        };
+        let off = |status| PriorListing {
+            fingerprint_enabled: false,
+            ..prior(status, "m", false)
+        };
+        let keep = ("paused", TestMark::Keep);
+        let retest = ("paused", TestMark::Pending);
+        assert_eq!(plan(Some(false), "paused", failed()), retest);
+        assert_eq!(plan(Some(true), "paused", failed()), keep);
+        assert_eq!(
+            plan(Some(false), "paused", prior("paused", "m", false)),
+            keep
+        );
+        assert_eq!(
+            plan(Some(false), "active", prior("active", "m", false)),
+            ("active", TestMark::Keep)
+        );
+        assert_eq!(
+            plan(Some(true), "active", off("active")),
+            ("active", TestMark::Pending)
+        );
+        assert_eq!(
+            plan(None, "active", off("active")),
+            ("active", TestMark::Keep)
+        );
     }
 
     #[test]

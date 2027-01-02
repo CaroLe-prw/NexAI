@@ -145,12 +145,12 @@ async fn claim_next(
          )
          UPDATE listings l
          SET test_claimed_at = now()
-         FROM picked, channels c, base_models b
-         WHERE l.id = picked.id AND c.id = l.channel_id AND b.id = l.base_model_id
+         FROM picked, channels c
+         WHERE l.id = picked.id AND c.id = l.channel_id
          RETURNING l.id, l.channel_id, l.base_model_id, l.upstream_model,
                    (EXTRACT(EPOCH FROM l.test_claimed_at) * 1000000)::bigint AS claim_us,
                    c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce,
-                   b.fingerprint_enabled",
+                   l.fingerprint_enabled",
     )
     .bind(channel_id)
     .bind(claim_expire_secs(state))

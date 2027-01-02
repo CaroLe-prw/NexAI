@@ -536,9 +536,6 @@ export const adminMessages = {
   "长上下文阶梯加价": "Long-context pricing",
   "单次总输入（含缓存读写）超过阈值时，整次请求按加价倍数计费":
     "When a request's total input (cache included) exceeds the threshold, the whole request is billed at these multipliers",
-  "模型指纹检测": "Model fingerprint check",
-  "上架和在售期间会比对指纹，确认商户提供的是这个型号": "Compared when a model is listed and while it's on sale, to confirm the provider serves this model",
-  "只检测能否正常回复，不核对是不是这个型号；模型广场会标明不检测": "Only checks that the model responds, not which model it is. Models shows it as not checked",
   "开启长上下文加价": "Enable long-context pricing",
   "触发阈值 (输入 tokens)": "Threshold (input tokens)",
   "输入加价倍数 (最低 1.00x)": "Input multiplier (min 1.00x)",

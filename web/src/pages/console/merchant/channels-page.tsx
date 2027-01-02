@@ -969,6 +969,11 @@ export function MerchantChannelsPage() {
                                     {t("下架原因：{{ban_reason}}", { ban_reason: localizeBanReason(model.ban_reason) })}
                                   </div>
                                 )}
+                                {model.fingerprint_enabled === false && (
+                                  <div className="mt-1 text-[11px] text-muted-foreground">
+                                    {t("指纹检测已关闭")}
+                                  </div>
+                                )}
                                 {!isSuspended && isTestFailed(model) && (
                                   <div className="mt-1 w-72 space-y-1.5">
                                     <p className="text-[12px] leading-relaxed wrap-anywhere whitespace-normal text-destructive">

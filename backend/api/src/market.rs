@@ -1279,13 +1279,11 @@ async fn load_fingerprints(state: &AppState) -> Result<HashMap<Uuid, Fingerprint
     .await
     .map_err(internal("load market fingerprints"))?;
     let disabled: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT l.id FROM listings l
-         JOIN base_models b ON b.id = l.base_model_id
-         WHERE l.status = 'active' AND NOT b.fingerprint_enabled",
+        "SELECT id FROM listings WHERE status = 'active' AND NOT fingerprint_enabled",
     )
     .fetch_all(&state.db)
     .await
-    .map_err(internal("load models without fingerprint checks"))?;
+    .map_err(internal("load listings without fingerprint checks"))?;
     Ok(rows
         .chunk_by(|a, b| a.listing_id == b.listing_id)
         .filter_map(|rows| Some((rows.first()?.listing_id, summarize_fingerprint(rows)?)))

@@ -73,6 +73,7 @@ type DraftModelRow = {
   image_inputs: string[]
   rpm_input: string
   status: "active" | "paused"
+  fingerprint: boolean
   source: "listing" | "upstream" | "manual"
 }
 
@@ -108,6 +109,7 @@ function buildDraftRowsFromChannel(channel: MerchantChannel): DraftModelRow[] {
     image_inputs: imagePriceInputs(m.image_prices_micros),
     rpm_input: m.rpm_limit !== null ? String(m.rpm_limit) : "",
     status: m.status === "paused" && m.test_status !== "pending" ? "paused" : "active",
+    fingerprint: m.fingerprint_enabled ?? true,
     source: "listing",
   }))
 }
@@ -476,6 +478,7 @@ function ChannelFormBody({
           image_inputs: imagePriceInputs(null),
           rpm_input: "",
           status: "active",
+          fingerprint: true,
           source: "upstream",
         }
         if (autoMap) matched.push(row)
@@ -582,6 +585,7 @@ function ChannelFormBody({
         image_inputs: imagePriceInputs(null),
         rpm_input: "",
         status: "active",
+        fingerprint: true,
         source: "manual",
       },
     ])
@@ -718,6 +722,7 @@ function ChannelFormBody({
         image_prices_micros: imagePrices,
         rpm_limit: modelRpm,
         status: row.status,
+        fingerprint_enabled: row.fingerprint,
       })
     }
 
@@ -1236,13 +1241,16 @@ function ChannelFormBody({
                             {isImageTier ? t("用户价（USD / 张）") : t("用户倍率 / 商户实得")}
                           </th>
                           <th className="px-3 py-2.5 font-medium">{isImageTier ? t("用户价 / 预计实得（每张）") : t("用户价 / 预计实得 (1M)")}</th>
+                          {!isImageTier && (
+                            <th className="w-24 px-3 py-2.5 font-medium">{t("指纹检测")}</th>
+                          )}
                           <th className="w-12 px-2 py-2.5 text-right font-medium" />
                         </tr>
                       </thead>
                       <tbody className="divide-y">
                         {visibleRows.length === 0 && (
                           <tr>
-                            <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
+                            <td colSpan={isImageTier ? 5 : 6} className="px-3 py-8 text-center text-muted-foreground">
                               {t("没有符合条件的模型")}
                             </td>
                           </tr>
@@ -1404,6 +1412,20 @@ function ChannelFormBody({
                                 )}
                               </td>
 
+                              {!isImageTier && (
+                                <td className="px-3 py-2.5">
+                                  {isImage ? (
+                                    <span className="text-muted-foreground">—</span>
+                                  ) : (
+                                    <Switch
+                                      checked={row.fingerprint}
+                                      onCheckedChange={(fingerprint) => updateRow(row.id, { fingerprint })}
+                                      aria-label={t("检测 {{model}} 的指纹", { model: row.upstream_model || row.base_model_id })}
+                                    />
+                                  )}
+                                </td>
+                              )}
+
                               <td className="px-2 py-2.5 text-right">
                                 <Button
                                   type="button"
@@ -1421,6 +1443,11 @@ function ChannelFormBody({
                       </tbody>
                     </table>
                   </div>
+                  {!isImageTier && (
+                    <p className="border-t px-3 py-2 text-[12px] text-muted-foreground">
+                      {t("指纹检测用来核对上游是不是所选型号，默认开启。上游型号对不上时可以关闭，模型广场会标明商户已关闭；重新开启会再检测一次。")}
+                    </p>
+                  )}
                 </div>
               )}
             </section>
