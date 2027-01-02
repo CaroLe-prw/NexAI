@@ -19,6 +19,7 @@ export type BaseModel = {
   is_active: boolean
   price_source_key: string | null
   is_image?: boolean
+  fingerprint_enabled?: boolean
   created_at_ms: number
   updated_at_ms: number
 }

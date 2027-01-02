@@ -20,12 +20,14 @@ const VERDICT_META: Record<
   match: { label: t("符合"), textClass: "text-success", variant: "success" },
   failed: { label: t("未完成"), textClass: "text-muted-foreground", variant: "outline" },
   unsupported: { label: t("未收录"), textClass: "text-muted-foreground", variant: "outline" },
+  disabled: { label: t("不检测"), textClass: "text-muted-foreground", variant: "outline" },
 }))
 
 const CONCLUSIVE: readonly FingerprintVerdict[] = ["mismatch", "doubtful", "near", "match"]
 
 function evidence(fingerprint: MarketFingerprint | null) {
   if (!fingerprint) return t("等待首轮检测")
+  if (fingerprint.verdict === "disabled") return t("平台没有对这个型号开启指纹检测")
   if (fingerprint.verdict === "unsupported") return t("参考库没有收录该型号，不检测")
   if (fingerprint.verdict === "failed") return fingerprint.error ?? t("检测未完成，稍后自动重试")
   return t("最像 {{top_model}}（{{percent}}%） · 所售型号排第 {{latest_rank}} · {{rounds}} 轮里 {{first_count}} 轮排第一", { top_model: fingerprint.top_model, percent: Math.round((fingerprint.top_probability ?? 0) * 100), latest_rank: fingerprint.latest_rank, rounds: fingerprint.rounds, first_count: fingerprint.first_count })
@@ -104,7 +106,7 @@ export function FingerprintSection({
                 <Badge variant={meta?.variant ?? "outline"} className="text-[11px]">
                   {meta?.label ?? t("等待检测")}
                 </Badge>
-                {fingerprint && (
+                {fingerprint && fingerprint.verdict !== "disabled" && (
                   <span className="ml-auto font-mono text-[11px] text-muted-foreground">
                     {t("最新一轮 {{time}}", { time: formatTime(fingerprint.checked_at_ms) })}
                   </span>

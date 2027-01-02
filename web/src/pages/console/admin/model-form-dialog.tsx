@@ -161,6 +161,10 @@ function ModelFormBody({
   )
   const [selectedTags, setSelectedTags] = useState<string[]>(() => editing?.tag_ids ?? [])
   const [isActive, setIsActive] = useState(() => editing?.is_active ?? true)
+  const [fingerprintChoice, setFingerprintChoice] = useState<boolean | null>(
+    () => editing?.fingerprint_enabled ?? null,
+  )
+  const fingerprintEnabled = fingerprintChoice ?? !id.trim().toLowerCase().startsWith("grok")
   const [priceSourceKey, setPriceSourceKey] = useState<string | null>(
     () => editing?.price_source_key ?? null,
   )
@@ -348,6 +352,7 @@ function ModelFormBody({
       is_active: isActive,
       price_source_key: priceSourceKey,
       is_image: false,
+      fingerprint_enabled: fingerprintEnabled,
     })
   }
 
@@ -626,6 +631,24 @@ function ModelFormBody({
             )}
           </div>
         </>
+      )}
+
+      {!perImage && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/30 p-3.5">
+          <div>
+            <div className="text-xs font-semibold">{t("模型指纹检测")}</div>
+            <div className="text-[12px] text-muted-foreground">
+              {fingerprintEnabled
+                ? t("上架和在售期间会比对指纹，确认商户提供的是这个型号")
+                : t("只检测能否正常回复，不核对是不是这个型号；模型广场会标明不检测")}
+            </div>
+          </div>
+          <Switch
+            checked={fingerprintEnabled}
+            onCheckedChange={setFingerprintChoice}
+            aria-label={t("模型指纹检测")}
+          />
+        </div>
       )}
 
       {/* 能力标签与开放状态 */}

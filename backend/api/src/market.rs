@@ -302,6 +302,7 @@ pub enum FingerprintVerdict {
     Mismatch,
     Failed,
     Unsupported,
+    Disabled,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -314,6 +315,21 @@ pub struct Fingerprint {
     top_probability: Option<f64>,
     error: Option<String>,
     checked_at_ms: i64,
+}
+
+impl Fingerprint {
+    fn disabled() -> Self {
+        Self {
+            verdict: FingerprintVerdict::Disabled,
+            rounds: 0,
+            first_count: 0,
+            latest_rank: None,
+            top_model: None,
+            top_probability: None,
+            error: None,
+            checked_at_ms: 0,
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
@@ -1262,9 +1278,18 @@ async fn load_fingerprints(state: &AppState) -> Result<HashMap<Uuid, Fingerprint
     .fetch_all(&state.db)
     .await
     .map_err(internal("load market fingerprints"))?;
+    let disabled: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT l.id FROM listings l
+         JOIN base_models b ON b.id = l.base_model_id
+         WHERE l.status = 'active' AND NOT b.fingerprint_enabled",
+    )
+    .fetch_all(&state.db)
+    .await
+    .map_err(internal("load models without fingerprint checks"))?;
     Ok(rows
         .chunk_by(|a, b| a.listing_id == b.listing_id)
         .filter_map(|rows| Some((rows.first()?.listing_id, summarize_fingerprint(rows)?)))
+        .chain(disabled.into_iter().map(|id| (id, Fingerprint::disabled())))
         .collect())
 }
 

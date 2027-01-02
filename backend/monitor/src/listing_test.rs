@@ -30,6 +30,7 @@ struct ClaimedRow {
     base_url: String,
     api_key_ciphertext: Vec<u8>,
     api_key_nonce: Vec<u8>,
+    fingerprint_enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,11 +145,12 @@ async fn claim_next(
          )
          UPDATE listings l
          SET test_claimed_at = now()
-         FROM picked, channels c
-         WHERE l.id = picked.id AND c.id = l.channel_id
+         FROM picked, channels c, base_models b
+         WHERE l.id = picked.id AND c.id = l.channel_id AND b.id = l.base_model_id
          RETURNING l.id, l.channel_id, l.base_model_id, l.upstream_model,
                    (EXTRACT(EPOCH FROM l.test_claimed_at) * 1000000)::bigint AS claim_us,
-                   c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce",
+                   c.protocol, c.base_url, c.api_key_ciphertext, c.api_key_nonce,
+                   b.fingerprint_enabled",
     )
     .bind(channel_id)
     .bind(claim_expire_secs(state))
@@ -231,6 +233,9 @@ async fn test_listing(state: &MonitorState, row: &ClaimedRow) -> Outcome {
         .await;
     let outcome = Outcome::from_probe(&result);
     if !outcome.passed {
+        return outcome;
+    }
+    if !row.fingerprint_enabled {
         return outcome;
     }
     if !state.fingerprinter.supports(&row.base_model_id) {

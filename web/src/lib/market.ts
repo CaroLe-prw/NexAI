@@ -63,6 +63,7 @@ export type FingerprintVerdict =
   | "mismatch"
   | "failed"
   | "unsupported"
+  | "disabled"
 
 export type MarketFingerprint = {
   verdict: FingerprintVerdict

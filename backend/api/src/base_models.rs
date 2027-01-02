@@ -30,7 +30,7 @@ macro_rules! select_models {
                 m.cache_write_5m_price_micros, m.cache_write_1h_price_micros,
                 m.long_context_enabled, m.long_context_threshold,
                 m.long_context_input_multiplier_bps, m.long_context_output_multiplier_bps,
-                m.is_active, m.price_source_key, m.is_image,
+                m.is_active, m.price_source_key, m.is_image, m.fingerprint_enabled,
                 COALESCE(
                     array_agg(bmt.tag_id ORDER BY t.sort_order, bmt.tag_id)
                         FILTER (WHERE bmt.tag_id IS NOT NULL),
@@ -66,6 +66,7 @@ pub struct BaseModelView {
     is_active: bool,
     price_source_key: Option<String>,
     is_image: bool,
+    fingerprint_enabled: bool,
     tag_ids: Vec<String>,
     created_at_ms: i64,
     updated_at_ms: i64,
@@ -98,6 +99,8 @@ pub struct ModelFieldsInput {
     price_source_key: Option<String>,
     #[serde(default)]
     is_image: bool,
+    #[serde(default)]
+    fingerprint_enabled: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -158,6 +161,7 @@ struct ModelFields {
     is_active: bool,
     price_source_key: Option<String>,
     is_image: bool,
+    fingerprint_enabled: Option<bool>,
 }
 
 pub async fn list(State(state): State<AppState>) -> Result<ApiResponse<ModelList>, ApiError> {
@@ -282,7 +286,8 @@ pub async fn update(
             cache_write_5m_price_micros = $9, cache_write_1h_price_micros = $10,
             long_context_enabled = $11, long_context_threshold = $12,
             long_context_input_multiplier_bps = $13, long_context_output_multiplier_bps = $14,
-            is_active = $15, price_source_key = $16, is_image = $17
+            is_active = $15, price_source_key = $16, is_image = $17,
+            fingerprint_enabled = COALESCE($18, fingerprint_enabled)
          WHERE id = $1",
     )
     .bind(&id)
@@ -302,6 +307,7 @@ pub async fn update(
     .bind(fields.is_active)
     .bind(&fields.price_source_key)
     .bind(fields.is_image)
+    .bind(fields.fingerprint_enabled)
     .execute(&mut *tx)
     .await
     .map_err(internal("update base model"))?;
@@ -384,8 +390,8 @@ async fn insert_model(
             cache_write_5m_price_micros, cache_write_1h_price_micros,
             long_context_enabled, long_context_threshold,
             long_context_input_multiplier_bps, long_context_output_multiplier_bps,
-            is_active, price_source_key, is_image
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            is_active, price_source_key, is_image, fingerprint_enabled
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         ON CONFLICT (id) DO NOTHING",
     )
     .bind(id)
@@ -405,10 +411,19 @@ async fn insert_model(
     .bind(fields.is_active)
     .bind(&fields.price_source_key)
     .bind(fields.is_image)
+    .bind(
+        fields
+            .fingerprint_enabled
+            .unwrap_or_else(|| fingerprint_default(id)),
+    )
     .execute(conn)
     .await
     .map_err(internal("insert base model"))?;
     Ok(inserted.rows_affected() == 1)
+}
+
+fn fingerprint_default(id: &str) -> bool {
+    !id.starts_with("grok")
 }
 
 async fn fetch_one(conn: &mut PgConnection, id: &str) -> Result<Option<BaseModelView>, ApiError> {
@@ -581,6 +596,7 @@ fn validate_fields(input: ModelFieldsInput) -> Result<ModelFields, ApiError> {
         is_active: input.is_active,
         price_source_key,
         is_image,
+        fingerprint_enabled: input.fingerprint_enabled,
     })
 }
 
@@ -607,7 +623,14 @@ mod tests {
             is_active: true,
             price_source_key: Some(" ".into()),
             is_image: false,
+            fingerprint_enabled: None,
         }
+    }
+
+    #[test]
+    fn grok_models_skip_fingerprints_by_default() {
+        assert!(!fingerprint_default("grok-4.5"));
+        assert!(fingerprint_default("gpt-6.3-astra"));
     }
 
     #[test]
