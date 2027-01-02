@@ -17,6 +17,7 @@ import {
   ShieldBanIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  SquareTerminalIcon,
   Trash2Icon,
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -53,6 +54,7 @@ import { ApiEndpointsBar } from "./api-endpoints-bar"
 import { ApiKeyFormDialog } from "./api-key-form-dialog"
 import { ApiKeySecretDialog } from "./api-key-secret-dialog"
 import { CcSwitchDialog } from "./cc-switch-dialog"
+import { KeyUsageDialog } from "./key-usage-dialog"
 import {
   formatExpiryDate,
   formatRelativeTime,
@@ -125,6 +127,7 @@ export function ApiKeysPage() {
     () => paramMerchant,
   )
   const [editingKey, setEditingKey] = useState<ApiKeyRecord | null>(null)
+  const [usingKey, setUsingKey] = useState<ApiKeyRecord | null>(null)
   const [importingKey, setImportingKey] = useState<ApiKeyRecord | null>(null)
   const [expandLimits, setExpandLimits] = useState(false)
   const [revokingKey, setRevokingKey] = useState<ApiKeyRecord | null>(null)
@@ -710,6 +713,21 @@ export function ApiKeysPage() {
                             title={
                               item.can_reveal
                                 ? undefined
+                                : t("该密钥创建时未保存完整内容，无法生成配置，请新建密钥替换")
+                            }
+                            onClick={() => setUsingKey(item)}
+                          >
+                            <SquareTerminalIcon />
+                            {t("使用密钥")}
+                          </Button>
+
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={!item.can_reveal}
+                            title={
+                              item.can_reveal
+                                ? undefined
                                 : t("该密钥创建时未保存完整内容，无法导入，请新建密钥替换")
                             }
                             onClick={() => setImportingKey(item)}
@@ -1007,6 +1025,12 @@ export function ApiKeysPage() {
           channels={channels}
           vendorOrders={vendorOrders}
           onSubmit={handleSaveForm}
+        />
+
+        <KeyUsageDialog
+          target={usingKey}
+          channels={channels}
+          onClose={() => setUsingKey(null)}
         />
 
         <CcSwitchDialog

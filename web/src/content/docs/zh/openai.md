@@ -74,6 +74,7 @@ model_provider = "gollm"
 [model_providers.gollm]
 name = "GoLLM"
 base_url = "{{BASE_URL}}"
+model_catalog_url = "{{BASE_URL}}/models"
 env_key = "GOLLM_API_KEY"
 wire_api = "responses"
 ```
@@ -83,6 +84,31 @@ wire_api = "responses"
 ```bash
 export GOLLM_API_KEY="sk-YOUR_API_KEY"
 codex
+```
+
+`model` 和 `model_provider` 必须放在文件最上面。`model_catalog_url` 让 Codex 读取平台的模型列表，需要 Codex 0.156 或更高版本。
+
+> 不想手动填写？在 [API 密钥](/console/keys)点密钥右侧的「使用密钥」，可以直接复制填好地址、密钥和模型的配置。
+
+## OpenCode
+
+把下面的内容合并到 `~/.config/opencode/opencode.json`，再用 `opencode -m gollm-gpt/YOUR_MODEL_ID` 启动：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "gollm-gpt": {
+      "npm": "@ai-sdk/openai",
+      "name": "GoLLM",
+      "options": {
+        "baseURL": "{{BASE_URL}}",
+        "apiKey": "sk-YOUR_API_KEY"
+      },
+      "models": { "YOUR_MODEL_ID": { "name": "YOUR_MODEL_ID" } }
+    }
+  }
+}
 ```
 
 ## 其他客户端

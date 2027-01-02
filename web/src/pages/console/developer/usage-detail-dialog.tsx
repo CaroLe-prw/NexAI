@@ -121,7 +121,7 @@ export function UsageLogDetailDialog({
             <div className="rounded-xl border bg-background px-3 py-2.5">
               <div className="flex items-center gap-1 text-[12px] text-muted-foreground">
                 <KeyRoundIcon className="size-3" />
-                <span>{t("使用密钥")}</span>
+                <span>{t("调用密钥")}</span>
               </div>
               <div className="mt-1 truncate text-xs font-semibold text-foreground">
                 {log.api_key_name ?? t("已删除的密钥")}

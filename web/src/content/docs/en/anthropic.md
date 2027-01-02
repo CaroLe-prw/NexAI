@@ -4,7 +4,7 @@ Use this with Claude Code, the official Anthropic SDKs and other clients of the 
 
 ```bash
 export ANTHROPIC_BASE_URL="{{ORIGIN}}"
-export ANTHROPIC_API_KEY="sk-YOUR_API_KEY"
+export ANTHROPIC_AUTH_TOKEN="sk-YOUR_API_KEY"
 claude
 ```
 
@@ -12,7 +12,7 @@ In Windows PowerShell:
 
 ```powershell
 $env:ANTHROPIC_BASE_URL = "{{ORIGIN}}"
-$env:ANTHROPIC_API_KEY = "sk-YOUR_API_KEY"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-YOUR_API_KEY"
 claude
 ```
 
@@ -20,6 +20,40 @@ If you see a "model not found" error, no provider lists the default model. Use `
 
 ```bash
 claude --model YOUR_MODEL_ID
+```
+
+To keep these settings, add them to `~/.claude/settings.json`:
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "{{ORIGIN}}",
+    "ANTHROPIC_AUTH_TOKEN": "sk-YOUR_API_KEY"
+  }
+}
+```
+
+> Don't want to fill this in by hand? Open [API keys](/console/keys) and choose "Use key" next to a key to copy a setup with the address, key and model included.
+
+## OpenCode
+
+Merge this into `~/.config/opencode/opencode.json`, then start with `opencode -m gollm-claude/YOUR_MODEL_ID`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "gollm-claude": {
+      "npm": "@ai-sdk/anthropic",
+      "name": "GoLLM",
+      "options": {
+        "baseURL": "{{BASE_URL}}",
+        "apiKey": "sk-YOUR_API_KEY"
+      },
+      "models": { "YOUR_MODEL_ID": { "name": "YOUR_MODEL_ID" } }
+    }
+  }
+}
 ```
 
 ## Python SDK

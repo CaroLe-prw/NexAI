@@ -1,28 +1,32 @@
 import type { ChannelProtocol } from "./channels"
 
-export type CcSwitchApp = "claude" | "codex" | "gemini"
+export type CcSwitchApp = "claude" | "codex" | "agy" | "gemini"
 
 export const CC_SWITCH_APPS: Record<
   CcSwitchApp,
-  { label: string; protocol: ChannelProtocol; path: string; modelRequired: boolean }
+  {
+    label: string
+    legacy?: boolean
+    protocol: ChannelProtocol
+    path: string
+    modelRequired: boolean
+  }
 > = {
   claude: { label: "Claude Code", protocol: "anthropic", path: "", modelRequired: false },
   codex: { label: "Codex", protocol: "openai", path: "/v1", modelRequired: true },
-  gemini: { label: "Gemini CLI", protocol: "gemini", path: "", modelRequired: false },
+  agy: { label: "agy", protocol: "gemini", path: "", modelRequired: true },
+  gemini: {
+    label: "Gemini CLI",
+    legacy: true,
+    protocol: "gemini",
+    path: "",
+    modelRequired: false,
+  },
 }
 
 export const CC_SWITCH_URL = "https://github.com/farion1231/cc-switch/releases/latest"
 
 const USAGE_INTERVAL_MINUTES = 30
-
-export function preferredCodexModel(models: string[]): string | undefined {
-  const newestFirst = [...models].sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
-  return (
-    newestFirst.find((id) => /^gpt-\d+(\.\d+)?$/.test(id)) ??
-    newestFirst.find((id) => id.startsWith("gpt-")) ??
-    models[0]
-  )
-}
 
 const USAGE_SCRIPT = `({
   request: {

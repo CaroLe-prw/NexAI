@@ -35,7 +35,7 @@ completion = resp.parse()
 
 ## 在 CC Switch 里看余额
 
-打开 [API 密钥](/console/keys)，点密钥右侧的「导入 CC Switch」，选择 Claude Code、Codex 或 Gemini CLI，地址、密钥和余额查询会一起填好。
+打开 [API 密钥](/console/keys)，点密钥右侧的「导入 CC Switch」，选择 Claude Code、Codex、agy 或 Gemini CLI，地址、密钥和余额查询会一起填好。导入 agy 需要 CC Switch 4.0.45 或更高版本。
 
 已经手动添加过的，在 CC Switch 的供应商卡片上点「更多 → 配置用量查询」，启用后选 **Sub2API** 模板，其他留空即可。
 

@@ -4,7 +4,7 @@
 
 ```bash
 export ANTHROPIC_BASE_URL="{{ORIGIN}}"
-export ANTHROPIC_API_KEY="sk-YOUR_API_KEY"
+export ANTHROPIC_AUTH_TOKEN="sk-YOUR_API_KEY"
 claude
 ```
 
@@ -12,7 +12,7 @@ Windows PowerShell：
 
 ```powershell
 $env:ANTHROPIC_BASE_URL = "{{ORIGIN}}"
-$env:ANTHROPIC_API_KEY = "sk-YOUR_API_KEY"
+$env:ANTHROPIC_AUTH_TOKEN = "sk-YOUR_API_KEY"
 claude
 ```
 
@@ -20,6 +20,40 @@ claude
 
 ```bash
 claude --model YOUR_MODEL_ID
+```
+
+想长期生效，把它们写进 `~/.claude/settings.json`：
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "{{ORIGIN}}",
+    "ANTHROPIC_AUTH_TOKEN": "sk-YOUR_API_KEY"
+  }
+}
+```
+
+> 不想手动填写？在 [API 密钥](/console/keys)点密钥右侧的「使用密钥」，可以直接复制填好地址、密钥和模型的配置。
+
+## OpenCode
+
+把下面的内容合并到 `~/.config/opencode/opencode.json`，再用 `opencode -m gollm-claude/YOUR_MODEL_ID` 启动：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "gollm-claude": {
+      "npm": "@ai-sdk/anthropic",
+      "name": "GoLLM",
+      "options": {
+        "baseURL": "{{BASE_URL}}",
+        "apiKey": "sk-YOUR_API_KEY"
+      },
+      "models": { "YOUR_MODEL_ID": { "name": "YOUR_MODEL_ID" } }
+    }
+  }
+}
 ```
 
 ## Python SDK

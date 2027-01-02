@@ -74,6 +74,7 @@ model_provider = "gollm"
 [model_providers.gollm]
 name = "GoLLM"
 base_url = "{{BASE_URL}}"
+model_catalog_url = "{{BASE_URL}}/models"
 env_key = "GOLLM_API_KEY"
 wire_api = "responses"
 ```
@@ -83,6 +84,31 @@ Then set the environment variable and start Codex:
 ```bash
 export GOLLM_API_KEY="sk-YOUR_API_KEY"
 codex
+```
+
+`model` and `model_provider` must be at the top of the file. `model_catalog_url` lets Codex load our model list and requires Codex 0.156 or later.
+
+> Don't want to fill this in by hand? Open [API keys](/console/keys) and choose "Use key" next to a key to copy a setup with the address, key and model included.
+
+## OpenCode
+
+Merge this into `~/.config/opencode/opencode.json`, then start with `opencode -m gollm-gpt/YOUR_MODEL_ID`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "gollm-gpt": {
+      "npm": "@ai-sdk/openai",
+      "name": "GoLLM",
+      "options": {
+        "baseURL": "{{BASE_URL}}",
+        "apiKey": "sk-YOUR_API_KEY"
+      },
+      "models": { "YOUR_MODEL_ID": { "name": "YOUR_MODEL_ID" } }
+    }
+  }
+}
 ```
 
 ## Other clients

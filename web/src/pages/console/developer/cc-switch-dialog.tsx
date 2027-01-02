@@ -1,5 +1,5 @@
 import { AlertTriangleIcon, ExternalLinkIcon, Loader2Icon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 import { ProviderIcon } from "@/components/brand/provider-icon"
 import { Button } from "@/components/ui/button"
@@ -12,28 +12,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { errorMessage } from "@/lib/api"
 import { useApiEndpoints } from "@/lib/api-endpoints"
-import { revealApiKey } from "@/lib/api-keys"
-import {
-  CC_SWITCH_APPS,
-  CC_SWITCH_URL,
-  ccSwitchLink,
-  preferredCodexModel,
-  type CcSwitchApp,
-} from "@/lib/cc-switch"
+import { CC_SWITCH_APPS, CC_SWITCH_URL, ccSwitchLink, type CcSwitchApp } from "@/lib/cc-switch"
 import { t } from "@/lib/i18n"
+import { keyListings, newestModels, preferredCodexModel } from "@/lib/key-models"
 import type { MarketMerchant } from "@/lib/market"
 import { GATEWAY_ORIGIN } from "@/lib/runtime-config"
 import { cn } from "@/lib/utils"
 
 import type { ApiKeyRecord } from "./api-keys-shared"
+import { useRevealedKey } from "./use-revealed-key"
 
 const DEFAULT_MODEL = "default"
 
 const APP_ICON: Record<CcSwitchApp, string> = {
   claude: "Claude",
   codex: "OpenAI",
+  agy: "Gemini",
   gemini: "Gemini",
 }
 
@@ -74,34 +69,10 @@ function CcSwitchBody({
   const [app, setApp] = useState<CcSwitchApp>("claude")
   const [endpointUrl, setEndpointUrl] = useState<string | null>(null)
   const [modelId, setModelId] = useState<string | null>(null)
-  const [secret, setSecret] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    revealApiKey(target.id)
-      .then((plaintext) => {
-        if (active) setSecret(plaintext)
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(errorMessage(cause))
-      })
-    return () => {
-      active = false
-    }
-  }, [target.id])
+  const { secret, error } = useRevealedKey(target.id)
 
   const { protocol, modelRequired, label } = CC_SWITCH_APPS[app]
-  const allowed = target.allowed_models?.length ? new Set(target.allowed_models) : null
-  const models = [
-    ...new Set(
-      channels
-        .flatMap((channel) => channel.listings)
-        .filter((l) => l.protocol === protocol && !l.is_image)
-        .map((l) => l.base_model_id)
-        .filter((id) => !allowed || allowed.has(id)),
-    ),
-  ].sort()
+  const models = newestModels(keyListings(channels, target, protocol, false))
   const origin = endpoints.find((item) => item.url === endpointUrl)?.url ?? endpoints[0].url
   const fallback = modelRequired ? preferredCodexModel(models) : null
   const model = modelId && models.includes(modelId) ? modelId : fallback
@@ -116,7 +87,7 @@ function CcSwitchBody({
         </DialogDescription>
       </div>
 
-      <div role="group" aria-label={t("选择应用")} className="grid grid-cols-3 gap-2">
+      <div role="group" aria-label={t("选择应用")} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {(Object.keys(CC_SWITCH_APPS) as CcSwitchApp[]).map((key) => (
           <button
             key={key}
@@ -124,14 +95,19 @@ function CcSwitchBody({
             aria-pressed={app === key}
             onClick={() => setApp(key)}
             className={cn(
-              "flex cursor-pointer flex-col items-center gap-2 rounded-xl border px-2 py-3 text-xs font-medium transition-colors",
+              "flex cursor-pointer flex-col items-center gap-2 rounded-xl border px-1 py-3 text-xs font-medium transition-colors",
               app === key
                 ? "border-primary bg-primary/10 text-primary"
                 : "bg-background text-muted-foreground hover:text-foreground",
             )}
           >
             <ProviderIcon provider={APP_ICON[key]} className="size-5" />
-            {CC_SWITCH_APPS[key].label}
+            <span className="whitespace-nowrap">
+              {CC_SWITCH_APPS[key].label}
+              {CC_SWITCH_APPS[key].legacy && (
+                <span className="ml-1 text-[10px] font-normal text-muted-foreground">{t("旧版")}</span>
+              )}
+            </span>
           </button>
         ))}
       </div>
@@ -187,6 +163,12 @@ function CcSwitchBody({
       ) : (
         <p className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2.5 text-xs text-foreground">
           {t("当前没有此密钥可用的 {{app}} 模型，导入后可能无法调用。", { app: label })}
+        </p>
+      )}
+
+      {app === "agy" && (
+        <p className="rounded-xl border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
+          {t("导入 agy 需要 CC Switch 4.0.45 或更高版本。")}
         </p>
       )}
 

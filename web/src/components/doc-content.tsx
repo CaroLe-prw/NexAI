@@ -104,7 +104,7 @@ function inline(text: string): ReactNode[] {
   })
 }
 
-function CodeBlock({ language, code }: { language: string; code: string }) {
+export function CodeBlock({ language, code }: { language: string; code: string }) {
   const { toast } = useToast()
   const [copied, setCopied] = useState(false)
 
