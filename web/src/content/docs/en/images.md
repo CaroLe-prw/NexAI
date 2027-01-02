@@ -37,6 +37,26 @@ with open("cat.png", "wb") as file:
     file.write(base64.b64decode(result.data[0].b64_json))
 ```
 
+## Generate with Grok
+
+The endpoint is the same, but Grok uses `resolution` for size and `aspect_ratio` for shape instead of `size`:
+
+```bash
+curl {{BASE_URL}}/images/generations \
+  -H "Authorization: Bearer sk-YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "YOUR_GROK_IMAGE_MODEL_ID",
+    "prompt": "An orange cat wearing a scarf, watercolor",
+    "resolution": "2k",
+    "aspect_ratio": "16:9"
+  }'
+```
+
+- `resolution` can be `1k` (default), `1.5k` or `2k`. `1.5k` is billed as 2K.
+- You get a link in `data[].url` by default. Links expire, so download the image soon. To get the image data instead, add `"response_format": "b64_json"`.
+- Background generation (`deferred`) and custom upload addresses (`output`) aren't supported.
+
 ## Edit an image
 
 ```bash

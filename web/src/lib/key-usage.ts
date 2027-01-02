@@ -36,7 +36,7 @@ export const USAGE_CLIENTS: Record<
   agy: { label: "agy", protocol: "gemini", doc: "gemini" },
   "opencode-gemini": { label: "OpenCode", protocol: "gemini", doc: "gemini" },
   "gemini-cli": { label: "Gemini CLI", legacy: true, protocol: "gemini", doc: "gemini" },
-  "gpt-image": { label: "OpenAI", protocol: "openai", image: true, doc: "images" },
+  "gpt-image": { label: "OpenAI / Grok", protocol: "openai", image: true, doc: "images" },
   "gemini-image": { label: "Gemini", protocol: "gemini", image: true, doc: "images" },
 }
 
@@ -142,6 +142,8 @@ function codex({ origin, apiKey, model, os, codexImages }: UsageContext): UsageS
 function gptImage({ origin, apiKey, model, os, imageTier }: UsageContext): UsageSnippet[] {
   const id = model ?? "YOUR_IMAGE_MODEL_ID"
   const size = IMAGE_TIERS[imageTier].pixels
+  const resolution = IMAGE_TIERS[imageTier].name.toLowerCase()
+  const isGrok = id.startsWith("grok")
   const prompt = t("一只戴着围巾的橘猫，水彩风格")
   const python = {
     title: t("用 Python 生成并保存图片，先运行 pip install openai"),
@@ -154,7 +156,7 @@ client = OpenAI(base_url="${origin}/v1", api_key="${apiKey}")
 result = client.images.generate(
     model="${id}",
     prompt="${prompt}",
-    size="${size}",
+    ${isGrok ? `response_format="b64_json",\n    extra_body={"resolution": "${resolution}"}` : `size="${size}"`},
 )
 with open("image.png", "wb") as file:
     file.write(base64.b64decode(result.data[0].b64_json))`,
@@ -168,7 +170,7 @@ with open("image.png", "wb") as file:
       code: `curl ${origin}/v1/images/generations \\
   -H "Authorization: Bearer ${apiKey}" \\
   -H "Content-Type: application/json" \\
-  -d '${json({ model: id, prompt, size, n: 1 })}'`,
+  -d '${json(isGrok ? { model: id, prompt, resolution, response_format: "b64_json", n: 1 } : { model: id, prompt, size, n: 1 })}'`,
     },
   ]
 }

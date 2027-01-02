@@ -44,13 +44,28 @@ pub fn openai_request(body: &Value) -> Result<ImageRequest, GatewayError> {
             "Only png, jpeg and webp are supported for output_format",
         ));
     }
+    if body.get("deferred").is_some_and(is_true) || body.get("output").is_some_and(Value::is_object)
+    {
+        return Err(GatewayError::invalid(
+            "Deferred generation and custom output uploads are not supported",
+        ));
+    }
+    let resolution = match body.get("resolution").and_then(Value::as_str) {
+        None => None,
+        Some(raw) => Some(resolution_size(raw).ok_or_else(|| {
+            GatewayError::invalid("The resolution parameter must be 1k, 1.5k, 2k or 4k")
+        })?),
+    };
     let size = match body.get("size").and_then(Value::as_str).map(str::trim) {
         None | Some("" | "auto") => None,
         Some(raw) => Some(pixel_size(raw).ok_or_else(|| {
             GatewayError::invalid("The size parameter must be auto or WIDTHxHEIGHT")
         })?),
     };
-    Ok(ImageRequest { size, count })
+    Ok(ImageRequest {
+        size: size.max(resolution),
+        count,
+    })
 }
 
 pub fn gemini_request(body: &Value) -> Result<ImageRequest, GatewayError> {
@@ -84,6 +99,23 @@ pub fn gemini_request(body: &Value) -> Result<ImageRequest, GatewayError> {
         .unwrap_or(1)
         .clamp(1, MAX_IMAGES);
     Ok(ImageRequest { size, count })
+}
+
+fn is_true(value: &Value) -> bool {
+    match value {
+        Value::Bool(flag) => *flag,
+        Value::String(text) => text.trim().eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
+fn resolution_size(raw: &str) -> Option<ImageSize> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1k" => Some(ImageSize::K1),
+        "1.5k" | "2k" => Some(ImageSize::K2),
+        "4k" => Some(ImageSize::K4),
+        _ => None,
+    }
 }
 
 fn integer(value: &Value) -> Option<i32> {
@@ -273,6 +305,35 @@ mod tests {
         ] {
             assert!(parse(bad).is_err());
         }
+    }
+
+    #[test]
+    fn grok_resolution_sets_the_size_even_for_links() {
+        let charged = |body: Value| {
+            let mut tally = ImageTally::new(openai_request(&body).unwrap());
+            tally.add_full(
+                Protocol::OpenAi,
+                &json!({"data": [{"url": "https://x/1.jpg"}, {"url": "https://x/2.jpg"}]}),
+            );
+            let images = tally.total().unwrap();
+            (images.size, images.count)
+        };
+        assert_eq!(charged(json!({"n": 2})), (ImageSize::K1, 2));
+        assert_eq!(charged(json!({"resolution": "1k"})), (ImageSize::K1, 2));
+        assert_eq!(charged(json!({"resolution": "1.5k"})), (ImageSize::K2, 2));
+        assert_eq!(
+            charged(json!({"resolution": "2K", "size": "1024x1024"})),
+            (ImageSize::K2, 2)
+        );
+        for bad in [
+            json!({"resolution": "9k"}),
+            json!({"deferred": true}),
+            json!({"deferred": "true"}),
+            json!({"output": {"upload_urls": ["https://x"]}}),
+        ] {
+            assert!(openai_request(&bad).is_err());
+        }
+        assert!(openai_request(&json!({"deferred": false, "output": null})).is_ok());
     }
 
     #[test]

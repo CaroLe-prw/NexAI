@@ -440,6 +440,12 @@ export function listingGroup(listing: MarketListing): string {
   return listing.is_image ? `${vendor}-Image` : vendor
 }
 
+function groupLabel(listing: MarketListing): string {
+  return listing.is_image && /^(?:xai|grok)$/i.test(listing.vendor.trim())
+    ? "Grok-Image"
+    : listingGroup(listing)
+}
+
 export function vendorCategories(
   merchants: MarketMerchant[],
   orders: MarketVendorOrder[],
@@ -457,7 +463,7 @@ export function vendorCategories(
       const [first] = listings
       const category = categories.get(key) ?? {
         key,
-        label: listingGroup(first),
+        label: groupLabel(first),
         vendor: first.vendor.trim(),
         isImage: first.is_image,
         available: 0,
