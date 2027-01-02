@@ -1007,7 +1007,7 @@ export function MarketPage() {
           <div className="space-y-4">
             {viewMode === "grid" ? (
               /* 竖排卡片网格视图（参考图 #2 风格） */
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 min-[1800px]:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(20rem,(100%-4rem)/5)),1fr))] gap-4">
                 {merchantPages.items.map((merchant) => (
                   <MerchantGridCard
                     key={merchant.id}
@@ -1133,7 +1133,7 @@ function MerchantGridCard({
 
         {imageOnly ? (
           <>
-            <ImagePriceTable listings={listings} />
+            {showDetails && <ImagePriceTable listings={listings} />}
             <ImageMetrics merchant={merchant} />
           </>
         ) : !showDetails ? (
@@ -1272,7 +1272,7 @@ function MerchantGridCard({
           </span>
         </div>
 
-        <ModelAvailability merchant={merchant} showModels={!imageOnly} />
+        <ModelAvailability merchant={merchant} showModels={!imageOnly || !showDetails} />
       </div>
 
       {/* 底部操作栏 */}
